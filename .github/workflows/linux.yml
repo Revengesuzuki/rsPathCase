@@ -33,6 +33,18 @@ jobs:
           test "$code" = 2
       - name: Watch our own build
         run: build/rspathcase -- sh -c 'cmake -S . -B again && cmake --build again -j"$(nproc)"' > /dev/null
+      - name: A Gradle daemon that was running before is noticed
+        shell: bash
+        run: |
+          mkdir daemon; cd daemon
+          echo "rootProject.name = 'daemon'" > settings.gradle
+          echo "tasks.register('look') { doLast { println file('Settings.gradle').exists() } }" > build.gradle
+          gradle -q look
+          for i in 1 2 3; do
+            code=0
+            "$GITHUB_WORKSPACE/build/rspathcase" -- gradle -q look || code=$?
+            test "$code" = 3
+          done
       - name: The action finds nothing in a clean command
         uses: ./
         with:
