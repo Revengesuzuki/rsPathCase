@@ -139,6 +139,16 @@ int main(int argc, char** argv) {
   for (char& c : capitals) c = (char)std::toupper((unsigned char)c);
   o = ask("find \"" + capitals + "\\ASSETS\\HERO.PNG\"");
   SEE(o, o.code == 0 && count(o.json, kBad) == 0);
+  touch("out/log.txt");
+  o = ask("make out/tmp1 rename out/tmp1:out/LOG.txt");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"second_file\": true"));
+  SEE(o, has(o.program, "LOG.txt yes") && has(o.json, "\"asked\": \"out/LOG.txt\", \"on_disk\": \"out/log.txt\""));
+  o = ask("rename out/log.txt:out/Log.txt make out/a rename out/a:out/b");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 0);
+  o = ask("make out/a rename out/a:OUT/c");
+  SEE(o, o.code == 1 && has(o.json, "\"on_disk\": \"out/c\""));
+  o = ask("remove out/B");
+  SEE(o, o.code == 1);
   o = ask("byname Assets/Hero.png");
   SEE(o, has(o.program, "byname unknown") || o.code == 1);
 #else
@@ -187,6 +197,23 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && !has(o.json, kSecond) && fs::exists("out/new.txt"));
   o = ask("rename OUT/new.txt:OUT/two.txt open out/two.txt", "--keep-going");
   SEE(o, o.code == 1 && count(o.json, kBad) == 2 && has(o.program, "rename OUT/new.txt:OUT/two.txt yes"));
+
+  // deleting, and changing the rights
+  fs::remove_all("out");
+  touch("out/log.txt");
+  o = ask("remove out/Log.txt remove Out/log.txt mode out/LOG.txt");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 3);
+  o = ask("remove out/Log.txt", "--keep-going");
+  SEE(o, o.code == 1 && fs::exists("out/log.txt"));
+  o = ask("remove out/Log.txt remove out/log.txt");   // cleans up both spellings
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+
+  // the corrected name must not stay behind
+  o = ask("same Assets/Hero.png same Assets/Hero.png thread Assets/HERO.png fork Assets/HERO.png", "--keep-going");
+  SEE(o, count(o.program, "yes") == 6 && has(o.json, "\"times\": 2"));
+
+  o = ask("storm Assets/Hero.png", "--keep-going");
+  SEE(o, has(o.program, "png yes") && has(o.json, "\"times\": 1600"));
 
   // a bad pointer is the program's own business
   o = ask("open Assets/hero.png null x long x");

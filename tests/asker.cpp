@@ -1,10 +1,12 @@
 // Asks the system for the paths given on the command line, in order.
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -32,11 +34,15 @@ static void act(const std::string& verb, const std::string& arg) {
   if (verb == "open") ok = can(arg, "rb");
   else if (verb == "make") ok = can(arg, "wb");
   else if (verb == "mkdir") { std::error_code ec; ok = std::filesystem::create_directory(arg, ec); }
+  else if (verb == "remove") { std::error_code ec; ok = std::filesystem::remove(arg, ec); }
   else if (verb == "rename") {   // old:new
     size_t c = arg.find(':');
-    std::error_code ec;
-    std::filesystem::rename(arg.substr(0, c), arg.substr(c + 1), ec);
-    ok = !ec;
+    std::filesystem::path from = arg.substr(0, c), to = arg.substr(c + 1);
+#ifdef _WIN32
+    ok = MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+    ok = !std::rename(from.c_str(), to.c_str());
+#endif
   } else if (verb == "stat") { std::error_code ec; ok = std::filesystem::exists(arg, ec); }
   else if (verb == "cd") { std::error_code ec; std::filesystem::current_path(arg, ec); ok = !ec; }
   else if (verb == "thread") std::thread([&] { act("open", arg); }).join();
@@ -72,6 +78,23 @@ static void act(const std::string& verb, const std::string& arg) {
     size_t c = arg.find(':');
     int d = open(arg.substr(0, c).c_str(), O_RDONLY | O_DIRECTORY);
     ok = openat(d, arg.substr(c + 1).c_str(), O_RDONLY) >= 0;
+  } else if (verb == "mode") {
+    ok = !chmod(arg.c_str(), 0644);
+  } else if (verb == "same") {   // the program's own string must look the same after the call
+    std::string p = arg;
+    ok = can(p, "rb") && p == arg;
+  } else if (verb == "storm") {
+    std::vector<std::thread> all;
+    std::atomic<int> bad = 0;
+    for (int t = 0; t < 8; ++t)
+      all.emplace_back([&] {
+        for (int i = 0; i < 200; ++i) {
+          std::string p = arg;
+          if (!can(p, "rb") || p != arg) ++bad;
+        }
+      });
+    for (auto& t : all) t.join();
+    ok = !bad;
   } else if (verb == "null") {
     ok = syscall(SYS_openat, AT_FDCWD, nullptr, O_RDONLY) >= 0;
   } else if (verb == "long") {
