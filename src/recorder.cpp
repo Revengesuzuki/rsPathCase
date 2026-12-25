@@ -6,6 +6,9 @@
 static constexpr std::uint64_t kSearchWindow = 200;
 static constexpr std::uint64_t kFallbackWindow = 4;
 
+// A probe looks for the file it just made. Another process may have made it, so this counts the requests of all.
+static constexpr std::uint64_t kProbeWindow = 20;
+
 static const char* const kLoaded = "Windows loads a library under the name in the program, Linux never loads a .dll";
 
 static bool endsWith(const std::string& s, const std::string& tail) {
@@ -46,6 +49,18 @@ static bool commandEnding(const std::string& asked, const std::string& real) {
   if (asked.size() < 5 || asked.size() != real.size()) return false;
   size_t dot = asked.size() - 4;
   return endings.count(foldCase(asked.substr(dot))) && asked.compare(0, dot, real, 0, dot) == 0;
+}
+
+// "CONFTEST.CIF" for "conftest.cif". Nobody writes every letter the other way by mistake.
+static bool everyLetterTurned(const std::string& asked, const std::string& real) {
+  size_t cut = asked.rfind('/') + 1, letters = 0;
+  if (asked.size() != real.size() || asked.compare(0, cut, real, 0, cut) != 0) return false;
+  for (size_t i = cut; i < asked.size(); ++i) {
+    bool letter = (asked[i] | 32) >= 'a' && (asked[i] | 32) <= 'z';
+    if (letter && asked[i] == real[i]) return false;
+    letters += letter;
+  }
+  return letters >= 3;
 }
 
 static bool nugetSettings(const std::string& asked, const std::string& real) {
@@ -93,6 +108,9 @@ std::string Recorder::add(const Request& r) {
   if (covered && !r.found) s = disk_.look(r.path);
   bool good = r.found;
 #endif
+
+  while (!made_.empty() && requests_ - made_.front().second > kProbeWindow) made_.pop_front();
+  if (covered && r.creates && s.kind != Spelling::CaseOnly) made_.push_back({disk_.shorten(r.path), requests_});
 
   if (good) {
     if (covered) p.used.insert(disk_.shorten(r.path));
@@ -145,6 +163,9 @@ std::string Recorder::add(const Request& r) {
   else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
   else if (commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
   else if (nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";
+  else if (r.checkOnly && everyLetterTurned(asked, e.f.real) &&
+           std::any_of(made_.begin(), made_.end(), [&](auto& m) { return m.first == e.f.real; }))
+    harmless = "the run made this file just before, to see how the disk treats letters";
   else if (r.loads && !isAssembly(toNative(s.real))) { harmless = kLoaded; ++e.loads; }
   if (!harmless.empty()) {
     ++e.explained;

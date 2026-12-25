@@ -83,6 +83,7 @@ class Recorder {
   bool strict_;
   std::map<std::string, Entry> entries_;
   std::unordered_map<int, Process> processes_;
+  std::deque<std::pair<std::string, std::uint64_t>> made_;   // files the run made lately, and at which request
   std::uint64_t requests_ = 0, inRoot_ = 0, ignored_ = 0;
 };
 
