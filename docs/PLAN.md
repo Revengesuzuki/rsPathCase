@@ -3,6 +3,7 @@
 Written 25 December 2026 and approved the same day. The 0.1 core is written; `NOTES.md` has the measurements and decisions.
 Windows support works and moved into 0.1. The first three points of 0.2 are done.
 0.3 added deletions, rights, Windows renames, a fast `--keep-going` and a second list of healthy projects.
+0.3.1 fixed two kinds of false alarm, tried 38 more projects and added ready programs to the releases.
 
 ## The job
 

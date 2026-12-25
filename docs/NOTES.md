@@ -45,9 +45,9 @@ still saw no mismatch. The other 8 had no notes, so the stricter rule cannot cha
 
 ## False alarms on Linux, 0.3, picked by a rule
 
-The first lists were our own choice, so for this one a rule chose: the first three search results per language on GitHub,
-by stars, for ten languages, with 3,000 to 9,000 stars, a push since June 2026 and the usual build file. Attack tools,
-bots, link lists and courses were left out. The 30 names and commits were fixed before the first run and are in
+The first lists were our own choice, so for this one a rule chose: the first three search results per language on
+GitHub, by stars, for ten languages, with 3,000 to 9,000 stars, a push since June 2026 and the usual build file. Attack
+tools, bots, link lists and courses were left out. The 30 names and commits were fixed before the first run and are in
 `tests/healthy.sh`. Every project of a language gets the same command, for at most 60 seconds.
 
 24 of the 30 ran: 0 mismatches, 10 notes, 2,554,963 requests, 718,977 of them inside the projects.
@@ -81,8 +81,8 @@ when the folder is `Lib`, and then for the real name. We did not find out what.
 
 ## False alarms on Windows, 0.2
 
-GitHub's windows-2025 machine, the 14 projects of `tests/healthy.sh`, all in a folder with a small-letter name because that
-is the hard case. 645,504 requests, 186,746 of them inside the projects.
+GitHub's windows-2025 machine, the 14 projects of `tests/healthy.sh`, all in a folder with a small-letter name because
+that is the hard case. 645,504 requests, 186,746 of them inside the projects.
 
 | Project | Mismatches in the first round | After the fix | Notes |
 |---|--:|--:|--:|
@@ -103,6 +103,44 @@ What caused them:
 - Visual Studio leaves helper programs running, which made every such build "incomplete". Leftover programs that ask for
   nothing during the last two seconds no longer count.
 
+## The `.venv/lib` notes
+
+`inspect.getmodule` in Python turns the path of every loaded module into small letters (`os.path.normcase`), opens it to
+learn its real name, and opens that name next. The second open came right after the first, so it was only a note. The
+projects that showed the notes all ran pytest.
+
+It could become a false alarm. `pkg_resources` from setuptools 75.8.0 puts the way to `site-packages` into small letters
+too, then adds the real names of the packages and reads them. Loading it in a virtual environment gave 20 mismatches
+with 0.3.0 when the project folder had a small-letter name, and 1 when it had a capital. We ran this with Python 3.12.10
+under Wine. 0.3.1 gives notes in both cases. The rule is under "Decisions".
+
+## False alarms, 0.3.1, the next projects by the same rule
+
+The next three projects per language after the 0.3 list, with two conditions added before anything ran: at least a year
+old and not archived. List and commits are in `tests/healthy.sh`.
+
+| | Projects that ran | Requests | Inside the projects | False alarms | After the fix |
+|---|--:|--:|--:|--:|--:|
+| Linux, 30 projects | 20 | 4,191,225 | 2,145,218 | 1 | 0 |
+| Linux, 8 added | 8 | 2,503,221 | 1,291,905 | 0 | |
+| Windows, 30 projects | 18 | 793,382 | 424,765 | 0 | |
+| Windows, 8 added | 4 | 194,613 | 71,800 | 0 | |
+
+- Linux: 6 ended normally, 7 were still running at the time limit, 7 stopped with an error of their own. Three of those
+  seven are builds that stopped at a missing library or header.
+- The one false alarm was webpack. It resolves hundreds of modules at once, and the hit for `Frame.vue` came 516 requests
+  after the miss for `Frame`, next to a folder `frame`. Our window was 200. After the fix it is a note.
+- Windows: 17 of the 22 were still running at the time limit, 5 stopped with an error of their own. The list of 30 ran there
+  before the webpack fix, which can only turn a mismatch into a note.
+- Almost no Ruby, .NET or Java project got ready, so eight more were added. They were chosen by whether their setup works
+  on Linux.
+- There were nine at first. In the ninth the tool was right: a resource list names a picture with a capital letter that the
+  file does not have. We took it off the list and do not name it here.
+- Ruby is still missing on Windows. None of the six projects got ready there, so rake and whenever from the earlier lists are
+  all we have. One of the two .NET projects made only 62 requests inside its folder.
+
+Two of the seven known bugs were run again with the new rules and gave the same counts.
+
 ## GitHub machines
 
 - ubuntu-24.04: all tests pass, the fast method works without extra rights, an ext4 folder that ignores case is refused.
@@ -110,8 +148,8 @@ What caused them:
 
 ## Slowdown on Linux
 
-Middle of five runs, Linux 6.18, two processor cores. The two halves come from different hours, and the machine was slower
-in the second one, so compare only inside a half.
+Middle of five runs, Linux 6.18, two processor cores. The two halves come from different hours, and the machine was
+slower in the second one, so compare only inside a half.
 
 | Job | Without | 0.1.0 | 0.2.0 |
 |---|--:|--:|--:|
@@ -127,9 +165,9 @@ in the second one, so compare only inside a half.
 | zlib build | 1.8 s | 3.4 s | 2.7 s | 2.7 s |
 | 200,000 checks of a missing file outside the project | 0.04 s | 4.7 s | 0.52 s | 0.49 s |
 
-0.1.0 stopped the program with ptrace. Since 0.2.0 the kernel hands over the calls (SECCOMP_RET_USER_NOTIF) and wakes us on
-the same core. Without that last flag the new method is as slow as the old one (7.0 s against 7.3 s in a separate test),
-so kernels before 6.6 should gain little. We have not tried one.
+0.1.0 stopped the program with ptrace. Since 0.2.0 the kernel hands over the calls (SECCOMP_RET_USER_NOTIF) and wakes us
+on the same core. Without that last flag the new method is as slow as the old one (7.0 s against 7.3 s in a separate
+test), so kernels before 6.6 should gain little. We have not tried one.
 
 ## Decisions
 
@@ -139,6 +177,13 @@ so kernels before 6.6 should gain little. We have not tried one.
   project folder was rewritten, the request becomes a note, because a wrong name in the project cannot cause that.
 - A miss is a note when the same process finds the same name in another folder within its next 200 requests, or uses the
   real name within its next 4.
+- A check that missed is also a note when the same process finds that name with an extension at any later time. An open that
+  missed still has to be explained within 200 requests.
+- On Windows a wrong name is a note when the path up to the last wrong part is in one case and starts the project folder
+  differently than the disk does, if only by the drive letter. A program that was given this spelling from outside gets no
+  such excuse, so we look for it in its command line, environment and current folder.
+- The watched program starts in the current folder as the disk spells it. After `cd c:\game` every relative path would
+  carry the typed letters.
 - `--keep-going` corrects the letters in the program's own memory for one call and puts them back afterwards. While the call
   waits for our answer we ask ptrace for a stop, and it comes when the call returns. Only calls with a wrong name pay for it.
 - A machine without notifications falls back to ptrace for every call.
@@ -154,15 +199,19 @@ so kernels before 6.6 should gain little. We have not tried one.
   and compare names themselves, and we cannot know how.
 - io_uring is switched off for the watched program, since its opens cannot be seen. Programs fall back to normal calls.
 - A run that ends badly, asks for no project file, or has an unwatched part gives exit code 3, never 0.
-- The action builds from source on every run. Ready-made binaries can come later.
+- Releases carry a program for each system since 0.3.1. `release.yml` builds and tests them on GitHub's machines from the tag.
+  The Linux one is linked statically, the Windows one has Microsoft's runtime inside.
+- The action still builds from source. A ready file would save under a minute, but a project that pins the action to a
+  commit has no tag to take the file from.
 - CI jobs are started by hand while the repository is private.
 
 ## Limits found so far
 
 - Windows: a path that leaves the current folder and comes back in (`../assets/x.png` from inside `Assets`) loses the
   spelling of that folder before we see it. The file name is still checked.
-- Windows: if the project folder is all small letters, a tool that rewrites paths in small letters cannot be told apart
-  from a wrong name.
+- Windows: if the project folder is all small letters and the program was started with a small drive letter, a tool that
+  rewrites paths in small letters cannot be told apart from a wrong name.
+- Windows: `os.path.normcase` on a relative path leaves no trace, so opening the result counts as a wrong name.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.
 - 32-bit programs, containers and chroots are not checked. The run says so.
 - Processes left in the background are stopped two seconds after the main program ends.
