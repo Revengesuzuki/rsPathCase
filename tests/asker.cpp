@@ -51,6 +51,7 @@ static void act(const std::string& verb, const std::string& arg) {
   else if (verb == "exit") { std::fflush(stdout); std::exit(std::atoi(arg.c_str())); }
   else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
 #ifdef _WIN32
+  else if (verb == "load") ok = LoadLibraryW(std::filesystem::absolute(arg).make_preferred().c_str());
   else if (verb == "folded") {   // folder:rest, the folder from the root on in small letters
     size_t c = arg.find(':');
     std::string folder = std::filesystem::absolute(arg.substr(0, c)).string();

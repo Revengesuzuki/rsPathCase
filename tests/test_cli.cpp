@@ -157,6 +157,14 @@ int main(int argc, char** argv) {
   for (char& c : capitals) c = (char)std::toupper((unsigned char)c);
   o = ask("find \"" + capitals + "\\ASSETS\\HERO.PNG\"");
   SEE(o, o.code == 0 && count(o.json, kBad) == 0);
+  // Windows loads a library under the name written in the program that needs it. Linux never loads a .dll.
+  fs::copy_file(fs::path(std::getenv("SystemRoot")) / "System32" / "version.dll", "Assets/helper.dll");
+  o = ask("load Assets/Helper.dll");
+  SEE(o, has(o.program, "Helper.dll yes") && o.code == 0 && count(o.json, kNote) == 1);
+  o = ask("load Assets/Helper.dll open Assets/Helper.dll");   // reading it is another matter
+  SEE(o, o.code == 1);
+  o = ask("remove Assets/Helper.dll");
+  SEE(o, o.code == 1);
   // Python does this to the way to a package, and adds the package's own name
   touch("Lib/PyYAML/x.py");
   o = ask("folded Lib:PyYAML/x.py");
