@@ -1,0 +1,127 @@
+# rsPathCase plan
+
+Written 25 December 2026. Status: waiting for review. No product code yet, only `prototype/`.
+
+## The job
+
+A program asks for `Hero.png`. The file on disk is `hero.png`. Windows opens it, Linux does not.
+rsPathCase runs the program, watches the paths it asks for, and reports every one that is wrong only in letter case.
+
+## What already exists
+
+Checked on 25 December 2026.
+
+| Tool | Looks at | Watches a running program |
+|---|---|---|
+| casetrap | JS, TS, Vue, Svelte, Astro and CSS imports, names that differ only by case, renames git missed | no |
+| exactcase | relative paths written in text files, name collisions; its README says paths built at run time are not seen | no |
+| import-case-guard | JS and TS imports, inside VS Code | no |
+| casecheck | a folder on Linux that will move to Windows | no |
+| Godot on Windows | files opened through the engine; prints a warning | yes, Godot only |
+| TachyonUI | its own theme, font, icon and shader files | yes, that library only |
+| fsatrace | file access in general; does not compare spelling | yes, but a different job |
+
+We found no maintained general tool that does this job. Three differently worded searches for one came back empty.
+That is not proof that none exists. Unity, Wine and Process Monitor were not checked.
+
+A second import checker would add nothing, so rsPathCase will not read source code.
+
+## What the prototype showed
+
+Linux x86_64, about 220 lines of C++, using ptrace with a seccomp filter.
+
+Real bugs. We took five public projects at the commit before their owners fixed a letter-case bug, and again at the fix.
+
+| Project type | Before the fix | With "keep going" | After the fix |
+|---|---|---|---|
+| Python game | 1 file | 8 files | 0 |
+| Python game | 1 | 1 | 0 |
+| C++ SDL game | 1 | 4 | 0 |
+| LÖVE library | 1 | 1 | 0 |
+| C++ OpenGL game | crashes on start, also without the tracer | not run | crashes |
+
+So four of the five could be judged, and all four were caught. The projects are not named here.
+
+Programs often stop at the first missing file, which hides the rest. With "keep going" the tracer repeats the failed
+call with the real name, so one run shows all of them. The Python game went from 1 file to the 8 its owner fixed.
+
+False alarms. 16 runs of healthy software gave 0 reports: 428,754 path calls, 90,839 of them "not found".
+They cover test suites (flask, jinja, requests, express, lodash, pygame-ce), builds (zlib, lua, fmt, googletest,
+raylib, ripgrep), a pygame example, and one-line Ruby, PHP and Java programs. A 17th run (hugo) hit our time limit and
+does not count. The requests run stopped at its first failing test, which fails without the tracer too.
+
+Three commands written to provoke false alarms did provoke them:
+
+- `git init` asks for `.git/CoNfIg` on purpose
+- Node asks for `./Foo` before `./Foo.js` when a folder `foo` exists
+- gcc looks for `Config.h` in a folder that has `config.h`, then finds the right one in the next folder
+
+The prototype labels all three correctly. The first version must turn those labels into notes that do not fail the run.
+
+Speed, traced against untraced: flask tests 3.3 s against 1.7 s, googletest build 11.7 s against 7.5 s, express tests
+3.7 s against 2.6 s.
+
+## 0.1, Linux
+
+`rspathcase [options] -- command args...`
+
+- Follows child processes and threads. Compares every folder in the path, not only the file name.
+- Each finding shows the requested path, the real path, the system call, the program that asked and how many times.
+- A finding is a failed request whose real name differs only in case. It becomes a note when the program finds the same
+  name in another folder or with an extension, or when it only checks for existence and uses the real name elsewhere.
+- Only files under the project folder count (`--root`, default the current folder).
+- `--keep-going` is opt-in, because it changes what the program sees.
+- `--time-limit` stops games and servers that never exit.
+- Text and JSON output, and a GitHub Action.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | the run ended normally and no mismatch was seen |
+| 1 | at least one mismatch |
+| 2 | wrong usage, or the tool could not watch the program |
+| 3 | no mismatch, but the program failed or part of it could not be checked |
+
+The summary says "no mismatch in the files this run asked for". It never says "passed".
+
+## 0.2
+
+1. Windows, where the open succeeds and nobody notices. Hook the file calls with Microsoft Detours (MIT) and compare
+   the requested name with the stored one. Not tried yet. If it does not work by 16 January, 0.2 ships without it.
+2. Files created next to a twin that differs only in case. Nothing fails on Linux, but there are now two files.
+3. Linux arm64, only if we can test it.
+
+No macOS version in this schedule.
+
+## Limits the README has to state
+
+- It sees only the files opened in that run.
+- Files inside packed archives (.pck, .pak, .zip, .love) are invisible.
+- Files opened through io_uring are not seen. 32-bit programs are not supported in 0.1 and must give exit code 3.
+- On a case-insensitive disk (a Windows drive in WSL, an ext4 casefold folder) the open succeeds, so 0.1 cannot judge it
+  and must say so.
+- Only A to Z are compared without case at first.
+- Programs that need sudo or setuid inside the run will not get those rights.
+
+## Dates
+
+| Until | Work |
+|---|---|
+| 28 Dec | research, prototype, this plan |
+| 5 Jan | 0.1 core, own tests for every rule above, the three false alarm cases as tests |
+| 10 Jan | 0.1 with Action and README, repeated on at least 20 healthy projects and 8 known bugs |
+| 16 Jan | Windows attempt, go or no-go |
+| 20 Jan | 0.2 |
+| 21 to 23 Jan | bug fixes only, final release ready on the 23rd |
+| 25 Jan | deadline |
+
+0.1 does not ship if more than 1 in 20 healthy projects gives a false finding.
+
+Tests run in our own environment first. CI on GitHub is one short Linux job. Windows jobs are started by hand.
+
+## Small decisions made
+
+- ptrace rather than LD_PRELOAD: it also sees Go and static programs, which the prototype confirmed.
+- No runtime dependencies on Linux.
+- GPL-3.0-or-later with a NOTICE that keeps the author's name.
