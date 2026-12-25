@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the tool on healthy open-source projects. Any mismatch here is a false alarm.
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
-# NAME may also be "first", "picked" or "next" for one of the lists below.
+# NAME may also be "first", "picked", "next" or "extra" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time.
 # WORKDIR gets table.md and details.txt.
 # Needs git, cmake, ninja, python, node, cargo, go, ruby, dotnet and maven for the full list.
@@ -184,6 +184,19 @@ pick dotnet dotnet/reactive e23b5f05fe1c3929e2a70130e57618cac26ad53d
 pick maven apache/hertzbeat 454675180d1aa012bef9eb82c14ab4f620c93bb0
 pick maven swagger-api/swagger-core 900fa56ffd31d98898d1574ac27969c128849d5f
 pick maven 648540858/wvp-GB28181-pro 2f25c2de3824558de9b3b94133a94609fa33f922
+
+# Nothing in Ruby, .NET or Java got ready on Windows in the third list, and only two in Ruby on Linux. So these are the next
+# three of each whose setup works on Linux. Nothing but the setup had run when they were chosen. One in .NET was taken off
+# afterwards, because the tool was right about it: its resource list spells the name of a picture wrong.
+list=extra
+pick dotnet dotnetcore/CAP 35616731defa0b0b90289b232a50c8342450427c
+pick dotnet sourcegit-org/sourcegit 50d7101d461be04c6871f8fbe9a2ed53c7633689
+pick ruby chef/chef 07e937e2f8a4c190e2f094cda4e519bca6f76d71
+pick ruby thoughtbot/factory_bot 6310dd3550608d19abcb7f1b05ab5ceef1259d9e
+pick ruby omniauth/omniauth b247c22040217b4f4e866272c34cfae0154e6c01
+pick maven abel533/Mapper 1978fac567760399eb5dbadd46291be920aa13eb
+pick maven rest-assured/rest-assured fd6c30330051ce319bfd759f5ffdc5fc9c9c2cad
+pick maven NLPchina/elasticsearch-sql ffe329dbe7a7cd45aade20697f8f26915d3cb2ea
 
 in_turn 4 prepare
 in_turn "${JOBS:-1}" measure
