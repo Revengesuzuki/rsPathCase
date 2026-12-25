@@ -19,15 +19,19 @@ struct ObjectAttributes { ULONG length, pad; ULONG64 root; ULONG64 name; ULONG a
 
 struct Call {
   const char* name;
-  int attributesArg;     // 0 is rcx, 2 is r8
+  int attributesArg;     // 0 is rcx, 2 is r8, -1 for a search inside an open folder
   int accessArg;         // -1 when the call only reads attributes
   bool hasDisposition;
+  bool everywhere;       // false when some Windows versions do not have it
 };
 constexpr Call kCalls[] = {
-    {"NtCreateFile", 2, 1, true},
-    {"NtOpenFile", 2, 1, false},
-    {"NtQueryAttributesFile", 0, -1, false},
-    {"NtQueryFullAttributesFile", 0, -1, false},
+    {"NtCreateFile", 2, 1, true, true},
+    {"NtOpenFile", 2, 1, false, true},
+    {"NtQueryAttributesFile", 0, -1, false, true},
+    {"NtQueryFullAttributesFile", 0, -1, false, true},
+    {"NtQueryInformationByName", 0, -1, false, false},
+    {"NtQueryDirectoryFile", -1, -1, false, true},      // FindFirstFile
+    {"NtQueryDirectoryFileEx", -1, -1, false, false},
 };
 
 // Every call starts with "mov r10, rcx". We replace its first byte and do its work ourselves,
@@ -74,13 +78,17 @@ std::string systemError(DWORD code) {
   return narrow(w) + " (" + std::to_string(code) + ")";
 }
 
+std::string slashed(std::wstring w) {
+  for (auto& c : w) if (c == L'\\') c = L'/';
+  return narrow(w);
+}
+
 // "\??\C:\x" and "\\?\C:\x" to "C:/x". Empty for pipes, devices and the like.
 std::string plainPath(std::wstring w) {
   if (w.rfind(L"\\??\\", 0) == 0 || w.rfind(L"\\\\?\\", 0) == 0) w.erase(0, 4);
   if (w.rfind(L"UNC\\", 0) == 0) w = L"\\\\" + w.substr(4);
   else if (w.size() < 3 || w[1] != L':' || w[2] != L'\\') return "";
-  for (auto& c : w) if (c == L'\\') c = L'/';
-  return narrow(w);
+  return slashed(w);
 }
 
 class Debugger {
@@ -103,7 +111,9 @@ class Debugger {
   }
   void arm(Process& p);
   bool onBreakpoint(Process& p, DWORD tid, ULONG64 at);
-  void onCall(Process& p, const Call& c, const CONTEXT& ctx);
+  void onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx);
+  bool readName(HANDLE p, ULONG64 at, std::wstring& name);
+  std::string folderOf(HANDLE p, ULONG64 handle);
   void stopAll() { for (auto& [pid, p] : processes_) TerminateProcess(p.handle, 1); }
 
   const WatchOptions& options_;
@@ -112,6 +122,7 @@ class Debugger {
   WatchResult result_;
   std::unordered_map<DWORD, Process> processes_;
   std::unordered_map<DWORD, HANDLE> threads_;
+  std::unordered_map<DWORD, std::string> lastPath_;   // per thread, inside the project
   ULONG64 at_[std::size(kCalls)] = {};
   int nextId_ = 0;
 };
@@ -123,6 +134,7 @@ void Debugger::arm(Process& p) {
   HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
   for (size_t i = 0; i < std::size(kCalls); ++i) {
     at_[i] = (ULONG64)GetProcAddress(ntdll, kCalls[i].name);
+    if (!at_[i] && !kCalls[i].everywhere) continue;
     unsigned char now[3] = {};
     SIZE_T n = 0;
     bool ok = at_[i] && readMemory(p.handle, at_[i], now, 3) && !std::memcmp(now, kFirst, 3) &&
@@ -132,30 +144,52 @@ void Debugger::arm(Process& p) {
   }
 }
 
-void Debugger::onCall(Process& p, const Call& c, const CONTEXT& ctx) {
-  ULONG64 args[] = {ctx.Rcx, ctx.Rdx, ctx.R8, ctx.R9};
-  ObjectAttributes oa;
-  UnicodeString name;
-  if (!readMemory(p.handle, args[c.attributesArg], &oa, sizeof oa) || !oa.name ||
-      !readMemory(p.handle, oa.name, &name, sizeof name) || !name.length)
-    return;   // a bad pointer, or a reopen of an existing handle
-  std::wstring w(name.length / 2, L'\0');
-  if (!readMemory(p.handle, name.buffer, w.data(), w.size() * 2)) return;
+bool Debugger::readName(HANDLE p, ULONG64 at, std::wstring& name) {
+  UnicodeString u;
+  if (!at || !readMemory(p, at, &u, sizeof u) || u.length < 2) return false;
+  name.resize(u.length / 2);
+  return readMemory(p, u.buffer, name.data(), name.size() * 2);
+}
 
+// Where a folder handle of the program points, spelled as on disk.
+std::string Debugger::folderOf(HANDLE p, ULONG64 handle) {
+  HANDLE dir = nullptr;
+  if (!DuplicateHandle(p, (HANDLE)handle, GetCurrentProcess(), &dir, 0, FALSE, DUPLICATE_SAME_ACCESS)) return "";
+  wchar_t buf[2048];
+  DWORD n = GetFileType(dir) == FILE_TYPE_DISK ? GetFinalPathNameByHandleW(dir, buf, 2048, 0) : 0;
+  CloseHandle(dir);
+  return n && n < 2048 ? plainPath(std::wstring(buf, n)) : "";
+}
+
+void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) {
+  ULONG64 args[] = {ctx.Rcx, ctx.Rdx, ctx.R8, ctx.R9};
+  std::wstring w;
   std::string path;
-  if (oa.root) {
-    HANDLE dir = nullptr;
-    if (!DuplicateHandle(p.handle, (HANDLE)oa.root, GetCurrentProcess(), &dir, 0, FALSE, DUPLICATE_SAME_ACCESS)) return;
-    wchar_t buf[2048];
-    DWORD n = GetFileType(dir) == FILE_TYPE_DISK ? GetFinalPathNameByHandleW(dir, buf, 2048, 0) : 0;
-    CloseHandle(dir);
-    if (!n || n >= 2048) return;
-    path = plainPath(std::wstring(buf, n) + L"\\" + w);
+  if (c.attributesArg < 0) {
+    ULONG64 name = 0;   // tenth argument in both searches
+    if (!readMemory(p.handle, ctx.Rsp + 0x50, &name, sizeof name) || !readName(p.handle, name, w)) return;
+    if (w.find_first_of(L"*?<>\"") != std::wstring::npos) return;   // a pattern, not one file
+    std::string folder = folderOf(p.handle, args[0]);
+    if (folder.empty()) return;
+    path = folder + "/" + narrow(w);
+    // The handle no longer knows how the folder was asked for. The open just before it does.
+    const std::string& last = lastPath_[tid];
+    if (foldCase(last) == foldCase(folder) && wholePathRewritten(last + "/" + narrow(w), disk_.root()))
+      path = last + "/" + narrow(w);
   } else {
-    path = plainPath(w);
+    ObjectAttributes oa;
+    if (!readMemory(p.handle, args[c.attributesArg], &oa, sizeof oa) || !readName(p.handle, oa.name, w))
+      return;   // a bad pointer, or a reopen of an existing handle
+    if (oa.root) {
+      std::string folder = folderOf(p.handle, oa.root);
+      if (!folder.empty()) path = folder + "/" + slashed(w);
+    } else {
+      path = plainPath(w);
+    }
   }
   if (path.empty()) return;
   if (!disk_.covers(path)) { recorder_.pass(p.id); return; }
+  if (c.attributesArg >= 0) lastPath_[tid] = path.back() == '/' ? path.substr(0, path.size() - 1) : path;
 
   Request q;
   q.process = p.id;
@@ -178,7 +212,7 @@ bool Debugger::onBreakpoint(Process& p, DWORD tid, ULONG64 at) {
     ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
     HANDLE t = threads_[tid];
     if (!GetThreadContext(t, &ctx)) return false;
-    onCall(p, kCalls[i], ctx);
+    onCall(p, tid, kCalls[i], ctx);
     ctx.R10 = ctx.Rcx;
     ctx.Rip = at + sizeof kFirst;
     return SetThreadContext(t, &ctx);
@@ -252,6 +286,7 @@ WatchResult Debugger::run() {
         break;
       case EXIT_THREAD_DEBUG_EVENT:
         threads_.erase(e.dwThreadId);
+        lastPath_.erase(e.dwThreadId);
         break;
       case EXIT_PROCESS_DEBUG_EVENT:
         if (e.dwProcessId == pi.dwProcessId) {
@@ -259,6 +294,7 @@ WatchResult Debugger::run() {
           mainGone = Clock::now();
         }
         threads_.erase(e.dwThreadId);
+        lastPath_.erase(e.dwThreadId);
         processes_.erase(e.dwProcessId);
         break;
       case LOAD_DLL_DEBUG_EVENT:
