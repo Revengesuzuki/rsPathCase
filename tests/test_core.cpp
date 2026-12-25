@@ -104,7 +104,7 @@ static void rules() {
   CHECK(!noteAfter({ask("Assets/Hero.png", false), ask("Assets/hero.png", true)}).empty());
   // much later is a different place in the code
   std::vector<Request> far{ask("Assets/Hero.png", false)};
-  for (int i = 0; i < 20; ++i) far.push_back(ask("x" + std::to_string(i), true));
+  for (int i = 0; i < 5; ++i) far.push_back(ask("x" + std::to_string(i), true));
   far.push_back(ask("Assets/hero.png", true));
   CHECK(noteAfter(far).empty());
 
@@ -175,6 +175,22 @@ static void json() {
   CHECK(asJson(r).find("\"n8\"") != std::string::npos);
 }
 
+static void github() {
+  Report r;
+  r.root = "/r";
+  r.findings.push_back({"a%0A::x\n|`b", "A", "openat", "p", 1, ""});
+  std::string s = asAnnotations(r);
+  CHECK(s == "::error title=Wrong letter case::p asked for a%250A::x\\x0a|`b, on disk it is A\n");
+  CHECK(asSummary(r).find("| `` a%0A::x\\x0a\\|`b `` | ` A ` | ` p ` |") != std::string::npos);
+  for (int i = 0; i < 11; ++i) r.findings.push_back({"n", "N", "openat", "p", 1, ""});
+  s = asAnnotations(r);
+  CHECK(s.find("::2 more in the log") != std::string::npos);
+  r.findings.clear();
+  CHECK(asAnnotations(r).empty());
+  r.incomplete.push_back("why");
+  CHECK(asAnnotations(r) == "::error title=Incomplete run::why\n");
+}
+
 static void options() {
   CHECK(parseOptions({}).error == "no command given");
   CHECK(parseOptions({"--"}).error == "no command given");
@@ -207,6 +223,7 @@ int main() {
   rules();
   exitCodes();
   json();
+  github();
   options();
   fs::remove_all(gRoot);
   return done();

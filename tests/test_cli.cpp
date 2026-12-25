@@ -92,6 +92,9 @@ int main(int argc, char** argv) {
   o = ask("thread Assets/Hero.png");
   SEE(o, o.code == 1);
 
+  o = ask("open Assets/Hero.png", "--github");
+  SEE(o, o.code == 1 && has(o.program, "\n::error title=Wrong letter case::"));
+
   // same file twice, written two ways
   o = ask("open Assets/Hero.png open ./Assets/Hero.png");
   SEE(o, count(o.json, kBad) == 1 && has(o.json, "\"times\": 2"));
@@ -142,6 +145,10 @@ int main(int argc, char** argv) {
   SEE(o, has(o.program, "literal x yes"));
   o = ask("thread .//Assets/./Hero.png at ./Assets/:.//Hero.png", "--keep-going");
   SEE(o, has(o.program, "at ./Assets/:.//Hero.png yes"));
+
+  // the right name in one place does not excuse the wrong one in another
+  o = ask("open Assets/Hero.png open Assets/hero.png", "--keep-going");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
 
   // a bad pointer is the program's own business
   o = ask("open Assets/hero.png null x long x");
