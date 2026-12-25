@@ -1,0 +1,67 @@
+name: rsPathCase
+description: Runs a command and fails when it asks for files under the wrong letter case.
+author: Revengesuzuki
+branding:
+  icon: type
+  color: yellow
+
+inputs:
+  run:
+    description: The command to watch. Several lines are allowed; bash runs them.
+    required: true
+  root:
+    description: Only files under this folder count.
+    default: .
+  working-directory:
+    description: Where the command starts.
+    default: .
+  keep-going:
+    description: Set to true to see more than the first mismatch. Linux only.
+    default: "false"
+  time-limit:
+    description: Stop the command after this many seconds.
+    default: ""
+  ignore:
+    description: Requested paths to skip, one pattern per line.
+    default: ""
+  json:
+    description: Also write the report to this file.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Build rsPathCase
+      shell: bash
+      env:
+        SOURCE: ${{ github.action_path }}
+      run: |
+        cmake -S "$SOURCE" -B "$RUNNER_TEMP/rspathcase" -DBUILD_TESTING=OFF > "$RUNNER_TEMP/rspathcase.log"
+        cmake --build "$RUNNER_TEMP/rspathcase" --config Release --parallel 4 >> "$RUNNER_TEMP/rspathcase.log" ||
+          { cat "$RUNNER_TEMP/rspathcase.log"; exit 2; }
+    - name: Watch the command
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        RSPC_RUN: ${{ inputs.run }}
+        RSPC_ROOT: ${{ inputs.root }}
+        RSPC_KEEP: ${{ inputs.keep-going }}
+        RSPC_LIMIT: ${{ inputs.time-limit }}
+        RSPC_IGNORE: ${{ inputs.ignore }}
+        RSPC_JSON: ${{ inputs.json }}
+      run: |
+        tool="$RUNNER_TEMP/rspathcase/rspathcase"
+        bash="$BASH"
+        if [ "$RUNNER_OS" = Windows ]; then
+          tool="$RUNNER_TEMP/rspathcase/Release/rspathcase.exe"
+          bash="$(cygpath -w "$BASH")"
+        fi
+        printf '%s\n' "$RSPC_RUN" > "$RUNNER_TEMP/rspathcase-run.sh"
+        args=(--github --root "$RSPC_ROOT")
+        if [ "$RSPC_KEEP" = true ]; then args+=(--keep-going); fi
+        if [ -n "$RSPC_LIMIT" ]; then args+=(--time-limit "$RSPC_LIMIT"); fi
+        if [ -n "$RSPC_JSON" ]; then args+=(--json "$RSPC_JSON"); fi
+        while IFS= read -r p; do
+          if [ -n "$p" ]; then args+=(--ignore "$p"); fi
+        done <<< "$RSPC_IGNORE"
+        "$tool" "${args[@]}" -- "$bash" -e "$RUNNER_TEMP/rspathcase-run.sh"
