@@ -23,6 +23,14 @@ bool globMatch(const std::string& p, const std::string& t) {
   return i == p.size();
 }
 
+// These tools exist only on Windows, and so do the files they pass to each other.
+static bool microsoftBuildFile(const std::string& program, const std::string& path) {
+  static const std::set<std::string> tools{"cl.exe", "link.exe", "lib.exe", "mspdbsrv.exe", "msbuild.exe",
+                                           "mt.exe", "rc.exe", "cvtres.exe", "tracker.exe"};
+  static const std::set<std::string> kinds{"pdb", "exp", "ilk", "idb", "iobj", "ipdb", "lib", "obj", "pch", "res", "tlog", "manifest"};
+  return tools.count(foldCase(program)) && kinds.count(foldCase(path.substr(path.rfind('.') + 1)));
+}
+
 Recorder::Recorder(Disk& disk, std::vector<std::string> ignore, bool strict)
     : disk_(disk), ignore_(std::move(ignore)), strict_(strict) {}
 
@@ -71,15 +79,24 @@ std::string Recorder::add(const Request& r) {
     }
     return "";
   }
-  if (covered && s.kind == Spelling::Missing && r.creates) {
-    // The file is new, but its folder may be misspelled.
-    if (size_t cut = r.path.rfind('/'); cut != std::string::npos && cut > 0) {
-      s = disk_.look(r.path.substr(0, cut));
-      s.real += r.path.substr(cut);
-      s.tail += r.path.substr(cut);
+  bool second = false;
+  if (covered && r.creates) {
+    size_t end = r.path.find_last_not_of('/') + 1, cut = r.path.rfind('/', end ? end - 1 : 0);
+    if (cut != std::string::npos && cut > 0) {
+      Spelling folder = disk_.look(r.path.substr(0, cut));
+      if (s.kind == Spelling::CaseOnly) {
+        second = folder.kind == Spelling::Exact;
+      } else {   // the file is new, but its folder may be misspelled
+        s = folder;
+        s.real += r.path.substr(cut, end - cut);
+        s.tail += r.path.substr(cut, end - cut);
+      }
     }
   }
   if (s.kind != Spelling::CaseOnly) return "";
+  // Changing only the case of a name leaves one file.
+  if (second && !r.from.empty() && toUtf8(toNative(r.from).lexically_normal()) == toUtf8(toNative(s.real).lexically_normal()))
+    return "";
 
   std::string asked = disk_.shorten(r.path);
   for (auto& g : ignore_)
@@ -99,10 +116,15 @@ std::string Recorder::add(const Request& r) {
   }
   ++e.f.times;
   e.processes.insert(r.process);
-  if (s.rewritten) {
+  bool buildFile = microsoftBuildFile(r.program, r.path);
+  if (s.rewritten || buildFile) {
     ++e.explained;
-    e.why = "the program rewrites whole paths in one case";
+    e.why = buildFile ? "a file Microsoft's build tools make for themselves" : "the program rewrites whole paths in one case";
     return s.real;
+  }
+  if (second) {   // both files are there now, so nothing later explains it
+    e.f.second = true;
+    return "";
   }
   p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
                       toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests});
@@ -113,7 +135,9 @@ std::vector<Finding> Recorder::findings() const {
   std::vector<Finding> out;
   for (auto& [asked, e] : entries_) {
     Finding f = e.f;
-    if (e.explained == f.times) {
+    if (f.second) {
+      // always a mismatch
+    } else if (e.explained == f.times) {
       f.note = e.why;
     } else if (e.onlyChecks) {
       bool all = std::all_of(e.processes.begin(), e.processes.end(), [&](int id) {

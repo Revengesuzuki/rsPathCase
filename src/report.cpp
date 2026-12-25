@@ -45,14 +45,17 @@ static constexpr size_t kNotesShown = 5;
 std::string asText(const Report& r) {
   std::string s;
   size_t bad = 0, notes = 0;
+  bool missed = false;   // something the program did not get
   for (auto& f : r.findings) {
     f.note.empty() ? ++bad : ++notes;
+    missed |= f.note.empty() && !f.second;
     if (notes > kNotesShown) continue;   // mismatches come first, so none is skipped
     s += f.note.empty() ? "mismatch  " : "note      ";
     s += "asked for  " + printable(f.asked) + "\n";
     s += "          on disk    " + printable(f.real) + "\n";
     s += "          " + f.call + " by " + printable(f.program) + ", " + plural(f.times, "time", "times") + "\n";
     if (!f.note.empty()) s += "          " + f.note + "\n";
+    if (f.second) s += "          on Linux this makes a second file\n";
   }
   if (notes > kNotesShown)
     s += "          and " + plural(notes - kNotesShown, "more note", "more notes") + ", --json lists all\n";
@@ -64,7 +67,7 @@ std::string asText(const Report& r) {
   if (r.timedOut) s += "rspathcase: stopped the program after " + plural(r.timeLimit, "second", "seconds") + "\n";
   for (auto& why : r.incomplete) s += "rspathcase: incomplete run, " + why + "\n";
 #ifndef _WIN32   // Windows opens the file anyway, nothing stays hidden
-  if (bad && !r.keepGoing)
+  if (missed && !r.keepGoing)
     s += "rspathcase: the program may have stopped asking after this, --keep-going shows more\n";
 #endif
   return s;
@@ -113,6 +116,7 @@ std::string asJson(const Report& r) {
          ", \"on_disk\": " + quote(f.real) + ", \"call\": " + quote(f.call) + ", \"program\": " + quote(f.program) +
          ", \"times\": " + std::to_string(f.times);
     if (!f.note.empty()) s += ", \"why\": " + quote(f.note);
+    if (f.second) s += ", \"second_file\": true";
     s += "}";
   }
   s += r.findings.empty() ? "]\n}\n" : "\n  ]\n}\n";

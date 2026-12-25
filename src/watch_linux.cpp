@@ -1,12 +1,18 @@
-// Linux: ptrace, with a seccomp filter so that only path calls stop the program.
+// Linux: a seccomp filter holds the program at each path call until we have looked at it.
+// The kernel hands us those calls as notifications. Where it cannot, and for --keep-going,
+// they arrive as ptrace stops, which are slower. ptrace also follows child processes.
 #include "watch.hpp"
 
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#include <pthread.h>
 #include <signal.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/ptrace.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/uio.h>
@@ -15,66 +21,132 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <optional>
+#include <thread>
+
+#ifndef SECCOMP_IOCTL_NOTIF_SET_FLAGS   // Linux 6.6
+#define SECCOMP_IOCTL_NOTIF_SET_FLAGS SECCOMP_IOW(4, __u64)
+#define SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP (1UL << 0)
+#endif
+#ifndef SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV   // Linux 5.19
+#define SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV (1UL << 5)
+#endif
 
 namespace {
+
+enum Does { Open, Check, Make, Rename };   // Make and Rename put a new name on the disk
 
 struct Call {
   const char* name;
   long nr;
   int dirArg;     // -1 when relative paths start at the current folder
   int pathArg;
-  int flagsArg;   // open flags, -1 when there are none
-  bool checkOnly;
+  Does does;
+  int flagsArg = -1;   // open flags, -1 when there are none
 };
 
+// A call with two paths has two lines, the old name first.
 constexpr Call kCalls[] = {
-    {"open", SYS_open, -1, 0, 1, false},
-    {"creat", SYS_creat, -1, 0, -1, false},
-    {"openat", SYS_openat, 0, 1, 2, false},
-    {"openat2", SYS_openat2, 0, 1, 2, false},
-    {"execve", SYS_execve, -1, 0, -1, false},
-    {"execveat", SYS_execveat, 0, 1, -1, false},
-    {"chdir", SYS_chdir, -1, 0, -1, false},
-    {"truncate", SYS_truncate, -1, 0, -1, false},
-    {"stat", SYS_stat, -1, 0, -1, true},
-    {"lstat", SYS_lstat, -1, 0, -1, true},
-    {"newfstatat", SYS_newfstatat, 0, 1, -1, true},
-    {"statx", SYS_statx, 0, 1, -1, true},
-    {"access", SYS_access, -1, 0, -1, true},
-    {"faccessat", SYS_faccessat, 0, 1, -1, true},
-    {"faccessat2", SYS_faccessat2, 0, 1, -1, true},
-    {"readlink", SYS_readlink, -1, 0, -1, true},
-    {"readlinkat", SYS_readlinkat, 0, 1, -1, true},
+    {"open", SYS_open, -1, 0, Open, 1},
+    {"creat", SYS_creat, -1, 0, Make},
+    {"openat", SYS_openat, 0, 1, Open, 2},
+    {"openat2", SYS_openat2, 0, 1, Open, 2},
+    {"execve", SYS_execve, -1, 0, Open},
+    {"execveat", SYS_execveat, 0, 1, Open},
+    {"chdir", SYS_chdir, -1, 0, Open},
+    {"truncate", SYS_truncate, -1, 0, Open},
+    {"stat", SYS_stat, -1, 0, Check},
+    {"lstat", SYS_lstat, -1, 0, Check},
+    {"newfstatat", SYS_newfstatat, 0, 1, Check},
+    {"statx", SYS_statx, 0, 1, Check},
+    {"access", SYS_access, -1, 0, Check},
+    {"faccessat", SYS_faccessat, 0, 1, Check},
+    {"faccessat2", SYS_faccessat2, 0, 1, Check},
+    {"readlink", SYS_readlink, -1, 0, Check},
+    {"readlinkat", SYS_readlinkat, 0, 1, Check},
+    {"mkdir", SYS_mkdir, -1, 0, Make},
+    {"mkdirat", SYS_mkdirat, 0, 1, Make},
+    {"rename", SYS_rename, -1, 0, Open},
+    {"rename", SYS_rename, -1, 1, Rename},
+    {"renameat", SYS_renameat, 0, 1, Open},
+    {"renameat", SYS_renameat, 2, 3, Rename},
+    {"renameat2", SYS_renameat2, 0, 1, Open},
+    {"renameat2", SYS_renameat2, 2, 3, Rename},
+    {"link", SYS_link, -1, 0, Open},
+    {"link", SYS_link, -1, 1, Make},
+    {"linkat", SYS_linkat, 0, 1, Open},
+    {"linkat", SYS_linkat, 2, 3, Make},
+    {"symlink", SYS_symlink, -1, 1, Make},
+    {"symlinkat", SYS_symlinkat, 1, 2, Make},
 };
 
-const Call* findCall(long nr) {
-  for (auto& c : kCalls)
-    if (c.nr == nr) return &c;
-  return nullptr;
-}
-
-bool installFilter() {
+// Returns the descriptor for notifications, -1 for ptrace stops, -2 on failure.
+int installFilter(bool notify) {
   std::vector<sock_filter> f;
   f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, arch)));
   f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
   f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
   f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)));
-  // Opens made through io_uring are invisible to ptrace. Without it, programs use the normal calls.
+  // Opens made through io_uring are invisible to us. Without it, programs use the normal calls.
   f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_io_uring_setup, 0, 1));
   f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS));
+  long last = -1;
   for (auto& c : kCalls) {
+    if (c.nr == last) continue;
+    last = c.nr;
     f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned)c.nr, 0, 1));
-    f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRACE));
+    f.push_back(BPF_STMT(BPF_RET | BPF_K, notify ? SECCOMP_RET_USER_NOTIF : SECCOMP_RET_TRACE));
   }
   f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
   sock_fprog p{(unsigned short)f.size(), f.data()};
-  return !prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) && !prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p);
+  if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) return -2;
+  if (notify) {
+    // Without the second flag a signal would make a program ask twice.
+    int fd = (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER,
+                          SECCOMP_FILTER_FLAG_NEW_LISTENER | SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV, &p);
+    return fd >= 0 ? fd : installFilter(false);
+  }
+  return prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p) ? -2 : -1;
+}
+
+bool sendDescriptor(int socket, int fd) {
+  char byte = 'x', space[CMSG_SPACE(sizeof(int))] = {};
+  iovec v{&byte, 1};
+  msghdr m{};
+  m.msg_iov = &v;
+  m.msg_iovlen = 1;
+  if (fd >= 0) {
+    m.msg_control = space;
+    m.msg_controllen = sizeof space;
+    cmsghdr* c = CMSG_FIRSTHDR(&m);
+    c->cmsg_level = SOL_SOCKET;
+    c->cmsg_type = SCM_RIGHTS;
+    c->cmsg_len = CMSG_LEN(sizeof(int));
+    std::memcpy(CMSG_DATA(c), &fd, sizeof fd);
+  }
+  return sendmsg(socket, &m, 0) == 1;
+}
+
+int receiveDescriptor(int socket) {
+  char byte, space[CMSG_SPACE(sizeof(int))] = {};
+  iovec v{&byte, 1};
+  msghdr m{};
+  m.msg_iov = &v;
+  m.msg_iovlen = 1;
+  m.msg_control = space;
+  m.msg_controllen = sizeof space;
+  if (recvmsg(socket, &m, MSG_CMSG_CLOEXEC) != 1) return -1;
+  cmsghdr* c = CMSG_FIRSTHDR(&m);
+  int fd = -1;
+  if (c && c->cmsg_type == SCM_RIGHTS) std::memcpy(&fd, CMSG_DATA(c), sizeof fd);
+  return fd;
 }
 
 bool readMemory(pid_t pid, unsigned long at, void* to, size_t n) {
@@ -82,6 +154,7 @@ bool readMemory(pid_t pid, unsigned long at, void* to, size_t n) {
   return process_vm_readv(pid, &l, 1, &r, 1, 0) == (ssize_t)n;
 }
 
+// On failure errno says why.
 std::optional<std::string> readString(pid_t pid, unsigned long at) {
   std::string s;
   char buf[512];
@@ -92,6 +165,7 @@ std::optional<std::string> readString(pid_t pid, unsigned long at) {
     s.append(buf, n);
     at += n;
   }
+  errno = ENAMETOOLONG;
   return std::nullopt;
 }
 
@@ -105,9 +179,14 @@ bool writeMemory(pid_t pid, unsigned long at, const std::string& bytes) {
 }
 
 std::string readLink(const std::string& p) {
-  std::error_code ec;
-  auto r = std::filesystem::read_symlink(p, ec);
-  return ec ? "" : r.string();
+  char buf[4096];
+  ssize_t n = readlink(p.c_str(), buf, sizeof buf);
+  return n > 0 ? std::string(buf, n) : "";
+}
+
+bool exists(const std::string& path) {
+  struct stat st;
+  return !stat(path.c_str(), &st) || errno != ENOENT || !lstat(path.c_str(), &st);
 }
 
 std::string proc(pid_t pid, const char* what) { return "/proc/" + std::to_string(pid) + "/" + what; }
@@ -138,6 +217,7 @@ std::string respell(const std::string& raw, const std::string& real) {
 volatile sig_atomic_t gStop = 0;
 void onTick(int) {}
 void onTerm(int) { gStop = 1; }
+void onWake(int) {}
 
 class Tracer {
  public:
@@ -145,16 +225,13 @@ class Tracer {
   WatchResult run();
 
  private:
-  struct Pending {
-    const Call* call = nullptr;
-    std::string raw, path;
-    unsigned long at = 0;     // where the program keeps the string
-    bool creates = false;
-    bool repeat = false;      // second try with the real name
+  struct Patch {              // a name we corrected in the program's memory for one call
+    unsigned long at;
+    std::string raw;
   };
   struct Task {
     pid_t group = 0;
-    std::optional<Pending> pending;
+    std::vector<Patch> patches;
   };
   struct Group {
     int id = 0;
@@ -165,11 +242,15 @@ class Tracer {
   Task& task(pid_t tid);
   Group& group(pid_t tid) { return groups_[task(tid).group]; }
   void inspect(pid_t tid);
+  std::string pathOf(pid_t tid, const Group& g, int dir, const std::string& raw);
+  void look(pid_t tid, long nr, const unsigned long* args);
   void onCall(pid_t tid);
   void onReturn(pid_t tid);
+  void answerCalls();
   void onExec(pid_t tid);
   void onExit(pid_t tid);
   void signalAll(int sig);
+  int resume(pid_t tid) { return task(tid).patches.empty() ? PTRACE_CONT : PTRACE_SYSCALL; }
   bool start(int& errorPipe);
 
   const WatchOptions& options_;
@@ -181,6 +262,9 @@ class Tracer {
   std::string ownMounts_ = readLink("/proc/self/ns/mnt");
   std::unordered_map<pid_t, Task> tasks_;
   std::unordered_map<pid_t, Group> groups_;
+  int calls_ = -1;            // notifications arrive here
+  std::mutex mutex_;          // guards everything above while answerCalls runs
+  std::atomic<bool> over_ = false, answered_ = false;
 };
 
 Tracer::Task& Tracer::task(pid_t tid) {
@@ -214,9 +298,9 @@ void Tracer::onExec(pid_t tid) {
   if (former && (pid_t)former != tid) {
     auto it = tasks_.find((pid_t)former);
     if (it != tasks_.end()) {
-      auto pending = std::move(it->second.pending);
+      auto patches = std::move(it->second.patches);
       tasks_.erase(it);
-      task(tid).pending = std::move(pending);
+      task(tid).patches = std::move(patches);
     }
   }
   task(tid);
@@ -226,86 +310,95 @@ void Tracer::onExec(pid_t tid) {
     result_.gaps.insert(group(tid).program + " is a 32-bit program and was not checked");
 }
 
-void Tracer::onCall(pid_t tid) {
-  Task& t = task(tid);
-  if (t.pending && t.pending->repeat) return;   // our own second try
+// Empty when the path cannot matter or cannot be known.
+std::string Tracer::pathOf(pid_t tid, const Group& g, int dir, const std::string& raw) {
+  if (raw[0] == '/') return raw;
+  std::string base = readLink(dir == AT_FDCWD ? proc(tid, "cwd") : proc(tid, "fd/") + std::to_string(dir));
+  if (base.empty() && !(dir != AT_FDCWD && errno == ENOENT))   // a closed descriptor is the program's own mistake
+    result_.gaps.insert("some paths of " + g.program + " could not be read");
+  return base.empty() || base[0] != '/' ? "" : base + (base == "/" ? "" : "/") + raw;
+}
 
+// Runs before the call does, while the program waits.
+void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
+  Group& g = group(tid);
+  if (g.foreign) return;
+  std::string from;
+  for (auto& c : kCalls) {
+    if (c.nr != nr) continue;
+    unsigned long at = args[c.pathArg];
+    auto raw = readString(tid, at);
+    if (!raw) {
+      // A bad pointer, or a name no disk accepts, is the program's own mistake.
+      if (errno != EFAULT && errno != ENAMETOOLONG) result_.gaps.insert("some paths of " + g.program + " could not be read");
+      continue;
+    }
+    if (raw->empty()) continue;    // works on the descriptor itself
+    Request q;
+    q.path = pathOf(tid, g, c.dirArg < 0 ? AT_FDCWD : (int)args[c.dirArg], *raw);
+    if (q.path.empty()) continue;
+    // Outside the root the result matters only while a mismatch waits for an explanation.
+    if (!disk_.covers(q.path) && !recorder_.waiting(g.id)) {
+      recorder_.pass(g.id);
+      continue;
+    }
+    q.creates = c.does == Make || c.does == Rename;
+    if (c.flagsArg >= 0) {
+      std::uint64_t flags = args[c.flagsArg];
+      if (nr == SYS_openat2 && !readMemory(tid, args[c.flagsArg], &flags, sizeof flags)) flags = 0;
+      q.creates = flags & O_CREAT;
+    }
+    if (c.does == Rename) q.from = from;
+    from = q.path;
+    q.process = g.id;
+    q.program = g.program;
+    q.call = c.name;
+    q.checkOnly = c.does == Check;
+    q.found = exists(q.path);
+    std::string real = recorder_.add(q);
+
+    if (real.empty() || !options_.keepGoing || nr == SYS_execve || nr == SYS_execveat) continue;
+    std::string fixed = respell(*raw, real);
+    if (fixed.empty() || !writeMemory(tid, at, fixed)) continue;
+    if (!q.checkOnly) recorder_.served(q.process);
+    task(tid).patches.push_back({at, *raw});
+  }
+}
+
+void Tracer::onCall(pid_t tid) {
   user_regs_struct r;
   if (ptrace(PTRACE_GETREGS, tid, 0, &r)) return;
   const unsigned long args[] = {r.rdi, r.rsi, r.rdx, r.r10};
-  const Call* c = findCall((long)r.orig_rax);
-  Group& g = group(tid);
-  if (!c || g.foreign) return;
-
-  Pending p;
-  p.call = c;
-  p.at = args[c->pathArg];
-  auto raw = readString(tid, p.at);
-  if (raw && raw->empty()) return;    // works on the descriptor itself
-  if (raw) {
-    p.raw = *raw;
-    p.path = p.raw;
-    if (p.raw[0] != '/') {
-      int fd = c->dirArg < 0 ? AT_FDCWD : (int)args[c->dirArg];
-      std::string base = readLink(fd == AT_FDCWD ? proc(tid, "cwd") : proc(tid, "fd/") + std::to_string(fd));
-      p.path = base.empty() || base[0] != '/' ? "" : base + "/" + p.raw;
-    }
-  }
-  // Outside the root the result matters only while a mismatch waits for an explanation.
-  if (!p.path.empty() && !disk_.covers(p.path) && !recorder_.waiting(g.id)) {
-    recorder_.pass(g.id);
-    return;
-  }
-  if (c->nr == SYS_creat) p.creates = true;
-  if (c->flagsArg >= 0) {
-    std::uint64_t flags = args[c->flagsArg];
-    if (c->nr == SYS_openat2 && !readMemory(tid, args[2], &flags, sizeof flags)) flags = 0;
-    p.creates = flags & O_CREAT;
-  }
-  t.pending = std::move(p);
+  look(tid, (long)r.orig_rax, args);
 }
 
 void Tracer::onReturn(pid_t tid) {
   Task& t = task(tid);
-  if (!t.pending) return;
-  Pending p = std::move(*t.pending);
-  t.pending.reset();
-  if (p.repeat) { writeMemory(tid, p.at, p.raw); return; }
+  for (auto& p : t.patches) writeMemory(tid, p.at, p.raw);
+  t.patches.clear();
+}
 
-  user_regs_struct r;
-  if (ptrace(PTRACE_GETREGS, tid, 0, &r)) return;
-  long rv = (long)r.rax;
-  Group& g = group(tid);
-  if (p.path.empty()) {
-    // A bad pointer or descriptor, or a name no disk accepts, is the program's own mistake.
-    if (rv != -EFAULT && rv != -EBADF && rv != -ENAMETOOLONG) result_.gaps.insert("some paths of " + g.program + " could not be read");
-    return;
+// Runs in its own thread, because ptrace events and notifications cannot be waited for together.
+void Tracer::answerCalls() {
+  while (!over_) {
+    seccomp_notif n{};
+    if (ioctl(calls_, SECCOMP_IOCTL_NOTIF_RECV, &n)) {
+      if (errno == EINTR) continue;
+      if (errno != ENOENT) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));   // the asker died, or nobody is left
+      continue;
+    }
+    if (n.pid) {
+      const unsigned long args[] = {n.data.args[0], n.data.args[1], n.data.args[2], n.data.args[3]};
+      std::lock_guard lock(mutex_);
+      look((pid_t)n.pid, n.data.nr, args);
+    }
+    seccomp_notif_resp a{};
+    a.id = n.id;
+    a.flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
+    ioctl(calls_, SECCOMP_IOCTL_NOTIF_SEND, &a);
   }
-  if (rv < 0 && rv != -ENOENT) {
-    // The name was fine, something else was wrong.
-    if (rv != -EEXIST && rv != -EACCES && rv != -EISDIR && rv != -EINVAL && rv != -EPERM) return;
-  }
-
-  Request q;
-  q.process = g.id;
-  q.program = g.program;
-  q.path = p.path;
-  q.call = p.call->name;
-  q.checkOnly = p.call->checkOnly;
-  q.creates = p.creates;
-  q.found = rv != -ENOENT;
-  std::string real = recorder_.add(q);
-
-  if (real.empty() || !options_.keepGoing || p.call->nr == SYS_execve || p.call->nr == SYS_execveat) return;
-  std::string fixed = respell(p.raw, real);
-  if (fixed.empty() || !writeMemory(tid, p.at, fixed)) return;
-  // Step back onto the syscall instruction and run it again.
-  r.rax = (unsigned long long)p.call->nr;
-  r.rip -= 2;
-  if (ptrace(PTRACE_SETREGS, tid, 0, &r)) { writeMemory(tid, p.at, p.raw); return; }
-  if (!q.checkOnly) recorder_.served(q.process);
-  p.repeat = true;
-  t.pending = std::move(p);
+  answered_ = true;
 }
 
 void Tracer::onExit(pid_t tid) {
@@ -324,8 +417,8 @@ void Tracer::signalAll(int sig) {
 }
 
 bool Tracer::start(int& errorPipe) {
-  int go[2], err[2];
-  if (pipe2(go, O_CLOEXEC) || pipe2(err, O_CLOEXEC)) {
+  int go[2], err[2], link[2];
+  if (pipe2(go, O_CLOEXEC) || pipe2(err, O_CLOEXEC) || socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, link)) {
     result_.error = std::string("pipe: ") + std::strerror(errno);
     return false;
   }
@@ -340,14 +433,16 @@ bool Tracer::start(int& errorPipe) {
     close(go[1]);
     if (read(go[0], &c, 1) != 1) _exit(126);
     int why[2] = {0, 0};
-    if (!installFilter()) why[0] = 1;
-    else execvp(argv[0], argv.data());
+    int fd = installFilter(!options_.keepGoing);
+    if (fd == -2) why[0] = 1;
+    else if (sendDescriptor(link[1], fd)) execvp(argv[0], argv.data());
     why[1] = errno;
     if (write(err[1], why, sizeof why) < 0) _exit(126);
     _exit(127);
   }
   close(go[0]);
   close(err[1]);
+  close(link[1]);
   errorPipe = err[0];
   long opt = PTRACE_O_TRACESECCOMP | PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACECLONE |
              PTRACE_O_TRACEEXEC | PTRACE_O_TRACESYSGOOD | PTRACE_O_EXITKILL;
@@ -359,6 +454,10 @@ bool Tracer::start(int& errorPipe) {
   }
   bool sent = write(go[1], "x", 1) == 1;
   close(go[1]);
+  if (sent) calls_ = receiveDescriptor(link[0]);
+  close(link[0]);
+  // Lets both sides share a processor, which makes each call about ten times cheaper.
+  if (calls_ >= 0) ioctl(calls_, SECCOMP_IOCTL_NOTIF_SET_FLAGS, SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP);
   return sent;
 }
 
@@ -375,16 +474,30 @@ WatchResult Tracer::run() {
   sigaction(SIGQUIT, &ignore, nullptr);
   sigaction(SIGALRM, &tick, nullptr);
   sigaction(SIGTERM, &term, nullptr);
+  std::thread answers;
+  if (calls_ >= 0) {
+    struct sigaction wake{};
+    wake.sa_handler = onWake;
+    sigaction(SIGUSR1, &wake, nullptr);
+    sigset_t most, before;   // the thread below only hears SIGUSR1
+    sigfillset(&most);
+    sigdelset(&most, SIGUSR1);
+    pthread_sigmask(SIG_SETMASK, &most, &before);
+    answers = std::thread([this] { answerCalls(); });
+    pthread_sigmask(SIG_SETMASK, &before, nullptr);
+  }
   itimerval every{{0, 200000}, {0, 200000}};
   setitimer(ITIMER_REAL, &every, nullptr);
 
   using Clock = std::chrono::steady_clock;
   auto begin = Clock::now();
   std::optional<Clock::time_point> asked, mainGone;
+  std::uint64_t before = 0;   // requests when the main program ended
   bool killed = false;
 
   for (;;) {
     auto now = Clock::now();
+    std::unique_lock lock(mutex_);
     if (!asked && !mainGone &&
         (gStop || (options_.timeLimit && now - begin >= std::chrono::seconds(options_.timeLimit)))) {
       result_.timedOut = !gStop;
@@ -393,14 +506,16 @@ WatchResult Tracer::run() {
     }
     if (!killed && ((asked && now - *asked > std::chrono::seconds(2)) ||
                     (mainGone && now - *mainGone > std::chrono::seconds(2)))) {
-      if (mainGone && !asked)
-        result_.gaps.insert("processes left in the background were stopped");
+      if (mainGone && !asked && recorder_.requests() != before)
+        result_.gaps.insert("processes still at work in the background were stopped");
       killed = true;
       signalAll(SIGKILL);
     }
 
     int st;
+    lock.unlock();
     pid_t tid = waitpid(-1, &st, __WALL);
+    lock.lock();
     if (tid < 0) {
       if (errno == EINTR) continue;
       break;
@@ -410,6 +525,7 @@ WatchResult Tracer::run() {
         if (WIFEXITED(st)) result_.exitCode = WEXITSTATUS(st);
         else result_.signal = WTERMSIG(st);
         mainGone = Clock::now();
+        before = recorder_.requests();
       }
       onExit(tid);
       continue;
@@ -418,7 +534,7 @@ WatchResult Tracer::run() {
     int sig = WSTOPSIG(st), event = st >> 16;
     if (event == PTRACE_EVENT_SECCOMP) {
       onCall(tid);
-      ptrace(task(tid).pending ? PTRACE_SYSCALL : PTRACE_CONT, tid, 0, 0);
+      ptrace((__ptrace_request)resume(tid), tid, 0, 0);
     } else if (sig == (SIGTRAP | 0x80)) {
       onReturn(tid);
       ptrace(PTRACE_CONT, tid, 0, 0);
@@ -429,13 +545,19 @@ WatchResult Tracer::run() {
     } else if (event) {
       if (event == PTRACE_EVENT_EXEC) onExec(tid);
       // The exit stop of the call still has to be seen.
-      ptrace(task(tid).pending ? PTRACE_SYSCALL : PTRACE_CONT, tid, 0, 0);
+      ptrace((__ptrace_request)resume(tid), tid, 0, 0);
     } else {
-      ptrace(task(tid).pending ? PTRACE_SYSCALL : PTRACE_CONT, tid, 0, sig);
+      ptrace((__ptrace_request)resume(tid), tid, 0, sig);
     }
   }
   itimerval off{};
   setitimer(ITIMER_REAL, &off, nullptr);
+  over_ = true;
+  while (answers.joinable()) {
+    if (answered_) { answers.join(); break; }
+    pthread_kill(answers.native_handle(), SIGUSR1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 
   int why[2];
   if (read(errorPipe, why, sizeof why) == (ssize_t)sizeof why)

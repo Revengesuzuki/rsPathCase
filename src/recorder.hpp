@@ -18,6 +18,7 @@ struct Request {
   const char* call = "";
   bool checkOnly = false;   // stat, access and friends
   bool creates = false;     // would make the file if its folder were there
+  std::string from;         // the old name when this is the new name of a rename
   bool found = false;       // the system found something under that name
 };
 
@@ -26,6 +27,7 @@ struct Finding {
   std::string call, program;
   std::uint64_t times = 0;
   std::string note;         // empty for a mismatch, otherwise why it is harmless
+  bool second = false;      // made a new file next to one that differs only in case
 };
 
 class Recorder {

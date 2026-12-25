@@ -42,7 +42,9 @@ class Disk {
     std::unordered_set<std::string> names;
     std::unordered_map<std::string, std::string> folded;
   };
-  const Listing* list(const std::string& dir, Listing& scratch);
+  enum Match { None, Same, OtherCase };
+  // Looks for one name in a folder. Sets real for OtherCase.
+  Match find(const std::string& dir, const std::string& name, std::string& real);
 
   std::string root_, foldedRoot_;
   std::unordered_map<std::string, Listing> cache_;

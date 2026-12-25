@@ -242,6 +242,7 @@ WatchResult Debugger::run() {
   using Clock = std::chrono::steady_clock;
   auto begin = Clock::now();
   std::optional<Clock::time_point> mainGone;
+  std::uint64_t asked = 0;   // requests when the main program ended
   bool stopped = false, any = false;
 
   while (!any || !processes_.empty()) {
@@ -251,7 +252,7 @@ WatchResult Debugger::run() {
       stopAll();
     }
     if (!stopped && mainGone && now - *mainGone > std::chrono::seconds(2)) {
-      result_.gaps.insert("processes left in the background were stopped");
+      if (recorder_.requests() != asked) result_.gaps.insert("processes still at work in the background were stopped");
       stopped = true;
       stopAll();
     }
@@ -292,6 +293,7 @@ WatchResult Debugger::run() {
         if (e.dwProcessId == pi.dwProcessId) {
           result_.exitCode = (int)e.u.ExitProcess.dwExitCode;
           mainGone = Clock::now();
+          asked = recorder_.requests();
         }
         threads_.erase(e.dwThreadId);
         lastPath_.erase(e.dwThreadId);

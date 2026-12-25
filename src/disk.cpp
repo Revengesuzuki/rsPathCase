@@ -43,7 +43,21 @@ bool wholePathRewritten(const std::string& asked, const std::string& root) {
   return !(capitals && small);
 }
 
+// Most paths are clean already, and taking them apart is slow.
+static bool isNormal(const std::string& s) {
+  bool rooted = s.size() > 1 && (s[0] == '/' || (s[1] == ':' && s[2] == '/'));
+  if (!rooted || s.back() == '/') return false;
+  for (size_t i = s.find('/'); i != std::string::npos; i = s.find('/', i + 1)) {
+    if (s[i + 1] == '/') return false;
+    if (s[i + 1] != '.') continue;
+    size_t j = i + (s[i + 2] == '.' ? 3 : 2);   // the string ends in a zero, so this stays inside
+    if (j >= s.size() || s[j] == '/') return false;
+  }
+  return true;
+}
+
 static std::string normal(const std::string& path) {
+  if (isNormal(path)) return path;
   std::string s = toUtf8(toNative(path).lexically_normal());
   while (s.size() > 1 && s.back() == '/') s.pop_back();
   return s;
@@ -67,7 +81,10 @@ static bool under(const std::string& path, const std::string& root) {
 
 Disk::Disk(std::string root) : root_(normal(root)), foldedRoot_(foldCase(root_)) {}
 
-bool Disk::covers(const std::string& path) const { return under(foldCase(normal(path)), foldedRoot_); }
+bool Disk::covers(const std::string& path) const {
+  if (!isNormal(path)) return under(foldCase(normal(path)), foldedRoot_);
+  return path.size() >= root_.size() && under(foldCase(path.substr(0, root_.size() + 1)), foldedRoot_);
+}
 
 std::string Disk::shorten(const std::string& path) const {
   std::string p = normal(path);
@@ -81,34 +98,48 @@ std::string Disk::shorten(const std::string& path) const {
   return p.size() > cut ? p.substr(cut) : ".";
 }
 
-const Disk::Listing* Disk::list(const std::string& dir, Listing& scratch) {
+Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real) {
   std::error_code ec;
   fs::path native = toNative(dir);
   auto stamp = fs::last_write_time(native, ec);
-  if (ec) return nullptr;
+  if (ec) return None;
   auto it = cache_.find(dir);
-  if (it != cache_.end() && it->second.stamp == stamp) return &it->second;
+  std::string wanted = foldCase(name);
 
-  scratch = {};
-  scratch.stamp = stamp;
-  fs::directory_iterator d(native, ec), end;
-  for (; !ec && d != end; d.increment(ec)) {
-    std::string name = toUtf8(d->path().filename());
-    // With several candidates the first in byte order wins, so reports are stable.
-    auto [f, fresh] = scratch.folded.try_emplace(foldCase(name), name);
-    if (!fresh && name < f->second) f->second = name;
-    scratch.names.insert(std::move(name));
+  if (it == cache_.end() || it->second.stamp != stamp) {
+    // A folder changed moments ago can change again within one clock tick, so it is read but not kept.
+    bool keep = fs::file_time_type::clock::now() - stamp >= std::chrono::seconds(2);
+    Listing fresh;
+    fresh.stamp = stamp;
+    Match match = None;
+    fs::directory_iterator d(native, ec), end;
+    for (; !ec && d != end; d.increment(ec)) {
+      std::string found = toUtf8(d->path().filename());
+      if (!keep) {
+        if (found.size() != name.size()) continue;
+        if (found == name) return Same;
+        // With several candidates the first in byte order wins, so reports are stable.
+        if (foldCase(found) == wanted && (match == None || found < real)) { match = OtherCase; real = found; }
+        continue;
+      }
+      auto [f, first] = fresh.folded.try_emplace(foldCase(found), found);
+      if (!first && found < f->second) f->second = found;
+      fresh.names.insert(std::move(found));
+    }
+    if (ec) return None;
+    if (!keep) return match;
+    it = cache_.insert_or_assign(dir, std::move(fresh)).first;
   }
-  if (ec) return nullptr;
-  // A folder changed moments ago can change again within one clock tick.
-  if (fs::file_time_type::clock::now() - stamp < std::chrono::seconds(2)) return &scratch;
-  return &(cache_[dir] = std::move(scratch));
+  if (it->second.names.count(name)) return Same;
+  auto hit = it->second.folded.find(wanted);
+  if (hit == it->second.folded.end()) return None;
+  real = hit->second;
+  return OtherCase;
 }
 
 Spelling Disk::look(const std::string& path) {
   Spelling out;
   std::string cur;
-  std::vector<std::string> parts;
   size_t rootParts = split(root_).size();
 
   // Walk the path as it was asked, so ".." after a link means what the system means by it.
@@ -130,14 +161,12 @@ Spelling Disk::look(const std::string& path) {
     const std::string& part = asked[i];
     if (part == ".") continue;
     if (part == "..") { cur += "/.."; continue; }
-    Listing scratch;
-    const Listing* l = list(cur.empty() ? "/" : cur, scratch);
-    if (!l) return out;
-    if (l->names.count(part)) { cur += "/" + part; continue; }
-    auto hit = l->folded.find(foldCase(part));
-    if (hit == l->folded.end()) return out;
+    std::string real;
+    Match m = find(cur.empty() ? "/" : cur, part, real);
+    if (m == None) return out;
+    if (m == Same) { cur += "/" + part; continue; }
     if (firstWrong == std::string::npos) firstWrong = i;
-    cur += "/" + hit->second;
+    cur += "/" + real;
   }
 
   if (firstWrong == std::string::npos) { out.kind = Spelling::Exact; return out; }
