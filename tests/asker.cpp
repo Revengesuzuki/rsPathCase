@@ -45,9 +45,56 @@ static void hangUp(int s) {
 #endif
 }
 
+#ifdef _WIN32
+static const char kPipe[] = "\\\\.\\pipe\\";
+
+// The same daemon behind a named pipe.
+static bool servePipe(const std::string& note, const std::string& project) {
+  namespace fs = std::filesystem;
+  fs::path at = fs::absolute(note), work = fs::absolute(project), home = fs::current_path();
+  std::string name = kPipe + ("rspathcase-test-" + std::to_string(GetCurrentProcessId()));
+  std::ofstream(at.string() + ".new") << name;
+  fs::rename(at.string() + ".new", at);
+  for (char c = 0; c != 'q';) {
+    HANDLE p = CreateNamedPipeA(name.c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_WAIT, 5, 64, 64, 0, nullptr);
+    DWORD n = 0;
+    if (p == INVALID_HANDLE_VALUE || (!ConnectNamedPipe(p, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED)) return false;
+    if (!ReadFile(p, &c, 1, &n, nullptr) || n != 1) c = 0;
+    if (c == 'w') {
+      fs::current_path(work);
+      can("Assets/Hero.png", "rb");
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      fs::current_path(home);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    WriteFile(p, &c, 1, &n, nullptr);
+    FlushFileBuffers(p);
+    CloseHandle(p);
+  }
+  return true;
+}
+
+static bool tellPipe(char what, const std::string& name) {
+  HANDLE p = INVALID_HANDLE_VALUE;
+  for (int i = 0; i < 300 && p == INVALID_HANDLE_VALUE; ++i) {
+    p = CreateFileA(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (p == INVALID_HANDLE_VALUE) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  char back = 0;
+  DWORD n = 0;
+  // Waits in ReadFile, where a careless look at this handle from outside would hang.
+  bool ok = p != INVALID_HANDLE_VALUE && WriteFile(p, &what, 1, &n, nullptr) && ReadFile(p, &back, 1, &n, nullptr) && back == what;
+  CloseHandle(p);
+  return ok;
+}
+#endif
+
 // Stands in for a build daemon. It writes its port, or the name of its socket, into a file. A client sends one letter:
 // w for work in the project, i for a watch on it, d to open its folder and no more, n for nothing, q to quit.
 static bool serve(const std::string& note, const std::string& project, bool named) {
+#ifdef _WIN32
+  if (named) return servePipe(note, project);
+#endif
   namespace fs = std::filesystem;
   fs::path at = fs::absolute(note), work = fs::absolute(project), home = fs::current_path();
   std::string address;
@@ -106,7 +153,11 @@ static bool tell(char what, const std::string& note) {
     std::ifstream(note) >> address;
     if (address.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
+#ifdef _WIN32
+  if (address.rfind(kPipe, 0) == 0) return tellPipe(what, address);
+#endif
   int s = -1, bad = 1;
+  if (address.empty()) return false;
   if (std::isdigit((unsigned char)address[0])) {
     s = (int)socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};
