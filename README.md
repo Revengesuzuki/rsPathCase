@@ -23,6 +23,17 @@ The game above builds its file names from a text file and ignores missing pictur
 that search source code for paths cannot see those names. They exist only while the program runs, which is also why it
 does not matter what language the program is written in.
 
+It also catches the opposite problem. A program that saves `Save.dat` next to an existing `save.dat` overwrites it on
+Windows and ends up with two files on Linux.
+
+```console
+$ rspathcase -- python3 save.py
+mismatch  asked for  Save.dat
+          on disk    save.dat
+          openat by python3, 1 time
+          on Linux this makes a second file
+```
+
 It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem.
 
 ## Get it
@@ -54,7 +65,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.1.0
+- uses: Revengesuzuki/rsPathCase@v0.2.0
   with:
     run: python3 game.py
 ```
@@ -77,8 +88,8 @@ Code 3 is there so that a crash on the first line never looks like a clean resul
 ## Notes
 
 Some programs ask for a wrong name on purpose. Git checks for `.git/CoNfIg` to learn how the disk behaves, and compilers
-look for a header in several folders. rsPathCase prints these as notes and does not fail. `--strict` turns notes into
-mismatches.
+look for a header in several folders. Microsoft's build tools pass paths around in capitals. rsPathCase prints these as
+notes and does not fail. `--strict` turns notes into mismatches.
 
 A real mistake can end up as a note when the program opens the same file under its right name within the next four
 requests. Read the notes once.
@@ -89,25 +100,29 @@ requests. Read the notes once.
 - Names inside packed archives such as `.zip`, `.pak`, `.pck` or `.love`.
 - 32-bit programs, and anything inside a container or chroot. The report says so and the exit code is 3.
 - Letters outside A to Z. `É.png` and `é.png` count as different files.
-- Renames, deletions and new folders. Opening, checking, reading links, changing folder and starting programs are watched
-  on Linux; opening and checking on Windows.
-- On Windows, searches for a file (`FindFirstFile`), and the folder part of a path that leaves the current folder and
-  comes straight back in.
+- On Linux, deleting a file or changing its rights. On Windows, the new name in a rename.
+- Searches with a pattern, such as `*.PNG` on Windows. A search for one name is checked.
+- On Windows, the folder part of a path that leaves the current folder and comes straight back in.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there.
 
 There is no macOS version. We have not tried it on a Steam Deck, on ARM, or on Linux systems other than Ubuntu 24.04.
 
-Watching costs time. On Linux the flask tests went from 1.6 to 2.8 seconds and a googletest build from 7.5 to 9.8. A
-program that spends its life looking for files gets much slower.
+Watching costs time. With Linux 6.18 the flask tests went from 1.5 to 1.7 seconds and a googletest build from 5.5 to
+5.9. `--keep-going` uses a slower method, 2.4 and 6.8 seconds for the same two. Older kernels may fall back to it too.
+On GitHub's Windows machine the tests took 5 seconds instead of 4, and the build 29 instead of 24.
 
 While a program is watched on Linux it cannot gain extra rights through `sudo`, and io_uring is switched off for it.
-Processes it leaves in the background are stopped two seconds after it ends.
+Programs that filter system calls for others with seccomp notifications fail under it.
+Processes left in the background are stopped two seconds after the main program ends.
 
 ## How often is it wrong
 
 We ran it on 25 healthy open-source projects on Linux, 686,225 file requests inside them, and it reported no mismatch.
 In seven games and libraries with a letter-case bug their owners had already fixed, it found the bug before the fix and
-stayed quiet after it. On Windows we have tried far less: git, Python, Node, npm and two CMake projects.
+stayed quiet after it. Those runs used version 0.1.0; 19 runs on Linux with 0.2.0 were clean too.
+
+On Windows we ran 14 healthy projects, 186,746 requests inside them. The first round gave false alarms in three of them.
+We changed the rules, and those three are quiet now. `tests/healthy.sh` repeats the runs, and
 [docs/NOTES.md](docs/NOTES.md) has the numbers.
 
 ## License
