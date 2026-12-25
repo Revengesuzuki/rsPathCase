@@ -166,6 +166,28 @@ int main(int argc, char** argv) {
   o = ask("open Assets/Hero.png open Assets/hero.png", "--keep-going");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
 
+  // a second file next to one that differs only in case
+  const std::string kSecond = "\"second_file\": true";
+  touch("out/log.txt");
+  o = ask("stat out/Log.txt make out/Log.txt open out/log.txt open out/Log.txt");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, kSecond) && has(o.json, "\"times\": 2"));
+  SEE(o, has(o.text, "makes a second file"));
+  o = ask("make out/Log.txt make out/log.txt");   // both are there now
+  SEE(o, o.code == 0);
+  fs::remove("out/Log.txt");
+  o = ask("make out/tmp1 rename out/tmp1:out/LOG.txt mkdir Out");
+  SEE(o, o.code == 1 && count(o.json, kSecond) == 2 && has(o.json, "\"asked\": \"Out\", \"on_disk\": \"out\""));
+  fs::remove("out/LOG.txt");
+  fs::remove("Out");
+  o = ask("rename out/log.txt:out/Log.txt open out/Log.txt");   // still one file
+  SEE(o, o.code == 0 && count(o.json, kNote) == 0);
+  o = ask("rename out/log.txt:out/x.txt");
+  SEE(o, o.code == 1 && !has(o.json, kSecond));
+  o = ask("make OUT/new.txt", "--keep-going");
+  SEE(o, o.code == 1 && !has(o.json, kSecond) && fs::exists("out/new.txt"));
+  o = ask("rename OUT/new.txt:OUT/two.txt open out/two.txt", "--keep-going");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 2 && has(o.program, "rename OUT/new.txt:OUT/two.txt yes"));
+
   // a bad pointer is the program's own business
   o = ask("open Assets/hero.png null x long x");
   SEE(o, o.code == 0);
@@ -173,8 +195,10 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0 && has(o.program, "uring x no"));
   o = ask("open Assets/hero.png crash x");
   SEE(o, o.code == 3 && has(o.text, "signal 11"));
-  o = ask("open Assets/hero.png daemon x");
+  o = ask("open Assets/hero.png daemon busy");
   SEE(o, o.code == 3 && has(o.text, "background"));
+  o = ask("open Assets/hero.png daemon idle");
+  SEE(o, o.code == 0);
   o = run("", "sh -c 'cat Assets/hero.png; cat Assets/Hero.png; true'");
   SEE(o, o.code == 1);
 #endif

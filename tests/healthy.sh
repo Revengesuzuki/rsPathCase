@@ -72,5 +72,5 @@ project raylib raysan5/raylib 5.5 true "cmake -S . -B out -DBUILD_EXAMPLES=OFF &
 project fmt fmtlib/fmt 12.1.0 true "cmake -S . -B out -G Ninja -DCMAKE_CXX_COMPILER=g++ && $build" 200
 project ripgrep BurntSushi/ripgrep 14.1.1 'cargo fetch' 'cargo build --offline' 200
 project cobra spf13/cobra v1.10.1 'go mod download' 'go test ./...' 200
-project rake ruby/rake v13.3.1 'bundle install' 'bundle exec rake test'
+project rake ruby/rake v13.3.1 'gem install minitest -v 5.25.5' "ruby -Ilib -Itest -e 'Dir[%q(./test/test_*.rb)].sort.each { |f| require f }'"
 cat "$details"

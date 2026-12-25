@@ -124,6 +124,30 @@ static void rules() {
   make.creates = false;
   CHECK(noteAfter({make}) == "0 findings");
 
+  // Microsoft's tools and the files they make for themselves
+  Request pdb = ask("Assets/Hero.pdb", false);
+  touch("Assets/hero.pdb");
+  pdb.program = "link.exe";
+  CHECK(noteAfter({pdb}) == "a file Microsoft's build tools make for themselves");
+  pdb.program = "game.exe";
+  CHECK(noteAfter({pdb}).empty());
+  pdb = ask("Assets/Hero.png", false);
+  pdb.program = "link.exe";
+  CHECK(noteAfter({pdb}).empty());
+
+  // new file next to one that differs only in case
+  Request twin = ask("Assets/Hero.png", false);
+  twin.creates = true;
+  CHECK(noteAfter({twin, ask("Assets/hero.png", true)}).empty());
+  twin.from = at("Assets/hero.png");
+  CHECK(noteAfter({twin}) == "0 findings");
+  twin = ask("Assets/new/", false);
+  twin.creates = true;
+  CHECK(noteAfter({twin}) == "0 findings");
+  twin = ask("assets/new/", false);
+  twin.creates = true;
+  CHECK(noteAfter({twin}).empty());
+
   Disk d(toUtf8(gRoot));
   Recorder rec(d, {"Assets/H*"}, false);
   rec.add(ask("Assets/Hero.png", false));

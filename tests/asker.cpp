@@ -31,7 +31,13 @@ static void act(const std::string& verb, const std::string& arg) {
   bool ok = true;
   if (verb == "open") ok = can(arg, "rb");
   else if (verb == "make") ok = can(arg, "wb");
-  else if (verb == "stat") { std::error_code ec; ok = std::filesystem::exists(arg, ec); }
+  else if (verb == "mkdir") { std::error_code ec; ok = std::filesystem::create_directory(arg, ec); }
+  else if (verb == "rename") {   // old:new
+    size_t c = arg.find(':');
+    std::error_code ec;
+    std::filesystem::rename(arg.substr(0, c), arg.substr(c + 1), ec);
+    ok = !ec;
+  } else if (verb == "stat") { std::error_code ec; ok = std::filesystem::exists(arg, ec); }
   else if (verb == "cd") { std::error_code ec; std::filesystem::current_path(arg, ec); ok = !ec; }
   else if (verb == "thread") std::thread([&] { act("open", arg); }).join();
   else if (verb == "exit") { std::fflush(stdout); std::exit(std::atoi(arg.c_str())); }
@@ -56,7 +62,12 @@ static void act(const std::string& verb, const std::string& arg) {
     if (!p) { act("open", arg); std::fflush(stdout); _exit(0); }
     waitpid(p, nullptr, 0);
   } else if (verb == "daemon") {
-    if (!fork()) { std::fclose(stdout); std::fclose(stderr); sleep(60); _exit(0); }
+    if (!fork()) {
+      std::fclose(stdout);
+      std::fclose(stderr);
+      for (int i = 0; i < 600; ++i) { if (arg == "busy") can("x", "rb"); usleep(100000); }
+      _exit(0);
+    }
   } else if (verb == "at") {   // folder:file, relative to a folder handle
     size_t c = arg.find(':');
     int d = open(arg.substr(0, c).c_str(), O_RDONLY | O_DIRECTORY);
