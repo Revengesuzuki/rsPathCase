@@ -169,6 +169,24 @@ static void rules() {
   CHECK(noteAfter({ask("bin/Tool.CMD", false)}).empty());
   CHECK(noteAfter({ask("Bin/tool.cmd", false)}).empty());
 
+  // the system's loader
+  touch("bin/pq.dll");
+  Request load = ask("bin/PQ.dll", false);
+  load.loads = true;
+  CHECK(!noteAfter({ask("bin/PQ.dll", false, true), load}).empty());
+  CHECK(noteAfter({ask("bin/PQ.dll", false), load}).empty());
+  std::string assembly(512, '\0');   // 64-bit, with a .NET header
+  assembly.replace(0, 2, "MZ");
+  assembly[0x3c] = 0x40;
+  assembly.replace(0x40, 2, "PE");
+  assembly[0x58] = 0x0b, assembly[0x59] = 0x02;
+  std::ofstream(gRoot / "bin/pq.dll", std::ios::binary) << assembly;
+  CHECK(!isAssembly(gRoot / "bin/pq.dll"));
+  assembly[0x58 + 112 + 14 * 8] = 1;
+  std::ofstream(gRoot / "bin/pq.dll", std::ios::binary) << assembly;
+  CHECK(isAssembly(gRoot / "bin/pq.dll"));
+  CHECK(noteAfter({load}).empty());
+
   // new file next to one that differs only in case
   Request twin = ask("Assets/Hero.png", false);
   twin.creates = true;
