@@ -194,6 +194,13 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets\", \"on_disk\": \"Assets\""));
   o = ask("find Assets/hero.png find Assets/*.PNG find Assets/none.png");
   SEE(o, o.code == 0 && count(o.json, kNote) == 0);
+  // A search opens the folder first. When the file is missing under any name, the folder's name does not matter.
+  o = ask("find assets/none.png");
+  SEE(o, o.code == 0 && count(o.json, kBad) == 0 && count(o.json, kNote) == 0);
+  o = ask("find assets/none.png find assets/hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  o = ask("find assets/*.png");   // lists the folder, so Linux has to find it
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets\""));
   o = ask("find Assets/Hero.png open Assets/hero.png");   // looked up the real name, then used it
   SEE(o, o.code == 0 && count(o.json, kNote) == 1);
   std::string capitals = work.string();
