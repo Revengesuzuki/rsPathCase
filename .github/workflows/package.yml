@@ -1,0 +1,48 @@
+name: Try a release
+# Downloads the files of a release, checks them and runs the program from them.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release, such as v0.3.2
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            system: linux
+          - os: windows-2025
+            system: windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Download and check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*-${{ matrix.system }}-*"
+          sha256sum -c ./*.sha256
+          if [ "$RUNNER_OS" = Windows ]; then 7z x ./*.zip > /dev/null; else tar xzf ./*.tar.gz; fi
+          mv rspathcase-*/ unpacked
+          ls -l unpacked
+      - name: Run it
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          tool="$PWD/unpacked/rspathcase"
+          test "$("$tool" --version | tr -d '\r')" = "rspathcase ${TAG#v}"
+          mkdir project; cd project; echo x > hero.png
+          "$tool" -- python -c "open('hero.png')"
+          code=0
+          "$tool" -- python -c "open('Hero.png')" || code=$?
+          test "$code" = 1
