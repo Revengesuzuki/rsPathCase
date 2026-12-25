@@ -11,6 +11,12 @@ static bool endsWith(const std::string& s, const std::string& tail) {
          s[s.size() - tail.size() - 1] == '/';
 }
 
+// Foo.js for Foo
+static bool extended(const std::string& path, const std::string& asked) {
+  return path.size() > asked.size() + 1 && path.compare(0, asked.size(), asked) == 0 && path[asked.size()] == '.' &&
+         path.find('/', asked.size()) == std::string::npos;
+}
+
 bool globMatch(const std::string& p, const std::string& t) {
   size_t i = 0, j = 0, star = std::string::npos, mark = 0;
   while (j < t.size()) {
@@ -54,8 +60,7 @@ void Recorder::explain(Process& p, const std::string& path) {
   for (auto it = p.recent.begin(); it != p.recent.end();) {
     std::uint64_t age = p.requests - it->at;
     std::string why;
-    if (path.size() > it->asked.size() + 1 && path.compare(0, it->asked.size(), it->asked) == 0 &&
-        path[it->asked.size()] == '.' && path.find('/', it->asked.size()) == std::string::npos)
+    if (extended(path, it->asked))
       why = "found with an extension added";
     else if (path != it->asked && endsWith(path, it->tail))
       why = "found in another folder";
@@ -160,11 +165,19 @@ std::vector<Finding> Recorder::findings() const {
     } else if (e.explained == f.times) {
       f.note = e.why;
     } else if (e.onlyChecks) {
-      bool all = std::all_of(e.processes.begin(), e.processes.end(), [&](int id) {
-        auto it = processes_.find(id);
-        return it != processes_.end() && it->second.used.count(f.real);
-      });
-      if (all) f.note = "only checked, and the program uses the real name too";
+      auto everyone = [&](auto used) {
+        return std::all_of(e.processes.begin(), e.processes.end(), [&](int id) {
+          auto it = processes_.find(id);
+          return it != processes_.end() && used(it->second.used);
+        });
+      };
+      // webpack looks for hundreds of modules at once, so its next try can be thousands of requests away.
+      if (everyone([&](auto& used) { return used.count(f.real) > 0; }))
+        f.note = "only checked, and the program uses the real name too";
+      else if (everyone([&](auto& used) {
+                 return std::any_of(used.begin(), used.end(), [&](auto& u) { return extended(u, f.asked); });
+               }))
+        f.note = "only checked, and the program found it with an extension added";
     }
     if (strict_) f.note.clear();
     out.push_back(std::move(f));
