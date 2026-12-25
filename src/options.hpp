@@ -10,6 +10,7 @@ struct Options {
   std::string json;
   std::vector<std::string> ignore;
   bool strict = false;
+  bool github = false;
   bool help = false, version = false;
   std::string error;
 };

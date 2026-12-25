@@ -118,3 +118,58 @@ std::string asJson(const Report& r) {
   s += r.findings.empty() ? "]\n}\n" : "\n  ]\n}\n";
   return s;
 }
+
+static std::string escaped(const std::string& s) {
+  std::string out;
+  for (char c : printable(s)) out += c == '%' ? std::string("%25") : std::string(1, c);
+  return out;
+}
+
+std::string asAnnotations(const Report& r) {
+  std::string s;
+  size_t shown = 0, bad = 0;
+  for (auto& f : r.findings) bad += f.note.empty();
+  for (auto& f : r.findings) {
+    if (!f.note.empty() || shown == 10) break;   // GitHub shows ten per step
+    ++shown;
+    s += "::error title=Wrong letter case::" + escaped(f.program) + " asked for " + escaped(f.asked) +
+         ", on disk it is " + escaped(f.real) + "\n";
+  }
+  if (bad > shown) s += "::error title=Wrong letter case::" + std::to_string(bad - shown) + " more in the log\n";
+  if (!bad)
+    for (auto& why : r.incomplete) s += "::error title=Incomplete run::" + escaped(why) + "\n";
+  return s;
+}
+
+// Code spans keep file names from turning into Markdown or HTML.
+static std::string cell(const std::string& s) {
+  std::string out;
+  size_t run = 0, longest = 0;
+  for (char c : printable(s)) {
+    if (c == '|') out += '\\';
+    run = c == '`' ? run + 1 : 0;
+    longest = std::max(longest, run);
+    out += c;
+  }
+  std::string ticks(longest + 1, '`');
+  return ticks + " " + out + " " + ticks;
+}
+
+std::string asSummary(const Report& r) {
+  std::string s = "### rsPathCase\n\n";
+  size_t bad = 0;
+  for (auto& f : r.findings) bad += f.note.empty();
+  if (bad) {
+    s += plural(bad, "file is", "files are") + " asked for with the wrong letter case.\n\n| Asked for | On disk | Program |\n|---|---|---|\n";
+    size_t row = 0;
+    for (auto& f : r.findings) {
+      if (!f.note.empty() || row++ == 100) break;
+      s += "| " + cell(f.asked) + " | " + cell(f.real) + " | " + cell(f.program) + " |\n";
+    }
+    if (bad > 100) s += "\n" + std::to_string(bad - 100) + " more in the log.\n";
+  } else {
+    s += "No mismatch in the files this run asked for (" + plural(r.inRoot, "request", "requests") + ").\n";
+  }
+  for (auto& why : r.incomplete) s += "\nIncomplete run: " + cell(why) + "\n";
+  return s + "\n";
+}

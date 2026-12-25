@@ -34,6 +34,11 @@ class Recorder {
 
   // Returns the on-disk path when the request was wrong only in case.
   std::string add(const Request& r);
+  // The program just got the real file for its last wrong open, so nothing it does later explains that open.
+  void served(int process) {
+    auto& recent = processes_[process].recent;
+    if (!recent.empty()) recent.pop_back();
+  }
   // Shortcut for requests that cannot matter: outside the root, nothing left to explain.
   void pass(int process) { ++requests_; ++processes_[process].requests; }
   bool waiting(int process) const {

@@ -19,3 +19,5 @@ struct Report {
 Report makeReport(const Options& o, const Disk& disk, const Recorder& rec, const WatchResult& run);
 std::string asText(const Report& r);
 std::string asJson(const Report& r);
+std::string asAnnotations(const Report& r);   // GitHub workflow commands
+std::string asSummary(const Report& r);       // Markdown for the run page

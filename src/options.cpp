@@ -15,6 +15,7 @@ const char* const kUsage =
     "  --ignore PATTERN   skip requested paths that match, * and ? allowed\n"
     "  --strict           count notes as mismatches\n"
     "  --json FILE        also write the report as JSON\n"
+    "  --github           mark mismatches in a GitHub Actions run and its summary\n"
     "  --version, --help\n"
     "\n"
     "exit code: 0 no mismatch seen, 1 mismatch, 2 could not run or watch,\n"
@@ -30,6 +31,7 @@ Options parseOptions(const std::vector<std::string>& args) {
     if (a == "--help" || a == "-h") { o.help = true; return o; }
     if (a == "--version") { o.version = true; return o; }
     if (a == "--keep-going") { o.watch.keepGoing = true; continue; }
+    if (a == "--github") { o.github = true; continue; }
     if (a == "--strict") { o.strict = true; continue; }
 
     std::string value;

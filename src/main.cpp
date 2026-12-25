@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 
 #include "report.hpp"
@@ -43,6 +44,14 @@ static int run(const std::vector<std::string>& args) {
   Report report = makeReport(o, disk, recorder, result);
   std::fflush(stdout);
   std::fputs(asText(report).c_str(), stderr);
+  if (o.github) {
+    // The program may have left its last line open, and GitHub only reads commands at the start of one.
+    std::string marks = asAnnotations(report);
+    if (!marks.empty()) std::fputs(("\n" + marks).c_str(), stdout);
+    std::fflush(stdout);
+    if (const char* page = std::getenv("GITHUB_STEP_SUMMARY"))
+      std::ofstream(toNative(page), std::ios::app | std::ios::binary) << asSummary(report);
+  }
   if (json.is_open()) {
     json << asJson(report);
     json.close();

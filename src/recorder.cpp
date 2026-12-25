@@ -4,7 +4,7 @@
 
 // How many later requests of the same process may still explain a miss.
 static constexpr std::uint64_t kSearchWindow = 200;
-static constexpr std::uint64_t kFallbackWindow = 16;
+static constexpr std::uint64_t kFallbackWindow = 4;
 
 static bool endsWith(const std::string& s, const std::string& tail) {
   return s.size() > tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0 &&

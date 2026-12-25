@@ -303,6 +303,7 @@ void Tracer::onReturn(pid_t tid) {
   r.rax = (unsigned long long)p.call->nr;
   r.rip -= 2;
   if (ptrace(PTRACE_SETREGS, tid, 0, &r)) { writeMemory(tid, p.at, p.raw); return; }
+  if (!q.checkOnly) recorder_.served(q.process);
   p.repeat = true;
   t.pending = std::move(p);
 }
