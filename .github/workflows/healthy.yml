@@ -23,6 +23,9 @@ jobs:
   measure:
     runs-on: windows-2025
     timeout-minutes: 50
+    env:
+      LIMIT: ${{ inputs.limit }}
+      SETUP_LIMIT: ${{ inputs.ruby && 900 || 400 }}
     steps:
       - uses: actions/checkout@v7
       - name: Build and test
@@ -40,7 +43,6 @@ jobs:
         env:
           NAMES: ${{ inputs.names }}
           JOBS: 3
-          LIMIT: ${{ inputs.limit }}
         run: |
           read -ra names <<< "$NAMES"
           bash tests/healthy.sh build/Release/rspathcase.exe /d/a/healthy "${names[@]}"
