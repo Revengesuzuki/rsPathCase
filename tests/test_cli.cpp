@@ -1,4 +1,5 @@
 // Runs the real tool on a small program: test_cli TOOL ASKER WORKDIR
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -125,7 +126,22 @@ int main(int argc, char** argv) {
   o = ask("stat Foo open Foo.js", "--strict");
   SEE(o, o.code == 1);
 
-#ifndef _WIN32
+#ifdef _WIN32
+  o = ask("find Assets/Hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  o = ask("find assets/hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets\", \"on_disk\": \"Assets\""));
+  o = ask("find Assets/hero.png find Assets/*.PNG find Assets/none.png");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 0);
+  o = ask("find Assets/Hero.png open Assets/hero.png");   // looked up the real name, then used it
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  std::string capitals = work.string();
+  for (char& c : capitals) c = (char)std::toupper((unsigned char)c);
+  o = ask("find \"" + capitals + "\\ASSETS\\HERO.PNG\"");
+  SEE(o, o.code == 0 && count(o.json, kBad) == 0);
+  o = ask("byname Assets/Hero.png");
+  SEE(o, has(o.program, "byname unknown") || o.code == 1);
+#else
   o = ask("open inc/Config.h open inc2/Config.h");
   SEE(o, o.code == 0 && count(o.json, kNote) == 1);
   o = ask("open Assets/Hero.png");

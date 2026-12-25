@@ -6,7 +6,13 @@
 #include <string>
 #include <thread>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <csignal>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -30,7 +36,19 @@ static void act(const std::string& verb, const std::string& arg) {
   else if (verb == "thread") std::thread([&] { act("open", arg); }).join();
   else if (verb == "exit") { std::fflush(stdout); std::exit(std::atoi(arg.c_str())); }
   else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
-#ifndef _WIN32
+#ifdef _WIN32
+  else if (verb == "find") {
+    WIN32_FIND_DATAA d;
+    HANDLE h = FindFirstFileA(arg.c_str(), &d);
+    ok = h != INVALID_HANDLE_VALUE;
+    if (ok) FindClose(h);
+  } else if (verb == "byname") {   // the quick check newer Python and Node versions use
+    auto ask = (BOOL(WINAPI*)(PCWSTR, int, PVOID, ULONG))(void*)GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "GetFileInformationByName");
+    char info[256];
+    if (!ask) { std::puts("byname unknown"); return; }
+    ok = ask(std::filesystem::path(arg).c_str(), 3, info, sizeof info);
+  }
+#else
   else if (verb == "literal") ok = can("Assets/Hero.png", "rb");   // the string is in read-only memory
   else if (verb == "fork") {
     std::fflush(stdout);
