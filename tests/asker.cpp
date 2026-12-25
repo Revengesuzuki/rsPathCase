@@ -46,7 +46,7 @@ static void hangUp(int s) {
 }
 
 // Stands in for a build daemon. It writes its port, or the name of its socket, into a file. A client sends one letter:
-// w for work in the project, i for a watch on it, n for nothing, q to quit.
+// w for work in the project, i for a watch on it, d to open its folder and no more, n for nothing, q to quit.
 static bool serve(const std::string& note, const std::string& project, bool named) {
   namespace fs = std::filesystem;
   fs::path at = fs::absolute(note), work = fs::absolute(project), home = fs::current_path();
@@ -75,7 +75,8 @@ static bool serve(const std::string& note, const std::string& project, bool name
     if (bind(s, (sockaddr*)&a, sizeof a)) return false;
   }
 #endif
-  if (listen(s, 5)) return false;
+  bool ok = !listen(s, 5);
+  if (!ok) return false;
   std::ofstream(at.string() + ".new") << address;
   fs::rename(at.string() + ".new", at);
   for (char c = 0; c != 'q';) {
@@ -88,6 +89,7 @@ static bool serve(const std::string& note, const std::string& project, bool name
       fs::current_path(home);
     }
 #ifndef _WIN32
+    if (c == 'd') ok = open(work.c_str(), O_RDONLY | O_DIRECTORY) >= 0;
     if (c == 'i') inotify_add_watch(inotify_init1(0), work.c_str(), IN_CREATE);
 #endif
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
@@ -95,7 +97,7 @@ static bool serve(const std::string& note, const std::string& project, bool name
     hangUp(peer);
   }
   hangUp(s);
-  return true;
+  return ok;
 }
 
 static bool tell(char what, const std::string& note) {

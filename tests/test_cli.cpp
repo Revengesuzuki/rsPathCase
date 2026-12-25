@@ -304,6 +304,8 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0 && has(o.program, "../socket yes") && has(o.json, "\"hints\": []"));
   o = ask("open Assets/hero.png tell w:../socket");
   SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  o = ask("open Assets/hero.png tell d:../socket");   // "tmux ls" does this
+  SEE(o, o.code == 0 && has(o.program, "../socket yes") && !has(o.text, "already running"));
   o = ask("open Assets/hero.png tell i:../socket");
   SEE(o, o.code == 3);
   o = ask("open Assets/hero.png tell n:../socket tell q:../socket");   // it still watches the folder
