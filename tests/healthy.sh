@@ -71,6 +71,7 @@ for f in r["findings"]:
     second = ", second file" if f.get("second_file") else ""
     print(f"{name} {f['kind']}: {f['asked']} -> {f['on_disk']}, {f['call']} by {f['program']}, {f['times']}x {f.get('why', '')}{second}", file=why)
 for reason in r["incomplete"]: print(f"{name} incomplete: {reason}", file=why)
+for hint in r.get("hints", []): print(f"{name} hint: {hint}", file=why)
 if r["time_limit_reached"]: print(f"{name}: time limit", file=why)
 P
   if [ "$code" = 3 ]; then
