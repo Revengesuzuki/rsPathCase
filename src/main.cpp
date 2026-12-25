@@ -23,6 +23,9 @@ static int run(const std::vector<std::string>& args) {
   std::error_code ec;
   auto root = std::filesystem::canonical(toNative(o.root), ec);
   if (ec || !std::filesystem::is_directory(root, ec)) return fail("not a folder: " + o.root);
+#ifdef _WIN32
+  root = spelledOnDisk(root);
+#endif
   Disk disk(toUtf8(root));
 #ifndef _WIN32
   bool loose = false;

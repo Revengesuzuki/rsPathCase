@@ -8,6 +8,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <optional>
@@ -118,6 +119,7 @@ class Debugger {
     bool started = false;    // the loader's own breakpoint has passed
     bool armed = false;
     ULONG64 renameStop = 0;
+    std::string start;       // command line, program and environment, read when first needed
   };
 
   bool readMemory(HANDLE p, ULONG64 at, void* to, size_t n) {
@@ -132,6 +134,7 @@ class Debugger {
   void onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx);
   bool readName(HANDLE p, ULONG64 at, std::wstring& name);
   std::string folderOf(HANDLE p, ULONG64 handle);
+  bool given(Process& p, const std::string& folder);
   void stopAll() { for (auto& [pid, p] : processes_) TerminateProcess(p.handle, 1); }
 
   const WatchOptions& options_;
@@ -223,6 +226,7 @@ void Debugger::report(Process& p, Request& q) {
   if (!disk_.covers(q.path)) { recorder_.pass(p.id); return; }
   q.process = p.id;
   q.program = p.program;
+  q.given = [this, &p](const std::string& folder) { return given(p, folder); };
   recorder_.add(q);
 }
 
@@ -243,6 +247,34 @@ std::string Debugger::folderOf(HANDLE p, ULONG64 handle) {
   return n && n < 2048 ? plainPath(std::wstring(buf, n)) : "";
 }
 
+// Looks for a folder, spelled just like this, in what the program was started with and in its current folder.
+bool Debugger::given(Process& p, const std::string& folder) {
+  static const auto ask = (LONG(WINAPI*)(HANDLE, int, PVOID, ULONG, PULONG))(void*)GetProcAddress(
+      GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
+  struct { ULONG64 exitStatus, peb, rest[4]; } basic{};
+  ULONG64 params = 0;
+  if (!ask || ask(p.handle, 0, &basic, sizeof basic, nullptr) || !readMemory(p.handle, basic.peb + 0x20, &params, sizeof params))
+    return true;   // nothing known, so excuse nothing
+  std::wstring w;
+  if (readName(p.handle, params + 0x38, w) && slashed(w).find(folder) != std::string::npos) return true;
+  if (p.start.empty()) {
+    for (ULONG64 at : {0x60, 0x70})   // program, command line
+      if (readName(p.handle, params + at, w)) p.start += slashed(w) + '\n';
+    ULONG64 environment = 0, size = 0;
+    if (readMemory(p.handle, params + 0x80, &environment, sizeof environment) &&
+        readMemory(p.handle, params + 0x3f0, &size, sizeof size) && size < (1 << 22)) {
+      w.resize(size / 2);
+      if (!readMemory(p.handle, environment, w.data(), w.size() * 2)) w.clear();
+      for (size_t i = 0; i < w.size();) {
+        size_t end = std::min(w.find(L'\0', i), w.size());
+        if (end > i && w[i] != L'=') p.start += slashed(w.substr(i, end - i)) + '\n';   // "=C:" is the shell's own folder
+        i = end + 1;
+      }
+    }
+  }
+  return p.start.find(folder) != std::string::npos;
+}
+
 void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) {
   ULONG64 args[] = {ctx.Rcx, ctx.Rdx, ctx.R8, ctx.R9};
   std::wstring w;
@@ -256,8 +288,11 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
     path = folder + "/" + narrow(w);
     // The handle no longer knows how the folder was asked for. The open just before it does.
     const std::string& last = lastPath_[tid];
-    if (foldCase(last) == foldCase(folder) && wholePathRewritten(last + "/" + narrow(w), disk_.root()))
-      path = last + "/" + narrow(w);
+    if (foldCase(last) == foldCase(folder)) {
+      std::string changed = changedRoot(last, disk_.root());
+      if (wholePathRewritten(last + "/" + narrow(w), disk_.root()) || (!changed.empty() && !given(p, changed)))
+        path = last + "/" + narrow(w);
+    }
   } else {
     ObjectAttributes oa;
     if (!readMemory(p.handle, args[c.attributesArg], &oa, sizeof oa) || !readName(p.handle, oa.name, w))
@@ -319,7 +354,11 @@ WatchResult Debugger::run() {
   // Without this Windows gives debugged programs a slow heap with extra checks.
   SetEnvironmentVariableW(L"_NO_DEBUG_HEAP", L"1");
   std::fflush(nullptr);
-  if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, DEBUG_PROCESS, nullptr, nullptr, &si, &pi)) {
+  // "cd c:\\game" leaves the typed letters in the current folder, and every relative path would inherit them.
+  std::error_code ec;
+  auto folder = spelledOnDisk(std::filesystem::current_path(ec));
+  if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, DEBUG_PROCESS, nullptr,
+                      folder.empty() ? nullptr : folder.c_str(), &si, &pi)) {
     result_.error = "cannot start " + options_.command[0] + ": " + systemError(GetLastError());
     return result_;
   }

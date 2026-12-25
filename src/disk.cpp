@@ -3,6 +3,14 @@
 #include <chrono>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
 
 fs::path toNative(const std::string& s) {
@@ -26,21 +34,44 @@ std::string toUtf8(const fs::path& p) {
 #endif
 }
 
+#ifdef _WIN32
+fs::path spelledOnDisk(const fs::path& p) {
+  HANDLE h = CreateFileW(p.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                         FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return p;
+  wchar_t real[2048];
+  DWORD n = GetFinalPathNameByHandleW(h, real, 2048, 0);
+  CloseHandle(h);
+  constexpr size_t mark = 4;   // the name comes with "\\?\" in front
+  if (n <= mark || n >= 2048) return p;
+  return CompareStringOrdinal(real + mark, -1, p.c_str(), -1, TRUE) == CSTR_EQUAL ? fs::path(real + mark) : p;
+}
+#endif
+
 std::string foldCase(std::string s) {
   for (char& c : s)
     if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
   return s;
 }
 
+static bool oneCase(const std::string& s, size_t from) {
+  bool capitals = false, small = false;
+  for (size_t i = from; i < s.size(); ++i) {
+    capitals |= s[i] >= 'A' && s[i] <= 'Z';
+    small |= s[i] >= 'a' && s[i] <= 'z';
+  }
+  return !(capitals && small);
+}
+
 bool wholePathRewritten(const std::string& asked, const std::string& root) {
   size_t from = asked.size() > 1 && asked[1] == ':' ? 2 : 0;   // drive letters vary anyway
   if (asked.size() < root.size() || asked.compare(from, root.size() - from, root, from, root.size() - from) == 0) return false;
-  bool capitals = false, small = false;
-  for (size_t i = from; i < asked.size(); ++i) {
-    capitals |= asked[i] >= 'A' && asked[i] <= 'Z';
-    small |= asked[i] >= 'a' && asked[i] <= 'z';
-  }
-  return !(capitals && small);
+  return oneCase(asked, from);
+}
+
+std::string changedRoot(const std::string& start, const std::string& root) {
+  if (start.size() < root.size() || start.compare(0, root.size(), root) == 0 || !oneCase(start, 0)) return "";
+  return start.substr(0, root.size());
 }
 
 // Most paths are clean already, and taking them apart is slow.
@@ -151,6 +182,7 @@ Spelling Disk::look(const std::string& path) {
   if (asked.size() < rootParts) return out;
 
   size_t firstWrong = std::string::npos;
+  [[maybe_unused]] size_t lastWrong = 0;
 #ifndef _WIN32   // there the way to the project says nothing about another machine
   for (size_t i = 0; i < rootParts; ++i)
     if (asked[i] != rootSplit[i] && firstWrong == std::string::npos) firstWrong = i;
@@ -166,6 +198,7 @@ Spelling Disk::look(const std::string& path) {
     if (m == None) return out;
     if (m == Same) { cur += "/" + part; continue; }
     if (firstWrong == std::string::npos) firstWrong = i;
+    lastWrong = i;
     cur += "/" + real;
   }
 
@@ -173,6 +206,9 @@ Spelling Disk::look(const std::string& path) {
   out.kind = Spelling::CaseOnly;
 #ifdef _WIN32
   out.rewritten = wholePathRewritten(path, root_);
+  std::string start = root_.rfind("//", 0) == 0 ? "//" : "";
+  for (size_t i = 0; i <= lastWrong; ++i) start += (i ? "/" : "") + asked[i];
+  out.changedRoot = changedRoot(start, root_);
 #endif
   out.real = cur;
   for (size_t i = firstWrong; i < asked.size(); ++i) out.tail += (out.tail.empty() ? "" : "/") + asked[i];
