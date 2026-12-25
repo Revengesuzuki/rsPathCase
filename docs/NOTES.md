@@ -4,8 +4,9 @@ Measured on 25 December 2026. Each section says which version it used.
 
 ## Known bugs
 
-Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. 0.1.0, 0.2.0, 0.3.0, 0.3.1 and 0.3.2
-gave the same counts. "At the fix" was 0 with and without `--keep-going`.
+Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
+version from 0.1.0 to 0.3.3 gave the same counts. For 0.3.3 we took the program from its release files. "At the fix" was 0
+with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
 |---|---|---|---|
@@ -210,9 +211,27 @@ sourcegit ends with code 3 on Linux. A package in its build starts a helper that
 69 of the 85 projects in `tests/healthy.sh` got ready: 0 mismatches, 36 notes, 11,484,915 requests, 4,672,599 of them inside
 the projects. 19 hit the time limit. None was called incomplete because of a daemon, and none got the new line. That
 run came before the last change: an open folder no longer counts as a sign of work, which can only make the tool quieter.
-flask and click did not get ready, because pip could not replace a file on our machine. The seven known bugs were not
-repeated. Of the 38 projects picked for 0.3.1, 30 ran this time, with 3,476,995 requests inside them. The README has this
+flask and click did not get ready, because pip could not replace a file on our machine. Of the 38 projects picked for 0.3.1, 30 ran this time, with 3,476,995 requests inside them. The README has this
 number now, because the old one counted the .NET builds too low.
+
+## Other build systems, 0.3.3: what we will measure
+
+Written on 26 December 2026, before anything in this list ran. The lists so far have ten languages and mostly CMake, npm,
+cargo, go, pytest, Bundler, dotnet and Maven. This one has five kinds that none of them has: PHP with Composer and PHPUnit,
+Gradle, autotools, Meson, and a plain Makefile. The 30 names and commits are in `tests/healthy.sh`, list `systems`.
+
+- The first six per kind among GitHub's search results by stars, for PHP, for Java and Kotlin together, and for C and C++
+  together. The conditions are the old ones: 3,000 to 9,000 stars, a push since June 2026, at least a year old, not archived,
+  the build file in the top folder. C projects with a second build system count for only one kind.
+- Left out: attack tools and security scanners, bots, link lists, courses, and everything that needs an SDK for another
+  system, such as Android, iOS, a console, firmware or an operating system of its own.
+- The program comes from the release files of 0.3.3. Every project gets 60 seconds. All 30 run on Linux. On Windows only the
+  PHP and Gradle projects run, since the other three kinds are rare there.
+- A project counts when at least 100 requests were inside its folder. The others are named, but not counted.
+- We look at every mismatch by hand. It is a false alarm when the project works on Linux with that name. When the project
+  itself is wrong, it is no false alarm, and we do not name it here.
+- "Incomplete" because of a running program is checked as well. It is wrong when that program did nothing in the project.
+- The goal is the one from the plan: a false alarm in at most 1 of 20 projects that count.
 
 ## Windows projects with more time, 0.3.3
 
