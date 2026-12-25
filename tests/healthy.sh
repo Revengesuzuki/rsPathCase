@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the tool on healthy open-source projects. Any mismatch here is a false alarm.
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
-# NAME may also be "first", "picked", "next" or "extra" for one of the lists below.
+# NAME may also be "first", "picked", "next", "extra" or "ruby" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time.
+# LIMIT=240 stops every project after that many seconds, whatever the list says.
 # WORKDIR gets table.md and details.txt.
 # Needs git, cmake, ninja, python, node, cargo, go, ruby, dotnet and maven for the full list.
 set -u
@@ -17,7 +18,7 @@ names=() repos=() versions=() setups=() commands=() limits=()
 # project NAME REPO VERSION SETUP COMMAND [LIMIT]
 project() {
   if [ "$wanted" != "  " ] && [[ "$wanted" != *" $1 "* && "$wanted" != *" $list "* ]]; then return; fi
-  names+=("$1") repos+=("$2") versions+=("$3") setups+=("$4") commands+=("$5") limits+=("${6:-150}")
+  names+=("$1") repos+=("$2") versions+=("$3") setups+=("$4") commands+=("$5") limits+=("${LIMIT:-${6:-150}}")
 }
 
 prepare() {
@@ -36,7 +37,8 @@ measure() {
   local name=${names[$1]} command=${commands[$1]} dir="$work/${names[$1]}" code
   if [ "$(cat "$dir.ready")" != 0 ]; then
     echo "| $name | setup failed | | | | |" > "$dir.row"
-    tail -n 3 "$dir.setup.log" | cut -c1-200 | sed "s/^/$name setup: /" > "$dir.why"
+    { grep -iE "error|not found|cannot" "$dir.setup.log" | head -n 3; tail -n 2 "$dir.setup.log"; } |
+      cut -c1-200 | sed "s/^/$name setup: /" > "$dir.why"
     return
   fi
   cd "$dir" || return
@@ -197,6 +199,12 @@ pick ruby omniauth/omniauth b247c22040217b4f4e866272c34cfae0154e6c01
 pick maven abel533/Mapper 1978fac567760399eb5dbadd46291be920aa13eb
 pick maven rest-assured/rest-assured fd6c30330051ce319bfd759f5ffdc5fc9c9c2cad
 pick maven NLPchina/elasticsearch-sql ffe329dbe7a7cd45aade20697f8f26915d3cb2ea
+
+# The next three in Ruby whose setup works on Linux, for the Windows machine with a compiler for Ruby.
+list=ruby
+pick ruby puppetlabs/puppet e227c27540975c25aa22d533a52424a9d2fc886a
+pick ruby puma/puma 58d7d9d73c4a240df4ee12e1413549a34f94b405
+pick ruby github/scientist 2cd5c16210a4f4c938f48395b2860ebe0ccf56e7
 
 in_turn 4 prepare
 in_turn "${JOBS:-1}" measure
