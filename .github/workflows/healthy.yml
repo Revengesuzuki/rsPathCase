@@ -14,6 +14,10 @@ on:
       release:
         description: Use the program of this release, such as v0.3.3, instead of building one.
         default: ""
+      php_java:
+        description: Switch on the extensions of the PHP on the machine, and use its Java 21.
+        type: boolean
+        default: false
       ruby:
         description: Install a Ruby that can compile gems. The one on the machine cannot.
         type: boolean
@@ -54,6 +58,14 @@ jobs:
         with:
           ruby-version: "3.3"
           bundler-cache: false
+      - name: Prepare PHP and Java
+        if: inputs.php_java
+        shell: bash
+        run: |
+          mkdir -p /d/a/php
+          for e in curl exif fileinfo gd intl mbstring openssl pdo_sqlite sodium sqlite3 xsl zip; do echo "extension=$e"; done > /d/a/php/more.ini
+          { echo 'PHP_INI_SCAN_DIR=D:\a\php'; echo "JAVA_HOME=$JAVA_HOME_21_X64"; } >> "$GITHUB_ENV"
+          PHP_INI_SCAN_DIR='D:\a\php' php -m | tr '\r\n' '  '; php --version
       - name: Run the projects
         shell: bash
         env:
