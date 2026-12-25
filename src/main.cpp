@@ -14,6 +14,15 @@ static int fail(const std::string& why) {
   return kCannotRun;
 }
 
+// Set for the watched program, unless the user chose something else.
+static void setDefault(const char* name, const char* value) {
+#ifdef _WIN32
+  if (!GetEnvironmentVariableA(name, nullptr, 0) && GetLastError() == ERROR_ENVVAR_NOT_FOUND) SetEnvironmentVariableA(name, value);
+#else
+  setenv(name, value, 0);
+#endif
+}
+
 static int run(const std::vector<std::string>& args) {
   Options o = parseOptions(args);
   if (o.help) { std::fputs(kUsage, stdout); return 0; }
@@ -39,6 +48,11 @@ static int run(const std::vector<std::string>& args) {
     json.open(toNative(o.json), std::ios::binary);
     if (!json) return fail("cannot write " + o.json);
   }
+
+  // MSBuild and the C# compiler give their work to a process that an earlier build left running. That one is not our child,
+  // so nobody would watch it. With these two every build starts its own.
+  setDefault("MSBUILDDISABLENODEREUSE", "1");
+  setDefault("UseSharedCompilation", "false");
 
   Recorder recorder(disk, o.ignore, o.strict);
   WatchResult result = watch(o.watch, disk, recorder);
