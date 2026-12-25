@@ -133,7 +133,7 @@ std::string Recorder::add(const Request& r) {
   ++e.f.times;
   e.processes.insert(r.process);
   std::string harmless;
-  if (s.rewritten) harmless = "the program rewrites whole paths in one case";
+  if (s.rewritten || (!s.changedRoot.empty() && r.given && !r.given(s.changedRoot))) harmless = "the program rewrites whole paths in one case";
   else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
   else if (commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
   else if (nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";

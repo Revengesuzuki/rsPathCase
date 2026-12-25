@@ -9,16 +9,26 @@
 std::filesystem::path toNative(const std::string& utf8);
 std::string toUtf8(const std::filesystem::path& p);
 
+#ifdef _WIN32
+// The same path in the letters the disk uses. Stays as it is when a link or a network name leads elsewhere.
+std::filesystem::path spelledOnDisk(const std::filesystem::path& p);
+#endif
+
 std::string foldCase(std::string s);   // A to Z only
 // True when asked is all capitals or all small letters and even the way to the
 // project was changed. A wrong name in the project's own code cannot do that.
 bool wholePathRewritten(const std::string& asked, const std::string& root);
+// The same for the start of a path, since programs add names of their own to a folder they changed.
+// Returns the root as asked, or nothing. Here the drive letter counts, so the caller has to make sure
+// that the program did not get this spelling from outside.
+std::string changedRoot(const std::string& start, const std::string& root);
 
 struct Spelling {
   enum Kind { Exact, CaseOnly, Missing } kind = Missing;
   std::string real;    // on-disk path, set for CaseOnly
   std::string tail;    // the asked path from the first wrong part on
   bool rewritten = false;   // the program turned the whole path into one case
+  std::string changedRoot;  // it may have done so with the path up to the last wrong part
 };
 
 class Disk {

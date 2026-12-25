@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -20,6 +21,7 @@ struct Request {
   bool creates = false;     // would make the file if its folder were there
   std::string from;         // the old name when this is the new name of a rename
   bool found = false;       // the system found something under that name
+  std::function<bool(const std::string&)> given;   // did the program get this spelling of a folder from outside
 };
 
 struct Finding {
