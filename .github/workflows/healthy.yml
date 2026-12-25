@@ -1,0 +1,35 @@
+name: Healthy projects on Windows
+on:
+  workflow_dispatch:
+    inputs:
+      names:
+        description: Only these projects, separated by spaces.
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test
+        run: |
+          cmake -S . -B build
+          cmake --build build --config Release -j 4
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Run the projects
+        shell: bash
+        env:
+          NAMES: ${{ inputs.names }}
+          PLAIN: flask googletest
+        run: |
+          read -ra names <<< "$NAMES"
+          bash tests/healthy.sh build/Release/rspathcase.exe /d/a/healthy "${names[@]}"
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          { cat /d/a/healthy/table.md; echo; echo '```'; cat /d/a/healthy/details.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
