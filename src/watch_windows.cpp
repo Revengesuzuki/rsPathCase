@@ -14,6 +14,10 @@
 #include <cstring>
 #include <optional>
 
+#ifndef FILE_DIRECTORY_FILE
+#define FILE_DIRECTORY_FILE 1
+#endif
+
 namespace {
 
 struct UnicodeString { USHORT length, maximum; ULONG pad; ULONG64 buffer; };
@@ -131,6 +135,7 @@ class Debugger {
   bool addDetour(Process& p);
   void onRename(Process& p, const CONTEXT& ctx);
   void report(Process& p, Request& q);
+  void reportFolder(Process& p, DWORD tid, const std::wstring* searched);
   bool onBreakpoint(Process& p, DWORD tid, ULONG64 at);
   bool setReturnStop(DWORD tid, ULONG64 at);
   bool onReturn(Process& p, DWORD tid, ULONG64 at);
@@ -148,6 +153,8 @@ class Debugger {
   std::unordered_map<DWORD, Process> processes_;
   std::unordered_map<DWORD, HANDLE> threads_;
   std::unordered_map<DWORD, std::string> lastPath_;   // per thread, inside the project
+  struct FolderOpen { DWORD process; Request q; };
+  std::unordered_map<DWORD, FolderOpen> folderOpens_;   // per thread, not reported yet
   struct PipeOpen { ULONG64 result, back; };          // where the handle goes, and the address the call returns to
   std::unordered_map<DWORD, PipeOpen> pipeOpens_;     // per thread
   ULONG64 at_[std::size(kCalls)] = {};
@@ -236,6 +243,21 @@ void Debugger::report(Process& p, Request& q) {
   recorder_.add(q);
 }
 
+// A search for one file opens its folder first. When there is no such file under any name, Linux would only say "missing",
+// so the folder's name does not count either. Anything else that follows the open leaves it as it is.
+void Debugger::reportFolder(Process& p, DWORD tid, const std::wstring* searched) {
+  auto it = folderOpens_.find(tid);
+  if (it == folderOpens_.end()) return;
+  Request q = std::move(it->second.q);
+  folderOpens_.erase(it);
+  std::error_code ec;
+  if (searched && !std::filesystem::exists(toNative(q.path + "/" + narrow(*searched)), ec) && !ec) {
+    recorder_.pass(p.id);
+    return;
+  }
+  report(p, q);
+}
+
 bool Debugger::readName(HANDLE p, ULONG64 at, std::wstring& name) {
   UnicodeString u;
   if (!at || !readMemory(p, at, &u, sizeof u) || u.length < 2) return false;
@@ -318,11 +340,16 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
   ULONG64 args[] = {ctx.Rcx, ctx.Rdx, ctx.R8, ctx.R9};
   std::wstring w;
   std::string path;
+  if (c.attributesArg >= 0) reportFolder(p, tid, nullptr);
   if (c.attributesArg < 0) {
     ULONG64 name = 0;   // tenth argument in both searches
-    if (!readMemory(p.handle, ctx.Rsp + 0x50, &name, sizeof name) || !readName(p.handle, name, w)) return;
-    if (w.find_first_of(L"*?<>\"") != std::wstring::npos) return;   // a pattern, not one file
-    std::string folder = folderOf(p.handle, args[0]);
+    bool one = readMemory(p.handle, ctx.Rsp + 0x50, &name, sizeof name) && readName(p.handle, name, w) &&
+               w.find_first_of(L"*?<>\"") == std::wstring::npos;   // one file, no pattern
+    std::string folder = one ? folderOf(p.handle, args[0]) : "";
+    auto opened = folderOpens_.find(tid);
+    bool same = opened != folderOpens_.end() && foldCase(opened->second.q.path) == foldCase(folder);
+    reportFolder(p, tid, same ? &w : nullptr);
+    if (!one) return;
     if (folder.empty()) return;
     path = folder + "/" + narrow(w);
     // The handle no longer knows how the folder was asked for. The open just before it does.
@@ -364,6 +391,13 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
     ULONG how = 0;   // eighth argument
     if (readMemory(p.handle, ctx.Rsp + 0x40, &how, sizeof how)) q.creates = how != 1 && how != 4;
   }
+  ULONG options = 0;   // sixth argument
+  if (!std::strcmp(c.name, "NtOpenFile") && disk_.covers(path) &&
+      readMemory(p.handle, ctx.Rsp + 0x30, &options, sizeof options) && (options & FILE_DIRECTORY_FILE)) {
+    while (q.path.size() > 3 && q.path.back() == '/') q.path.pop_back();
+    folderOpens_[tid] = {GetProcessId(p.handle), std::move(q)};
+    return;
+  }
   report(p, q);
 }
 
@@ -372,6 +406,7 @@ bool Debugger::onBreakpoint(Process& p, DWORD tid, ULONG64 at) {
     CONTEXT ctx{};
     ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
     if (!GetThreadContext(threads_[tid], &ctx)) return false;
+    reportFolder(p, tid, nullptr);
     onRename(p, ctx);
     ctx.Rip = at + 1;
     return SetThreadContext(threads_[tid], &ctx);
@@ -467,11 +502,18 @@ WatchResult Debugger::run() {
         threads_[e.dwThreadId] = e.u.CreateThread.hThread;
         break;
       case EXIT_THREAD_DEBUG_EVENT:
+        reportFolder(processes_[e.dwProcessId], e.dwThreadId, nullptr);
         threads_.erase(e.dwThreadId);
         lastPath_.erase(e.dwThreadId);
         pipeOpens_.erase(e.dwThreadId);
         break;
       case EXIT_PROCESS_DEBUG_EVENT:
+        for (auto it = folderOpens_.begin(); it != folderOpens_.end();) {
+          DWORD tid = it->first;
+          bool ours = it->second.process == e.dwProcessId;
+          ++it;
+          if (ours) reportFolder(processes_[e.dwProcessId], tid, nullptr);
+        }
         if (e.dwProcessId == pi.dwProcessId) {
           result_.exitCode = (int)e.u.ExitProcess.dwExitCode;
           mainGone = Clock::now();
