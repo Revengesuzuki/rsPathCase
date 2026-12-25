@@ -158,6 +158,24 @@ int main(int argc, char** argv) {
   outside("serve ../port2=.");   // lives in the project, so we cannot tell what it does
   o = ask("open Assets/hero.png tell n:../port2 tell q:../port2");
   SEE(o, o.code == 0 && has(o.text, "already running in this project") && !has(o.json, "\"hints\": []"));
+  // the same through a named socket, or a named pipe on Windows
+  fs::current_path(work.parent_path());
+  outside("named socket=project");
+  fs::current_path(work);
+  o = ask("open Assets/hero.png tell n:../socket");
+  SEE(o, o.code == 0 && has(o.program, "../socket yes") && has(o.json, "\"hints\": []"));
+  o = ask("open Assets/hero.png tell w:../socket");
+  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  o = ask("open Assets/Hero.png tell w:../socket");
+  SEE(o, o.code == 1 && has(o.text, "already running and did part of the work"));
+#ifdef _WIN32
+  o = ask("open Assets/hero.png tell q:../socket");
+  SEE(o, o.code == 0 && has(o.program, "../socket yes"));
+  outside("named ../socket2=.");
+  o = ask("open Assets/hero.png tell n:../socket2 tell q:../socket2");
+  SEE(o, o.code == 0 && has(o.program, "q:../socket2 yes") && has(o.text, "already running in this project"));
+#endif
+
   o = ask("own ../port3");   // started by the program itself
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && !has(o.text, "already running"));
 
@@ -297,13 +315,6 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 3 && has(o.text, "background"));
   o = ask("open Assets/hero.png daemon idle");
   SEE(o, o.code == 0);
-  fs::current_path(work.parent_path());
-  outside("named socket=project");
-  fs::current_path(work);
-  o = ask("open Assets/hero.png tell n:../socket");
-  SEE(o, o.code == 0 && has(o.program, "../socket yes") && has(o.json, "\"hints\": []"));
-  o = ask("open Assets/hero.png tell w:../socket");
-  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
   o = ask("open Assets/hero.png tell d:../socket");   // "tmux ls" does this
   SEE(o, o.code == 0 && has(o.program, "../socket yes") && !has(o.text, "already running"));
   o = ask("open Assets/hero.png tell i:../socket");
