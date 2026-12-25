@@ -40,17 +40,22 @@ static std::string printable(const std::string& s) {
   return out;
 }
 
+static constexpr size_t kNotesShown = 5;
+
 std::string asText(const Report& r) {
   std::string s;
   size_t bad = 0, notes = 0;
   for (auto& f : r.findings) {
     f.note.empty() ? ++bad : ++notes;
+    if (notes > kNotesShown) continue;   // mismatches come first, so none is skipped
     s += f.note.empty() ? "mismatch  " : "note      ";
     s += "asked for  " + printable(f.asked) + "\n";
     s += "          on disk    " + printable(f.real) + "\n";
     s += "          " + f.call + " by " + printable(f.program) + ", " + plural(f.times, "time", "times") + "\n";
     if (!f.note.empty()) s += "          " + f.note + "\n";
   }
+  if (notes > kNotesShown)
+    s += "          and " + plural(notes - kNotesShown, "more note", "more notes") + ", --json lists all\n";
   if (bad) s += "rspathcase: " + plural(bad, "mismatch", "mismatches");
   else s += "rspathcase: no mismatch in the files this run asked for";
   if (notes) s += ", " + plural(notes, "note", "notes");
