@@ -132,6 +132,8 @@ class Debugger {
   void onRename(Process& p, const CONTEXT& ctx);
   void report(Process& p, Request& q);
   bool onBreakpoint(Process& p, DWORD tid, ULONG64 at);
+  bool setReturnStop(DWORD tid, ULONG64 at);
+  bool onReturn(Process& p, DWORD tid, ULONG64 at);
   void onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx);
   bool readName(HANDLE p, ULONG64 at, std::wstring& name);
   std::string folderOf(HANDLE p, ULONG64 handle);
@@ -146,6 +148,8 @@ class Debugger {
   std::unordered_map<DWORD, Process> processes_;
   std::unordered_map<DWORD, HANDLE> threads_;
   std::unordered_map<DWORD, std::string> lastPath_;   // per thread, inside the project
+  struct PipeOpen { ULONG64 result, back; };          // where the handle goes, and the address the call returns to
+  std::unordered_map<DWORD, PipeOpen> pipeOpens_;     // per thread
   ULONG64 at_[std::size(kCalls)] = {};
   int nextId_ = 0;
 };
@@ -277,6 +281,39 @@ bool Debugger::given(Process& p, const std::string& folder) {
   return p.start.find(folder) != std::string::npos;
 }
 
+// A debug register belongs to one thread, so nothing in the program's code changes.
+bool Debugger::setReturnStop(DWORD tid, ULONG64 at) {
+  constexpr ULONG64 kFirstUsed = 3, kFirstKind = 0xf0000;   // in Dr7: Dr0 is on, and what it stops at
+  CONTEXT ctx{};
+  ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+  if (!GetThreadContext(threads_[tid], &ctx) || (at && (ctx.Dr7 & kFirstUsed))) return false;   // the program has one there
+  ctx.Dr0 = at;
+  ctx.Dr6 = 0;
+  ctx.Dr7 = (ctx.Dr7 & ~(kFirstUsed | kFirstKind)) | (at ? 1 : 0);
+  return SetThreadContext(threads_[tid], &ctx);
+}
+
+// The program just opened a named pipe. Asking about a pipe hangs while someone waits for data on the same handle. Nobody
+// can be waiting yet: the call has not returned, and all threads of the program stand still.
+bool Debugger::onReturn(Process& p, DWORD tid, ULONG64 at) {
+  auto it = pipeOpens_.find(tid);
+  if (it == pipeOpens_.end() || it->second.back != at) return false;
+  ULONG64 result = it->second.result, handle = 0;
+  pipeOpens_.erase(it);
+  setReturnStop(tid, 0);
+  CONTEXT ctx{};
+  ctx.ContextFlags = CONTEXT_INTEGER;
+  HANDLE pipe = nullptr;
+  if (!GetThreadContext(threads_[tid], &ctx) || (LONG)ctx.Rax < 0 || !readMemory(p.handle, result, &handle, sizeof handle) ||
+      !DuplicateHandle(p.handle, (HANDLE)handle, GetCurrentProcess(), &pipe, 0, FALSE, DUPLICATE_SAME_ACCESS))
+    return true;
+  ULONG server = 0;
+  if (GetNamedPipeServerProcessId(pipe, &server) && server > 4 && server != GetCurrentProcessId() && !processes_.count(server))
+    outside_.reached((int)server);
+  CloseHandle(pipe);
+  return true;
+}
+
 void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) {
   ULONG64 args[] = {ctx.Rcx, ctx.Rdx, ctx.R8, ctx.R9};
   std::wstring w;
@@ -304,6 +341,10 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
       if (!folder.empty()) path = folder + "/" + slashed(w);
     } else {
       path = plainPath(w);
+      ULONG64 back = 0;
+      if (c.accessArg >= 0 && w.size() > 9 && foldCase(narrow(w.substr(0, 9))) == "\\??\\pipe\\" &&
+          readMemory(p.handle, ctx.Rsp, &back, sizeof back) && setReturnStop(tid, back))
+        pipeOpens_[tid] = {args[0], back};
     }
   }
   if (path.empty()) return;
@@ -428,6 +469,7 @@ WatchResult Debugger::run() {
       case EXIT_THREAD_DEBUG_EVENT:
         threads_.erase(e.dwThreadId);
         lastPath_.erase(e.dwThreadId);
+        pipeOpens_.erase(e.dwThreadId);
         break;
       case EXIT_PROCESS_DEBUG_EVENT:
         if (e.dwProcessId == pi.dwProcessId) {
@@ -437,6 +479,7 @@ WatchResult Debugger::run() {
         }
         threads_.erase(e.dwThreadId);
         lastPath_.erase(e.dwThreadId);
+        pipeOpens_.erase(e.dwThreadId);
         processes_.erase(e.dwProcessId);
         break;
       case LOAD_DLL_DEBUG_EVENT:
@@ -451,6 +494,8 @@ WatchResult Debugger::run() {
         if (x.ExceptionCode == EXCEPTION_BREAKPOINT) {
           if (onBreakpoint(p, e.dwThreadId, (ULONG64)x.ExceptionAddress)) answer = DBG_CONTINUE;
           else if (!p.started) { p.started = true; answer = DBG_CONTINUE; }
+        } else if (x.ExceptionCode == EXCEPTION_SINGLE_STEP) {
+          if (onReturn(p, e.dwThreadId, (ULONG64)x.ExceptionAddress)) answer = DBG_CONTINUE;
         } else if (x.ExceptionCode == 0x4000001f) {   // the same for 32-bit programs
           answer = DBG_CONTINUE;
         }
