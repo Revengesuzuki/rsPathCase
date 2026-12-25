@@ -4,7 +4,7 @@ Measured on 25 December 2026. Each section says which version it used.
 
 ## Known bugs
 
-Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. 0.1.0, 0.2.0 and 0.3.0
+Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. 0.1.0, 0.2.0, 0.3.0, 0.3.1 and 0.3.2
 gave the same counts. "At the fix" was 0 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -139,11 +139,40 @@ old and not archived. List and commits are in `tests/healthy.sh`.
 - Ruby is still missing on Windows. None of the six projects got ready there, so rake and whenever from the earlier lists are
   all we have. One of the two .NET projects made only 62 requests inside its folder.
 
-Two of the seven known bugs were run again with the new rules and gave the same counts.
+## .NET builds that nobody watched
+
+The low count above had a reason. MSBuild leaves its processes running for the next build, and so does the C# compiler. The
+setup had left some, `dotnet build` gave them the work, and they are not our children. The run still ended with code 0.
+
+| .NET project | 0.3.1 | 0.3.2 |
+|---|--:|--:|
+| Windows, first | 60 requests inside | 20,507 |
+| Windows, second | 32 | 4,367 |
+| Linux, second | 3,816 | 6,382 |
+
+0.3.2 sets `MSBUILDDISABLENODEREUSE=1` and `UseSharedCompilation=false` for the watched program, unless they are set
+already. That build on Linux took 26 seconds instead of 20. .NET numbers from before 0.3.2 may be too low for the same reason.
+
+## Windows projects with more time, 0.3.2
+
+Nine of the 17 projects that hit the limit of 60 seconds ran again with 240 seconds. 0 mismatches, 788,655 requests, 322,333 of
+them inside the projects. Seven came to their end and two still hit the limit. Two of the seven ended with an error while
+three projects ran at a time. Alone they passed, with and without the tool.
+
+## Ruby on Windows, 0.3.2
+
+The Ruby on GitHub's machine cannot compile gems, which is why nothing got ready before. `ruby/setup-ruby` brings a compiler.
+With it and up to 15 minutes for the setup, 10 of 11 projects ran. The eleventh needs ImageMagick.
+
+- 1,207,915 requests, 493,208 of them inside the projects. One false alarm, quiet after the fix.
+- 3 ended normally, 2 hit the limit of 120 seconds, 5 ended with an error of their own. Three of the five were run without
+  the tool as well and failed the same way.
+- The false alarm: the gem `pg` needs `LIBPQ.dll`, so its import table says, and the file is `libpq.dll`. Windows itself opens it.
 
 ## GitHub machines
 
 - ubuntu-24.04: all tests pass, the fast method works without extra rights, an ext4 folder that ignores case is refused.
+- 0.3.1 was run again: the action on both, the folder that ignores case on Linux.
 - windows-2025: all tests pass, `FindFirstFile` and `GetFileInformationByName` included.
 
 ## Slowdown on Linux
@@ -182,6 +211,8 @@ test), so kernels before 6.6 should gain little. We have not tried one.
 - On Windows a wrong name is a note when the path up to the last wrong part is in one case and starts the project folder
   differently than the disk does, if only by the drive letter. A program that was given this spelling from outside gets no
   such excuse, so we look for it in its command line, environment and current folder.
+- A .dll opened by the Windows loader under another case is a note, because Linux never loads one. The loader uses NtOpenFile
+  for reading, programs use NtCreateFile. A .NET assembly stays a mismatch, since .NET opens the same file on Linux.
 - The watched program starts in the current folder as the disk spells it. After `cd c:\game` every relative path would
   carry the typed letters.
 - `--keep-going` corrects the letters in the program's own memory for one call and puts them back afterwards. While the call
@@ -213,5 +244,7 @@ test), so kernels before 6.6 should gain little. We have not tried one.
   rewrites paths in small letters cannot be told apart from a wrong name.
 - Windows: `os.path.normcase` on a relative path leaves no trace, so opening the result counts as a wrong name.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.
+- Work given to a process that was running before the watch is not seen, and the run does not say so. Only MSBuild and the C#
+  compiler are handled. We have not tried a Gradle daemon.
 - 32-bit programs, containers and chroots are not checked. The run says so.
 - Processes left in the background are stopped two seconds after the main program ends.
