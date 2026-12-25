@@ -7,7 +7,7 @@ permissions:
 jobs:
   test:
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
       - name: Build
@@ -16,22 +16,19 @@ jobs:
           cmake --build build --config Release -j 4
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
-      - name: Healthy commands
-        if: always()
+      - name: The action finds nothing in a clean command
+        uses: ./
+        with:
+          run: |
+            cat README.md > /dev/null
+            python -c "open('docs/NOTES.md').read()"
+      - name: The action fails on a wrong name
+        id: wrong
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: docs
+          run: cat Notes.md
+      - name: Check that it failed
         shell: bash
-        run: |
-          tool="$PWD/build/Release/rspathcase.exe"
-          try() { name="$1"; shift; echo "== $name"; code=0; start=$SECONDS
-            "$tool" --time-limit 90 -- "$@" > out.txt 2> err.txt || code=$?
-            tail -n 25 err.txt
-            echo "exit $code, $((SECONDS - start)) s"; }
-          try "git init" git init -q probe
-          try "git status" git status
-          try "python" python -c "import json, http.client, sqlite3; open('NOTICE').read()"
-          try "node" node -e "require('fs').readFileSync('NOTICE')"
-          try "cmake configure" cmake -S . -B again
-          try "cmake build" cmake --build again --config Release --target core
-          try "git clone" git clone -q --depth 1 https://github.com/madler/zlib zlib
-          try "ninja build" cmake -S zlib -B zlib/b -G Ninja -DCMAKE_C_COMPILER=gcc
-          try "npm" npm.cmd --version
-          try "wrong name, exit code 1 expected" node -e "require('fs').readFileSync('docs/Plan.md')"
+        run: test "${{ steps.wrong.outcome }}" = failure

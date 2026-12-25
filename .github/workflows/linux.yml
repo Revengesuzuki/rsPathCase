@@ -33,3 +33,18 @@ jobs:
           test "$code" = 2
       - name: Watch our own build
         run: build/rspathcase -- sh -c 'cmake -S . -B again && cmake --build again -j"$(nproc)"' > /dev/null
+      - name: The action finds nothing in a clean command
+        uses: ./
+        with:
+          run: |
+            cat README.md > /dev/null
+            cat docs/NOTES.md > /dev/null
+      - name: The action fails on a wrong name
+        id: wrong
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: docs
+          run: cat Notes.md || true
+      - name: Check that it failed
+        run: test "${{ steps.wrong.outcome }}" = failure
