@@ -4,6 +4,7 @@
 # NAME may also be "first", "picked", "next", "extra" or "ruby" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time.
 # LIMIT=240 stops every project after that many seconds, whatever the list says.
+# SETUP_LIMIT=900 gives each setup that long. Compiling gems on Windows needs it.
 # WORKDIR gets table.md and details.txt.
 # Needs git, cmake, ninja, python, node, cargo, go, ruby, dotnet and maven for the full list.
 set -u
@@ -29,7 +30,7 @@ prepare() {
       timeout 200 git fetch -q --depth 1 "https://github.com/${repos[$1]}" "${versions[$1]}" &&
       git -c advice.detachedHead=false checkout -q FETCH_HEAD &&
       { [ ! -e .gitmodules ] || timeout 200 git submodule update -q --init --recursive --depth 1; } &&
-      timeout 400 bash -c "${setups[$1]}"; } > "$dir.setup.log" 2>&1 < /dev/null
+      timeout "${SETUP_LIMIT:-400}" bash -c "${setups[$1]}"; } > "$dir.setup.log" 2>&1 < /dev/null
   echo $? > "$dir.ready"
 }
 
@@ -70,6 +71,9 @@ for f in r["findings"]:
 for reason in r["incomplete"]: print(f"{name} incomplete: {reason}", file=why)
 if r["time_limit_reached"]: print(f"{name}: time limit", file=why)
 P
+  if [ "$code" = 3 ]; then
+    grep -v '^[[:space:]]*$' "$dir.out.log" | tail -n 4 | cut -c1-200 | sed "s/^/$name said: /" >> "$dir.why"
+  fi
 }
 
 # in_turn JOBS FUNCTION: one call per project, a few at a time
