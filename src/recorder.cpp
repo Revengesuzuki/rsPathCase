@@ -26,8 +26,9 @@ bool globMatch(const std::string& p, const std::string& t) {
 // These tools exist only on Windows, and so do the files they pass to each other.
 static bool microsoftBuildFile(const std::string& program, const std::string& path) {
   static const std::set<std::string> tools{"cl.exe", "link.exe", "lib.exe", "mspdbsrv.exe", "msbuild.exe",
-                                           "mt.exe", "rc.exe", "cvtres.exe", "tracker.exe"};
-  static const std::set<std::string> kinds{"pdb", "exp", "ilk", "idb", "iobj", "ipdb", "lib", "obj", "pch", "res", "tlog", "manifest"};
+                                           "mt.exe", "rc.exe", "cvtres.exe", "tracker.exe", "xamlcompiler.exe"};
+  static const std::set<std::string> kinds{"pdb", "exp", "ilk", "idb", "iobj", "ipdb", "lib", "obj", "pch", "res", "tlog", "manifest",
+                                           "dll", "winmd", "xbf"};
   return tools.count(foldCase(program)) && kinds.count(foldCase(path.substr(path.rfind('.') + 1)));
 }
 
@@ -37,6 +38,13 @@ static bool commandEnding(const std::string& asked, const std::string& real) {
   if (asked.size() < 5 || asked.size() != real.size()) return false;
   size_t dot = asked.size() - 4;
   return endings.count(foldCase(asked.substr(dot))) && asked.compare(0, dot, real, 0, dot) == 0;
+}
+
+static bool nugetSettings(const std::string& asked, const std::string& real) {
+  static const std::set<std::string> names{"nuget.config", "NuGet.config", "NuGet.Config"};
+  size_t cut = asked.rfind('/') + 1;   // 0 when there is no folder
+  return asked.size() == real.size() && asked.compare(0, cut, real, 0, cut) == 0 &&
+         names.count(asked.substr(cut)) && names.count(real.substr(cut));
 }
 
 Recorder::Recorder(Disk& disk, std::vector<std::string> ignore, bool strict)
@@ -128,6 +136,7 @@ std::string Recorder::add(const Request& r) {
   if (s.rewritten) harmless = "the program rewrites whole paths in one case";
   else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
   else if (commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
+  else if (nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";
   if (!harmless.empty()) {
     ++e.explained;
     e.why = harmless;
