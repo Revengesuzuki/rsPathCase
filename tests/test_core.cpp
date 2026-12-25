@@ -135,6 +135,12 @@ static void rules() {
   pdb.program = "link.exe";
   CHECK(noteAfter({pdb}).empty());
 
+  // the ending comes from Windows, the rest of the name from the program
+  touch("bin/tool.cmd");
+  CHECK(noteAfter({ask("bin/tool.CMD", false)}) == "only the ending of a Windows command differs");
+  CHECK(noteAfter({ask("bin/Tool.CMD", false)}).empty());
+  CHECK(noteAfter({ask("Bin/tool.cmd", false)}).empty());
+
   // new file next to one that differs only in case
   Request twin = ask("Assets/Hero.png", false);
   twin.creates = true;

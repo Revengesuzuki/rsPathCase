@@ -31,7 +31,8 @@ project() {
   local begin=$SECONDS plain=""
   if [[ " ${PLAIN:-} " == *" $name "* ]]; then
     "$BASH" -c "$command" > "$work/$name.plain.log" 2>&1
-    plain=", $((SECONDS - begin)) s without"
+    code=$?
+    plain=", without the tool $((SECONDS - begin)) s and exit code $code"
     rm -rf out
     begin=$SECONDS
   fi
