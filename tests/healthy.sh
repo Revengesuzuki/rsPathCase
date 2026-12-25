@@ -27,9 +27,10 @@ prepare() {
   local dir="$work/${names[$1]}"
   if [ -e "$dir.ready" ]; then return; fi
   rm -rf "$dir"
-  { git init -q "$dir" && cd "$dir" &&
-      timeout 200 git fetch -q --depth 1 "https://github.com/${repos[$1]}" "${versions[$1]}" &&
-      git -c advice.detachedHead=false checkout -q FETCH_HEAD &&
+  # Submodules with a relative address need the remote, and Composer reads the version from the name of the branch.
+  { git init -q "$dir" && cd "$dir" && git remote add origin "https://github.com/${repos[$1]}" &&
+      timeout 200 git fetch -q --depth 1 origin "${versions[$1]}" &&
+      git checkout -q -B "$(git ls-remote --symref origin HEAD | sed -n 's,^ref: refs/heads/\(.*\)\tHEAD$,\1,p')" FETCH_HEAD &&
       { [ ! -e .gitmodules ] || timeout 200 git submodule update -q --init --recursive --depth 1; } &&
       timeout "${SETUP_LIMIT:-400}" bash -c "${setups[$1]}"; } > "$dir.setup.log" 2>&1 < /dev/null
   echo $? > "$dir.ready"
@@ -123,7 +124,7 @@ pick() {
     go)     setup='go mod download' command='go test ./...' ;;
     ruby)   setup='export BUNDLE_USER_HOME=$PWD/.bundle/home; bundle config set --local path .bundle/gems; bundle install' command='bundle exec rake' ;;
     dotnet) setup='dotnet restore' command='dotnet build --no-restore' ;;
-    php)    setup='composer install --no-interaction --no-progress --prefer-dist' command='php vendor/bin/phpunit' ;;
+    php)    setup='composer install --no-interaction --no-progress --prefer-dist; [ -e vendor/bin/phpunit ]' command='php vendor/bin/phpunit' ;;
     gradle) setup='./gradlew --no-daemon testClasses && ./gradlew --no-daemon clean' command='./gradlew --no-daemon --offline testClasses' ;;
     autotools) setup='[ -x configure ] || NOCONFIGURE=1 ./autogen.sh || autoreconf -fi; [ -x configure ]' command='./configure && make -j4' ;;
     meson)  setup='python -m pip install -q meson' command='meson setup out && ninja -C out' ;;

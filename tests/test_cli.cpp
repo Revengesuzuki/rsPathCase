@@ -322,6 +322,10 @@ int main(int argc, char** argv) {
   o = ask("open Assets/hero.png tell n:../socket tell q:../socket");   // it still watches the folder
   SEE(o, o.code == 0 && has(o.text, "already running in this project"));
 
+  o = run("", "sh -c 'touch conftest.cif; test -f CONFTEST.CIF; rm conftest.cif'");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  o = run("", "sh -c 'touch conftest.cif; cat CONFTEST.CIF; rm conftest.cif'");
+  SEE(o, o.code == 1);
   o = run("", "sh -c 'cat Assets/hero.png; cat Assets/Hero.png; true'");
   SEE(o, o.code == 1);
 #endif
