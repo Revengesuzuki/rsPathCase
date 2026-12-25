@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -14,8 +15,14 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <winsock2.h>
 #include <windows.h>
 #else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/inotify.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <csignal>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -28,6 +35,97 @@ static bool can(const std::string& p, const char* mode) {
   FILE* f = std::fopen(p.c_str(), mode);
   if (f) std::fclose(f);
   return f;
+}
+
+static void hangUp(int s) {
+#ifdef _WIN32
+  closesocket(s);
+#else
+  close(s);
+#endif
+}
+
+// Stands in for a build daemon. It writes its port, or the name of its socket, into a file. A client sends one letter:
+// w for work in the project, i for a watch on it, n for nothing, q to quit.
+static bool serve(const std::string& note, const std::string& project, bool named) {
+  namespace fs = std::filesystem;
+  fs::path at = fs::absolute(note), work = fs::absolute(project), home = fs::current_path();
+  std::string address;
+  int s = -1;
+  if (!named) {
+    s = (int)socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+#ifdef _WIN32
+    int n = sizeof a;
+#else
+    socklen_t n = sizeof a;
+#endif
+    if (bind(s, (sockaddr*)&a, sizeof a) || getsockname(s, (sockaddr*)&a, &n)) return false;
+    address = std::to_string(ntohs(a.sin_port));
+  }
+#ifndef _WIN32
+  if (named) {
+    s = socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    address = at.string() + ".s";
+    std::snprintf(a.sun_path, sizeof a.sun_path, "%s", address.c_str());
+    if (bind(s, (sockaddr*)&a, sizeof a)) return false;
+  }
+#endif
+  if (listen(s, 5)) return false;
+  std::ofstream(at.string() + ".new") << address;
+  fs::rename(at.string() + ".new", at);
+  for (char c = 0; c != 'q';) {
+    int peer = (int)accept(s, nullptr, nullptr);
+    if (peer < 0 || recv(peer, &c, 1, 0) != 1) return false;
+    if (c == 'w') {
+      fs::current_path(work);
+      can("Assets/Hero.png", "rb");
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      fs::current_path(home);
+    }
+#ifndef _WIN32
+    if (c == 'i') inotify_add_watch(inotify_init1(0), work.c_str(), IN_CREATE);
+#endif
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    send(peer, &c, 1, 0);
+    hangUp(peer);
+  }
+  hangUp(s);
+  return true;
+}
+
+static bool tell(char what, const std::string& note) {
+  std::string address;
+  for (int i = 0; i < 1000 && address.empty(); ++i) {
+    std::ifstream(note) >> address;
+    if (address.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  int s = -1, bad = 1;
+  if (std::isdigit((unsigned char)address[0])) {
+    s = (int)socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_port = htons((unsigned short)std::atoi(address.c_str()));
+    bad = connect(s, (sockaddr*)&a, sizeof a);
+  }
+#ifndef _WIN32
+  else {
+    s = socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    std::snprintf(a.sun_path, sizeof a.sun_path, "%s", address.c_str());
+    bad = connect(s, (sockaddr*)&a, sizeof a);
+  }
+#endif
+  char back = 0;
+  bool ok = !bad && send(s, &what, 1, 0) == 1 && recv(s, &back, 1, 0) == 1 && back == what;
+  hangUp(s);
+  return ok;
 }
 
 static void act(const std::string& verb, const std::string& arg) {
@@ -48,6 +146,14 @@ static void act(const std::string& verb, const std::string& arg) {
   else if (verb == "cd") { std::error_code ec; std::filesystem::current_path(arg, ec); ok = !ec; }
   else if (verb == "thread") std::thread([&] { act("open", arg); }).join();
   else if (verb == "env") { const char* v = std::getenv(arg.c_str()); std::printf("%s=%s\n", arg.c_str(), v ? v : ""); }
+  else if (verb == "serve") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), false);
+  else if (verb == "named") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), true);
+  else if (verb == "tell") ok = tell(arg[0], arg.substr(2));   // letter:file
+  else if (verb == "own") {   // a server inside the watched program
+    std::thread t([&] { serve(arg, ".", false); });
+    ok = tell('w', arg) && tell('q', arg);
+    t.join();
+  }
   else if (verb == "exit") { std::fflush(stdout); std::exit(std::atoi(arg.c_str())); }
   else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
 #ifdef _WIN32
@@ -116,5 +222,9 @@ static void act(const std::string& verb, const std::string& arg) {
 }
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+  WSADATA d;
+  if (WSAStartup(MAKEWORD(2, 2), &d)) return 98;
+#endif
   for (int i = 1; i + 1 < argc; i += 2) act(argv[i], argv[i + 1]);
 }

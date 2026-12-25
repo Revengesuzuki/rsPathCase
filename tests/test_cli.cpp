@@ -36,6 +36,15 @@ static Out run(const std::string& options, const std::string& command) {
 static Out ask(const std::string& acts, const std::string& options = "") {
   return run(options, "\"" + gAsker + "\" " + acts);
 }
+// Starts a small server that nobody watches.
+static void outside(const std::string& acts) {
+#ifdef _WIN32
+  std::string line = "start \"\" /b \"" + gAsker + "\" " + acts + " >nul 2>&1";
+#else
+  std::string line = "\"" + gAsker + "\" " + acts + " >/dev/null 2>&1 &";
+#endif
+  if (std::system(line.c_str())) std::puts("cannot start the server");
+}
 static bool has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
 static int count(const std::string& s, const std::string& part) {
   int n = 0;
@@ -135,6 +144,22 @@ int main(int argc, char** argv) {
 #endif
   o = ask("env UseSharedCompilation");   // the user knows better
   SEE(o, has(o.program, "UseSharedCompilation=true"));
+
+  // a server that was running before, like a build daemon: its wrong name stays unseen, so the run must say so
+  fs::current_path(work.parent_path());
+  outside("serve port=project");
+  fs::current_path(work);
+  o = ask("open Assets/hero.png tell n:../port");   // it was asked, but not for work here
+  SEE(o, o.code == 0 && has(o.program, "../port yes") && !has(o.text, "already running") && has(o.json, "\"hints\": []"));
+  o = ask("open Assets/hero.png tell w:../port");
+  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work") && count(o.json, kBad) == 0);
+  o = ask("open Assets/Hero.png tell w:../port tell q:../port");
+  SEE(o, o.code == 1 && has(o.text, "already running and did part of the work"));
+  outside("serve ../port2=.");   // lives in the project, so we cannot tell what it does
+  o = ask("open Assets/hero.png tell n:../port2 tell q:../port2");
+  SEE(o, o.code == 0 && has(o.text, "already running in this project") && !has(o.json, "\"hints\": []"));
+  o = ask("own ../port3");   // started by the program itself
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && !has(o.text, "already running"));
 
   o = ask("open Assets/hero.png sleep 20000", "--time-limit 1");
   SEE(o, o.code == 0 && has(o.text, "stopped the program after 1 second"));
@@ -272,6 +297,18 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 3 && has(o.text, "background"));
   o = ask("open Assets/hero.png daemon idle");
   SEE(o, o.code == 0);
+  fs::current_path(work.parent_path());
+  outside("named socket=project");
+  fs::current_path(work);
+  o = ask("open Assets/hero.png tell n:../socket");
+  SEE(o, o.code == 0 && has(o.program, "../socket yes") && has(o.json, "\"hints\": []"));
+  o = ask("open Assets/hero.png tell w:../socket");
+  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  o = ask("open Assets/hero.png tell i:../socket");
+  SEE(o, o.code == 3);
+  o = ask("open Assets/hero.png tell n:../socket tell q:../socket");   // it still watches the folder
+  SEE(o, o.code == 0 && has(o.text, "already running in this project"));
+
   o = run("", "sh -c 'cat Assets/hero.png; cat Assets/Hero.png; true'");
   SEE(o, o.code == 1);
 #endif
