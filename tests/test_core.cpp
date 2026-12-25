@@ -135,6 +135,18 @@ static void rules() {
   pdb.program = "link.exe";
   CHECK(noteAfter({pdb}).empty());
 
+  touch("obj/DLSS Tool.dll");
+  pdb = ask("obj/dlss tool.dll", false);
+  pdb.program = "XamlCompiler.exe";
+  CHECK(!noteAfter({pdb}).empty());
+
+  // NuGet on Linux knows three spellings of its settings file
+  touch("net/nuget.config");
+  CHECK(noteAfter({ask("net/NuGet.Config", false)}) == "NuGet accepts this spelling on Linux too");
+  CHECK(noteAfter({ask("Net/nuget.config", false)}).empty());
+  touch("net2/NUGET.config");
+  CHECK(noteAfter({ask("net2/NuGet.Config", false)}).empty());
+
   // the ending comes from Windows, the rest of the name from the program
   touch("bin/tool.cmd");
   CHECK(noteAfter({ask("bin/tool.CMD", false)}) == "only the ending of a Windows command differs");

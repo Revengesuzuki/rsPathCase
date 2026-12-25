@@ -114,7 +114,7 @@ pick() {
     cmake)  setup=true command="cmake -S . -B out && $build" ;;
     rust)   setup='cargo fetch' command='cargo build --offline' ;;
     go)     setup='go mod download' command='go test ./...' ;;
-    ruby)   setup='bundle config set --local path .bundle/gems; bundle install' command='bundle exec rake' ;;
+    ruby)   setup='export BUNDLE_USER_HOME=$PWD/.bundle/home; bundle config set --local path .bundle/gems; bundle install' command='bundle exec rake' ;;
     dotnet) setup='dotnet restore' command='dotnet build --no-restore' ;;
     maven)  setup='mvn -B -q test-compile && mvn -B -q clean' command='mvn -B -o test-compile' ;;
   esac
