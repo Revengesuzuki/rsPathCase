@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the tool on healthy open-source projects. Any mismatch here is a false alarm.
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
-# NAME may also be "first" or "picked" for one of the two lists below.
+# NAME may also be "first", "picked" or "next" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time.
 # WORKDIR gets table.md and details.txt.
 # Needs git, cmake, ninja, python, node, cargo, go, ruby, dotnet and maven for the full list.
@@ -150,6 +150,40 @@ pick dotnet builtbybel/Flyoobe 3ea0acf3d2c9cb08acf3690eaa4e643b384b8fef
 pick maven bytedeco/javacv 1f444006ec70fd86c5ee16129d4bbbecde5cafa2
 pick maven alibaba/transmittable-thread-local 01639f2b93c91c79be10655edecd5c64dfc31cd2
 pick maven mapstruct/mapstruct acc01094fbfa0ff8c39b1baccb155f0dd19eae07
+
+# The third list, picked on 25 December 2026: the next three per language after those above, by the same rule. Two things
+# were added to it before anything ran. The project is at least a year old, and it is not archived.
+list=next
+pick python bayesian-optimization/BayesianOptimization 37f7a0a0ecf98d78cad4c805eea069897c8c8dac
+pick python spesmilo/electrum 397b390ddacdd891c4f7a284ee15598bde53299e
+pick python kellyjonbrazil/jc c1c44c421938631c8f1de172a9b6afe6f670c314
+pick node rsuite/rsuite e8ccd9b5d49d3a3acc2410f9d32771b6cacfa653
+pick node react-cosmos/react-cosmos a805658a3ae6d8e436c27ed077aa00f9d5539c8e
+pick node ariakit/ariakit 1cfc060aafffd4dc0393f8f7fa46df8f9126b9e4
+pick node i18next/i18next 979d0bd334acaab6d355d2415ce5cb78e0444367
+pick node codecombat/codecombat 510aaec4f43c16fbfb714d727c4f318cb891cce8
+pick node cerebroapp/cerebro ae6b08a6ac3db320a7212bad354bb7b804891028
+pick cmake maharmstone/btrfs 2eee38d5dd656daf19c64f04461edbadcae51d7d
+pick cmake Cisco-Talos/clamav 206f853cdf80c99733fdf8ba46894461f97ac3d1
+pick cmake Zelda64Recomp/Zelda64Recomp b65c482ed672258eb684ab94a4e8c8aa662615ee
+pick cmake mumble-voip/mumble 445b97d26f64ef16ec36d3f298397d4eb1cc8e3b
+pick cmake N64Recomp/N64Recomp 598ce2080004a5672d604dceadbda436045307b7
+pick cmake leejet/stable-diffusion.cpp 0a45f1ec4c4dde81ac8fe1b231bed42756498649
+pick rust warp-tech/warpgate 0046b3fdaea42fc26f587b940f3b20e7f6456531
+pick rust thewh1teagle/vibe 0a957b082d862e9e3b53285423bdc7fdf95d9df6
+pick rust neon-bindings/neon bb9d4615891d36b2d5c23213718ebfee936bcf0f
+pick go OwO-Network/DLX 8d8d1b19dc40d9b812d04c80e4af54ac9a788bf2
+pick go prometheus/alertmanager 448acfea2e7a9ac15e4b2d678a7e5e6e552e1700
+pick go oapi-codegen/oapi-codegen 32b4736d71b382c67c51d8fe5a40ca88ddd5e5c0
+pick ruby kaminari/kaminari e3d7834dbafef40ad48935e0623aec2ca93eb7d8
+pick ruby varvet/pundit ea9e31a2d7993f038ee52b94ccc9c7411637ba89
+pick ruby basecamp/fizzy 76610ac2e6dd45af17480f3d3488b54684c21d97
+pick dotnet RicoSuter/NSwag 9fa77c87ad2653e8f29903b1c0bdecc96d3df165
+pick dotnet HandyOrg/HandyControl e9ad3d701b90e724399a413569fbd7f35a141053
+pick dotnet dotnet/reactive e23b5f05fe1c3929e2a70130e57618cac26ad53d
+pick maven apache/hertzbeat 454675180d1aa012bef9eb82c14ab4f620c93bb0
+pick maven swagger-api/swagger-core 900fa56ffd31d98898d1574ac27969c128849d5f
+pick maven 648540858/wvp-GB28181-pro 2f25c2de3824558de9b3b94133a94609fa33f922
 
 in_turn 4 prepare
 in_turn "${JOBS:-1}" measure

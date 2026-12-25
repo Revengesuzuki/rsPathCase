@@ -49,6 +49,13 @@ static void touch(const std::string& p) {
   std::ofstream(p) << "x";
 }
 
+#ifdef _WIN32
+static std::string foldedPath(std::string s) {
+  for (char& c : s) c = (char)std::tolower((unsigned char)c);
+  return s;
+}
+#endif
+
 // Shows what the tool said when a check fails.
 #define SEE(o, x) do { bool ok = (x); CHECK(ok && #x); \
   if (!ok) std::printf("%s\nexit %d\n%s%s%s\n", #x, (o).code, (o).program.c_str(), (o).text.c_str(), (o).json.c_str()); } while (0)
@@ -139,6 +146,24 @@ int main(int argc, char** argv) {
   for (char& c : capitals) c = (char)std::toupper((unsigned char)c);
   o = ask("find \"" + capitals + "\\ASSETS\\HERO.PNG\"");
   SEE(o, o.code == 0 && count(o.json, kBad) == 0);
+  // Python does this to the way to a package, and adds the package's own name
+  touch("Lib/PyYAML/x.py");
+  o = ask("folded Lib:PyYAML/x.py");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  o = ask("folded Lib:pyyaml/x.py");   // here the program's own part is wrong
+  SEE(o, has(o.json, "\"asked\": \"lib/pyyaml/x.py\""));
+  o = ask("folded Lib:PyYaml/x.py");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  // but a folder that was handed to the program in small letters explains nothing
+  std::string small = foldedPath(work.string());
+  o = ask("cd \"" + small + "\" open lib/PyYAML/x.py");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  fs::current_path(small);   // the tool starts the program in the folder's real name
+  o = ask("folded Lib:PyYAML/x.py");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  o = ask("open Lib/pyyaml/x.py");
+  SEE(o, o.code == 1);
+  fs::current_path(work);
   touch("out/log.txt");
   o = ask("make out/tmp1 rename out/tmp1:out/LOG.txt");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"second_file\": true"));

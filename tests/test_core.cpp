@@ -63,6 +63,13 @@ static void rewritten() {
   CHECK(!wholePathRewritten("d:/a/My/SRC/HERO.PNG", "D:/a/My"));
   // the folder was typed in small letters, the name in the code is mixed
   CHECK(!wholePathRewritten("d:/a/my/src/Hero.png", "D:/a/My"));
+
+  CHECK(changedRoot("d:/a/my/lib", "D:/a/My") == "d:/a/my");
+  CHECK(changedRoot("d:/a/my/lib", "D:/a/my") == "d:/a/my");   // only the drive letter tells
+  CHECK(changedRoot("D:/A/MY/LIB", "D:/a/my") == "D:/A/MY");
+  CHECK(changedRoot("D:/a/my/lib", "D:/a/my").empty());
+  CHECK(changedRoot("d:/a/my/Lib", "D:/a/my").empty());
+  CHECK(changedRoot("d:/a/my/lib", "d:/a/my").empty());
 }
 
 static Request ask(const std::string& rel, bool found, bool checkOnly = false, int process = 1) {

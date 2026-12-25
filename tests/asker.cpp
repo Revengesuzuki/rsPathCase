@@ -1,5 +1,6 @@
 // Asks the system for the paths given on the command line, in order.
 #include <atomic>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
@@ -49,7 +50,12 @@ static void act(const std::string& verb, const std::string& arg) {
   else if (verb == "exit") { std::fflush(stdout); std::exit(std::atoi(arg.c_str())); }
   else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
 #ifdef _WIN32
-  else if (verb == "find") {
+  else if (verb == "folded") {   // folder:rest, the folder from the root on in small letters
+    size_t c = arg.find(':');
+    std::string folder = std::filesystem::absolute(arg.substr(0, c)).string();
+    for (char& x : folder) x = (char)std::tolower((unsigned char)x);
+    ok = can(folder + "\\" + arg.substr(c + 1), "rb");
+  } else if (verb == "find") {
     WIN32_FIND_DATAA d;
     HANDLE h = FindFirstFileA(arg.c_str(), &d);
     ok = h != INVALID_HANDLE_VALUE;
