@@ -5,7 +5,7 @@ Measured on 25 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.3 gave the same counts. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.4 gave the same counts. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -179,8 +179,24 @@ moves to the project for the build and goes back. Our small build kept it there 
 | Xvfb started in the project | code 0, no line |
 
 What stays hidden: a daemon that sits elsewhere and opens a project file for less than 50 milliseconds without moving
-there, one that belongs to another user, and on Windows any that is reached through a named pipe. Wine does not say who
-owns a connection, so the tests for this part fail there.
+there, and one that belongs to another user. Wine does not say who owns a TCP connection, so the tests for that part fail
+there.
+
+## Daemons behind a named pipe on Windows, 0.3.4
+
+0.3.3 did not see these. Windows can say which process made a pipe (`GetNamedPipeServerProcessId`), and that needs no
+administrator and no driver. The danger is in the moment of asking: questions about a pipe can hang while someone waits for
+data on the same handle. The makers of psutil and Cygwin ran into this with similar calls.
+
+So we ask when the call that opened the pipe returns. A debug register of that one thread stops it there. All threads of the
+program stand still at that moment, and none of them has the handle yet, so nobody can be waiting on it. After that the rules
+are the same as for TCP.
+
+- The tests have a daemon behind a pipe, with a client that waits in `ReadFile`. They pass on GitHub's Windows machine and
+  under Wine.
+- A real mypy daemon on GitHub's machine gets its line in the report.
+- We do not see a pipe on another computer, and none that a thread opens while the program itself uses its first debug
+  register.
 
 A lookup costs 0.02 to 0.04 milliseconds per connection on Linux. 5,000 connections to one server took 0.20 seconds
 instead of 0.08.
@@ -232,6 +248,38 @@ Gradle, autotools, Meson, and a plain Makefile. The 30 names and commits are in 
   itself is wrong, it is no false alarm, and we do not name it here.
 - "Incomplete" because of a running program is checked as well. It is wrong when that program did nothing in the project.
 - The goal is the one from the plan: a false alarm in at most 1 of 20 projects that count.
+
+## Other build systems, 0.3.3: what came out
+
+| | Projects that count | Requests | Inside the projects | False alarms |
+|---|--:|--:|--:|--:|
+| Linux, first try | 19 | 3,920,053 | 732,197 | 1 |
+| Linux, four more after the repair | 4 | 478,692 | 377,973 | 0 |
+| Windows, first try | 0 | | | |
+| Windows, after the repair | 6 | 154,737 | 125,795 | 1 |
+
+We missed the goal. Two of the 29 runs that count gave a false alarm, and 1 of 20 was the limit. Both are fixed in 0.3.4.
+
+- ctags on Linux: its configure script makes `conftest.cif` and checks for `CONFTEST.CIF`, to learn how the disk behaves.
+- Sylius on Windows: Symfony looks in every package for files such as `config/api_resources.xml`, which may be missing. PHP
+  searches for them, and a search opens the folder first. Two packages have a folder `Config`, so that opening was reported,
+  although the file does not exist under any name. Linux never reported this. Now the folder waits until we know what the
+  program was searching for.
+
+With 0.3.4 both are quiet: ctags on Linux, Sylius on GitHub's Windows machine. express, zlib, python-dotenv, cakephp and
+php-code-coverage ran there again and gave the same number of mismatches and notes as before.
+
+What the numbers do not say:
+
+- The first try failed on Windows for all twelve projects, and that was our setup. The PHP there has its extensions off, the
+  Java was too old, and submodules with a relative address found no remote. We repaired the setup, not the list.
+- testcontainers-java, beam, Suwayomi-Server, jetbrains-cc-gui and http-foundation never got ready, traccar only on Linux. On
+  our Linux machine Maven's server also turned us away for asking too often. So Gradle is hardly covered: two projects on
+  Linux and one on Windows, and that one stopped early.
+- qoi and php-code-coverage made fewer than 100 requests on Linux and do not count there.
+- 8 of the 23 on Linux ended with an error of their own, most at a missing library or a missing setting, and 5 of the 6 on
+  Windows. Two hit the time limit.
+- No run was called incomplete because of a running program. On Linux none got the line about one either.
 
 ## Windows projects with more time, 0.3.3
 
@@ -286,6 +334,9 @@ test), so kernels before 6.6 should gain little. We have not tried one.
 
 ## Decisions
 
+- A check for a name in which every letter is turned, such as `CONFTEST.CIF` for `conftest.cif`, is a note when the run made
+  that file within its last 20 requests. Scripts do this to learn how the disk behaves. The maker may be another process, for
+  example `touch`. An open stays a mismatch, and so does a name with only some letters changed.
 - Windows moves from 0.2 into 0.1. It uses the debugger interface with breakpoints on seven ntdll calls, so there is no
   Detours and no other dependency.
 - Microsoft's compiler, linker and MSBuild ask for paths rewritten in capitals or small letters. When even the way to the
@@ -312,6 +363,8 @@ test), so kernels before 6.6 should gain little. We have not tried one.
   spellings gets a note.
 - On Windows a rename gives its new name to `NtSetInformationFile`, which also runs for every change of a file position. A
   breakpoint there would be slow, so a detour of 44 bytes looks at the kind of call and stops only for renames and links.
+- On Windows a search for one file opens the folder first. That opening counts only when the file exists under some name, or
+  when the program lists the whole folder.
 - On Windows a search that names one file counts as a check. Patterns are skipped, because Linux programs list the folder
   and compare names themselves, and we cannot know how.
 - io_uring is switched off for the watched program, since its opens cannot be seen. Programs fall back to normal calls.
