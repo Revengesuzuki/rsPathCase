@@ -31,6 +31,14 @@ static bool microsoftBuildFile(const std::string& program, const std::string& pa
   return tools.count(foldCase(program)) && kinds.count(foldCase(path.substr(path.rfind('.') + 1)));
 }
 
+// Windows looks for the command "npm" as npm.CMD, whatever the file is called.
+static bool commandEnding(const std::string& asked, const std::string& real) {
+  static const std::set<std::string> endings{".com", ".exe", ".bat", ".cmd"};
+  if (asked.size() < 5 || asked.size() != real.size()) return false;
+  size_t dot = asked.size() - 4;
+  return endings.count(foldCase(asked.substr(dot))) && asked.compare(0, dot, real, 0, dot) == 0;
+}
+
 Recorder::Recorder(Disk& disk, std::vector<std::string> ignore, bool strict)
     : disk_(disk), ignore_(std::move(ignore)), strict_(strict) {}
 
@@ -116,10 +124,13 @@ std::string Recorder::add(const Request& r) {
   }
   ++e.f.times;
   e.processes.insert(r.process);
-  bool buildFile = microsoftBuildFile(r.program, r.path);
-  if (s.rewritten || buildFile) {
+  std::string harmless;
+  if (s.rewritten) harmless = "the program rewrites whole paths in one case";
+  else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
+  else if (commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
+  if (!harmless.empty()) {
     ++e.explained;
-    e.why = buildFile ? "a file Microsoft's build tools make for themselves" : "the program rewrites whole paths in one case";
+    e.why = harmless;
     return s.real;
   }
   if (second) {   // both files are there now, so nothing later explains it

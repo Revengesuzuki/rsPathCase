@@ -426,7 +426,12 @@ bool Tracer::start(int& errorPipe) {
   for (auto& a : options_.command) argv.push_back(const_cast<char*>(a.c_str()));
   argv.push_back(nullptr);
 
+  // A signal between here and exec would stop the child while we wait for its descriptor.
+  sigset_t all, before;
+  sigfillset(&all);
+  sigprocmask(SIG_BLOCK, &all, &before);
   main_ = fork();
+  if (main_) sigprocmask(SIG_SETMASK, &before, nullptr);
   if (main_ < 0) { result_.error = std::string("fork: ") + std::strerror(errno); return false; }
   if (main_ == 0) {
     char c;
@@ -435,7 +440,10 @@ bool Tracer::start(int& errorPipe) {
     int why[2] = {0, 0};
     int fd = installFilter(!options_.keepGoing);
     if (fd == -2) why[0] = 1;
-    else if (sendDescriptor(link[1], fd)) execvp(argv[0], argv.data());
+    else if (sendDescriptor(link[1], fd)) {
+      sigprocmask(SIG_SETMASK, &before, nullptr);
+      execvp(argv[0], argv.data());
+    }
     why[1] = errno;
     if (write(err[1], why, sizeof why) < 0) _exit(126);
     _exit(127);
