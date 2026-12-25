@@ -143,6 +143,8 @@ int main(int argc, char** argv) {
   o = ask("make out/tmp1 rename out/tmp1:out/LOG.txt");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"second_file\": true"));
   SEE(o, has(o.program, "LOG.txt yes") && has(o.json, "\"asked\": \"out/LOG.txt\", \"on_disk\": \"out/log.txt\""));
+  fs::remove_all("out");   // the last step renamed log.txt too
+  touch("out/log.txt");
   o = ask("rename out/log.txt:out/Log.txt make out/a rename out/a:out/b");
   SEE(o, o.code == 0 && count(o.json, kNote) == 0);
   o = ask("make out/a rename out/a:OUT/c");
