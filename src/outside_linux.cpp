@@ -57,7 +57,9 @@ static void collect(int pid, const Disk& disk, bool quick, bool family, const st
   std::error_code ec;
   for (fs::directory_iterator it(proc(pid, "fd"), ec), end; !ec && it != end; it.increment(ec)) {
     std::string link = linkOf(it->path());
-    keep(link);
+    // An open folder is no sign of work. A tmux client hands its own to the server, even for "tmux ls".
+    std::error_code gone;
+    if (!link.empty() && link[0] == '/' && !it->is_directory(gone)) keep(link);
     // A Gradle daemon goes on watching a project after its work there.
     if (link == "anon_inode:inotify" && watches(proc(pid, "fdinfo/") + it->path().filename().string(), disk.root()))
       out.insert(who + "watch");
