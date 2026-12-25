@@ -99,6 +99,11 @@ std::string Recorder::add(const Request& r) {
   }
   ++e.f.times;
   e.processes.insert(r.process);
+  if (s.rewritten) {
+    ++e.explained;
+    e.why = "the program rewrites whole paths in one case";
+    return s.real;
+  }
   p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
                       toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests});
   return s.real;

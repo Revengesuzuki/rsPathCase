@@ -10,11 +10,15 @@ std::filesystem::path toNative(const std::string& utf8);
 std::string toUtf8(const std::filesystem::path& p);
 
 std::string foldCase(std::string s);   // A to Z only
+// True when asked is all capitals or all small letters and even the way to the
+// project was changed. A wrong name in the project's own code cannot do that.
+bool wholePathRewritten(const std::string& asked, const std::string& root);
 
 struct Spelling {
   enum Kind { Exact, CaseOnly, Missing } kind = Missing;
   std::string real;    // on-disk path, set for CaseOnly
   std::string tail;    // the asked path from the first wrong part on
+  bool rewritten = false;   // the program turned the whole path into one case
 };
 
 class Disk {

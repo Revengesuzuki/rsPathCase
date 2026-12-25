@@ -32,6 +32,17 @@ std::string foldCase(std::string s) {
   return s;
 }
 
+bool wholePathRewritten(const std::string& asked, const std::string& root) {
+  size_t from = asked.size() > 1 && asked[1] == ':' ? 2 : 0;   // drive letters vary anyway
+  if (asked.size() < root.size() || asked.compare(from, root.size() - from, root, from, root.size() - from) == 0) return false;
+  bool capitals = false, small = false;
+  for (size_t i = from; i < asked.size(); ++i) {
+    capitals |= asked[i] >= 'A' && asked[i] <= 'Z';
+    small |= asked[i] >= 'a' && asked[i] <= 'z';
+  }
+  return !(capitals && small);
+}
+
 static std::string normal(const std::string& path) {
   std::string s = toUtf8(toNative(path).lexically_normal());
   while (s.size() > 1 && s.back() == '/') s.pop_back();
@@ -131,6 +142,9 @@ Spelling Disk::look(const std::string& path) {
 
   if (firstWrong == std::string::npos) { out.kind = Spelling::Exact; return out; }
   out.kind = Spelling::CaseOnly;
+#ifdef _WIN32
+  out.rewritten = wholePathRewritten(path, root_);
+#endif
   out.real = cur;
   for (size_t i = firstWrong; i < asked.size(); ++i) out.tail += (out.tail.empty() ? "" : "/") + asked[i];
   return out;
