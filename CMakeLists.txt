@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsPathCase VERSION 0.1.0 LANGUAGES CXX)
+project(rsPathCase VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,11 +13,15 @@ if(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   set(WATCHER src/watch_linux.cpp)
 else()
-  message(FATAL_ERROR "rsPathCase runs on 64-bit x86 Linux only.")
+  message(FATAL_ERROR "rsPathCase runs on 64-bit x86 Linux and Windows only.")
 endif()
 
 add_library(core STATIC src/disk.cpp src/recorder.cpp src/report.cpp src/options.cpp ${WATCHER})
 target_include_directories(core PUBLIC src)
+if(NOT WIN32)
+  find_package(Threads REQUIRED)
+  target_link_libraries(core PUBLIC Threads::Threads)
+endif()
 target_compile_definitions(core PUBLIC RSPATHCASE_VERSION="${PROJECT_VERSION}")
 
 add_executable(rspathcase src/main.cpp)
