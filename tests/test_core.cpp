@@ -140,6 +140,24 @@ static void rules() {
   make.creates = false;
   CHECK(noteAfter({make}) == "0 findings");
 
+  // A configure script makes a file and asks for it in capitals, to learn how the disk behaves.
+  auto afterMaking = [](const char* made, const char* asked, bool checkOnly, int between) {
+    Request make = ask(made, false, false, 1);
+    make.creates = true;
+    std::vector<Request> rs{make};
+    for (int i = 0; i < between; ++i) rs.push_back(ask("Assets/none", false, false, 3));
+    rs.push_back(ask(asked, false, checkOnly, 2));   // often another process
+    return noteAfter(rs);
+  };
+  const std::string kProbe = "the run made this file just before, to see how the disk treats letters";
+  CHECK(afterMaking("Assets/hero.png", "Assets/HERO.PNG", true, 0) == kProbe);
+  CHECK(afterMaking("Assets/hero.png", "Assets/HERO.PNG", true, 5) == kProbe);
+  CHECK(afterMaking("Assets/hero.png", "Assets/HERO.PNG", true, 50).empty());   // long ago
+  CHECK(afterMaking("Assets/hero.png", "Assets/HERO.PNG", false, 0).empty());   // wants to read it
+  CHECK(afterMaking("Assets/hero.png", "Assets/Hero.png", true, 0).empty());    // a slip, not a probe
+  CHECK(afterMaking("Assets/hero.png", "assets/HERO.PNG", true, 0).empty());    // the folder is wrong too
+  CHECK(noteAfter({ask("Assets/HERO.PNG", false, true)}).empty());        // nobody made it
+
   // Microsoft's tools and the files they make for themselves
   Request pdb = ask("Assets/Hero.pdb", false);
   touch("Assets/hero.pdb");
