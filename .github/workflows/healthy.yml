@@ -8,6 +8,13 @@ on:
       plain:
         description: Projects to time with and without the tool, one after the other.
         default: ""
+      limit:
+        description: Seconds per project. Empty means the limits in the script.
+        default: ""
+      ruby:
+        description: Install a Ruby that can compile gems. The one on the machine cannot.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +22,7 @@ permissions:
 jobs:
   measure:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - name: Build and test
@@ -23,11 +30,17 @@ jobs:
           cmake -S . -B build
           cmake --build build --config Release -j 4
           ctest --test-dir build -C Release --output-on-failure
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        if: inputs.ruby
+        with:
+          ruby-version: "3.3"
+          bundler-cache: false
       - name: Run the projects
         shell: bash
         env:
           NAMES: ${{ inputs.names }}
           JOBS: 3
+          LIMIT: ${{ inputs.limit }}
         run: |
           read -ra names <<< "$NAMES"
           bash tests/healthy.sh build/Release/rspathcase.exe /d/a/healthy "${names[@]}"
