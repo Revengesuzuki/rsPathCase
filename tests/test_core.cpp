@@ -107,6 +107,15 @@ static void rules() {
   CHECK(noteAfter({ask("Foo", false, true), ask("Foo.js", true)}) == "found with an extension added");
   CHECK(noteAfter({ask("Foo", false, true), ask("Foo.d/x.js", true)}).empty());
 
+  // a bundler that looks for many modules at once comes back to this one much later
+  for (bool only : {true, false}) {
+    std::vector<Request> busy{ask("Foo", false, only)};
+    for (int i = 0; i < 300; ++i) busy.push_back(ask("x" + std::to_string(i), true));
+    CHECK(noteAfter(busy).empty());
+    busy.push_back(ask("Foo.js", true));
+    CHECK(noteAfter(busy).empty() == !only);
+  }
+
   // the program tries the real name itself right away
   CHECK(!noteAfter({ask("Assets/Hero.png", false), ask("Assets/hero.png", true)}).empty());
   // much later is a different place in the code
