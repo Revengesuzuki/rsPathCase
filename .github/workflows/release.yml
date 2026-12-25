@@ -1,0 +1,47 @@
+name: Release files
+# Start it on a tag that already has a release: Actions, Release files, Run workflow, Use workflow from: Tags.
+# On a branch it builds and tests, and attaches nothing.
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            system: linux
+            options: -DCMAKE_EXE_LINKER_FLAGS=-static
+            program: build/rspathcase
+          - os: windows-2025
+            system: windows
+            options: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+            program: build/Release/rspathcase.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test
+        run: |
+          cmake -S . -B build ${{ matrix.options }}
+          cmake --build build --config Release --parallel 4
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Pack
+        run: |
+          name="rspathcase-$(${{ matrix.program }} --version | tr -d '\r' | cut -d' ' -f2)-${{ matrix.system }}-x86_64"
+          mkdir "$name"
+          cp ${{ matrix.program }} LICENSE NOTICE README.md "$name"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$name.zip" "$name" > /dev/null; else tar czf "$name.tar.gz" "$name"; fi
+          sha256sum "$name".[tz]* | tee "$name.sha256"
+      - name: Attach to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$GITHUB_REF_NAME" rspathcase-*.zip rspathcase-*.tar.gz rspathcase-*.sha256
