@@ -48,6 +48,10 @@ static void touch(const std::string& p) {
   std::ofstream(p) << "x";
 }
 
+// Shows what the tool said when a check fails.
+#define SEE(o, x) do { bool ok = (x); CHECK(ok && #x); \
+  if (!ok) std::printf("%s\nexit %d\n%s%s%s\n", #x, (o).code, (o).program.c_str(), (o).text.c_str(), (o).json.c_str()); } while (0)
+
 int main(int argc, char** argv) {
   if (argc != 4) return 2;
   gTool = fs::absolute(argv[1]).string();
@@ -64,87 +68,87 @@ int main(int argc, char** argv) {
   touch("inc2/Config.h");
 
   Out o = ask("open Assets/hero.png");
-  CHECK(o.code == 0);
-  CHECK(has(o.text, "no mismatch in the files this run asked for"));
+  SEE(o, o.code == 0);
+  SEE(o, has(o.text, "no mismatch in the files this run asked for"));
 
   o = ask("open Assets/Hero.png");
-  CHECK(o.code == 1);
-  CHECK(has(o.json, "\"asked\": \"Assets/Hero.png\", \"on_disk\": \"Assets/hero.png\""));
-  CHECK(count(o.json, kBad) == 1);
+  SEE(o, o.code == 1);
+  SEE(o, has(o.json, "\"asked\": \"Assets/Hero.png\", \"on_disk\": \"Assets/hero.png\""));
+  SEE(o, count(o.json, kBad) == 1);
 
   o = ask("open assets/hero.png");
-  CHECK(o.code == 1 && has(o.json, "\"asked\": \"assets/hero.png\""));
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"assets/hero.png\""));
   o = ask("cd Assets open ../assets/Tree.png");
-  CHECK(o.code == 1 && has(o.json, "\"asked\": \"assets/Tree.png\", \"on_disk\": \"Assets/tree.png\""));
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"assets/Tree.png\", \"on_disk\": \"Assets/tree.png\""));
   o = ask("open \"" + work.generic_string() + "/Assets/HERO.png\"");
-  CHECK(o.code == 1 && has(o.json, "\"asked\": \"Assets/HERO.png\""));
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/HERO.png\""));
   o = ask("stat Assets/Hero.png");
-  CHECK(o.code == 1);
+  SEE(o, o.code == 1);
   o = ask("thread Assets/Hero.png");
-  CHECK(o.code == 1);
+  SEE(o, o.code == 1);
 
   // same file twice, written two ways
   o = ask("open Assets/Hero.png open ./Assets/Hero.png");
-  CHECK(count(o.json, kBad) == 1 && has(o.json, "\"times\": 2"));
+  SEE(o, count(o.json, kBad) == 1 && has(o.json, "\"times\": 2"));
 
   // really missing, and a program that fails
   o = ask("open Assets/none.png");
-  CHECK(o.code == 0);
+  SEE(o, o.code == 0);
   o = ask("open Assets/hero.png exit 4");
-  CHECK(o.code == 3 && has(o.text, "exit code 4"));
+  SEE(o, o.code == 3 && has(o.text, "exit code 4"));
   o = ask("open Assets/Hero.png exit 4");
-  CHECK(o.code == 1);
+  SEE(o, o.code == 1);
 
   o = ask("open Assets/Hero.png", "--ignore \"Assets/*\"");
-  CHECK(o.code == 0 && has(o.json, "\"requests_ignored\": 1"));
+  SEE(o, o.code == 0 && has(o.json, "\"requests_ignored\": 1"));
   o = ask("open Assets/Hero.png", "--root inc");
-  CHECK(o.code == 3 && has(o.text, "asked for no file under"));
+  SEE(o, o.code == 3 && has(o.text, "asked for no file under"));
 
   o = run("", "no_such_program_here");
-  CHECK(o.code == 2 && has(o.text, "cannot start"));
+  SEE(o, o.code == 2 && has(o.text, "cannot start"));
   o = ask("open x", "--root nowhere");
-  CHECK(o.code == 2);
+  SEE(o, o.code == 2);
 
   o = ask("open Assets/hero.png sleep 20000", "--time-limit 1");
-  CHECK(o.code == 0 && has(o.text, "stopped the program after 1 second"));
+  SEE(o, o.code == 0 && has(o.text, "stopped the program after 1 second"));
 
   o = ask("stat Foo open Foo.js");
-  CHECK(o.code == 0 && count(o.json, kNote) == 1);
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
   o = ask("stat Foo open Foo.js", "--strict");
-  CHECK(o.code == 1);
+  SEE(o, o.code == 1);
 
 #ifndef _WIN32
   o = ask("open inc/Config.h open inc2/Config.h");
-  CHECK(o.code == 0 && count(o.json, kNote) == 1);
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
   o = ask("open Assets/Hero.png");
-  CHECK(has(o.program, "open Assets/Hero.png no"));
+  SEE(o, has(o.program, "open Assets/Hero.png no"));
   o = ask("fork Assets/Hero.png");
-  CHECK(o.code == 1);
+  SEE(o, o.code == 1);
   o = ask("at Assets:Hero.png");
-  CHECK(o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
   o = ask("make assets/new.dat");
-  CHECK(o.code == 1 && has(o.json, "\"on_disk\": \"Assets/new.dat\""));
+  SEE(o, o.code == 1 && has(o.json, "\"on_disk\": \"Assets/new.dat\""));
   CHECK(!fs::exists("Assets/new.dat"));
 
   // carry on with the real file
   o = ask("open Assets/Hero.png open assets/TREE.png literal x open Assets/Hero.png", "--keep-going");
-  CHECK(o.code == 1 && count(o.json, kBad) == 2);
-  CHECK(has(o.program, "open Assets/Hero.png yes") && has(o.program, "open assets/TREE.png yes"));
-  CHECK(has(o.program, "literal x yes"));
+  SEE(o, o.code == 1 && count(o.json, kBad) == 2);
+  SEE(o, has(o.program, "open Assets/Hero.png yes") && has(o.program, "open assets/TREE.png yes"));
+  SEE(o, has(o.program, "literal x yes"));
   o = ask("thread .//Assets/./Hero.png at ./Assets/:.//Hero.png", "--keep-going");
-  CHECK(has(o.program, "at ./Assets/:.//Hero.png yes"));
+  SEE(o, has(o.program, "at ./Assets/:.//Hero.png yes"));
 
   // a bad pointer is the program's own business
   o = ask("open Assets/hero.png null x long x");
-  CHECK(o.code == 0);
+  SEE(o, o.code == 0);
   o = ask("open Assets/hero.png uring x");
-  CHECK(o.code == 0 && has(o.program, "uring x no"));
+  SEE(o, o.code == 0 && has(o.program, "uring x no"));
   o = ask("open Assets/hero.png crash x");
-  CHECK(o.code == 3 && has(o.text, "signal 11"));
+  SEE(o, o.code == 3 && has(o.text, "signal 11"));
   o = ask("open Assets/hero.png daemon x");
-  CHECK(o.code == 3 && has(o.text, "background"));
+  SEE(o, o.code == 3 && has(o.text, "background"));
   o = run("", "sh -c 'cat Assets/hero.png; cat Assets/Hero.png; true'");
-  CHECK(o.code == 1);
+  SEE(o, o.code == 1);
 #endif
 
   fs::current_path(work.parent_path().parent_path());

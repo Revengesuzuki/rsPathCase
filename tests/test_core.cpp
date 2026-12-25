@@ -56,6 +56,15 @@ static void freshFiles() {
   CHECK(d.look(at("late/Other.txt")).kind == Spelling::CaseOnly);
 }
 
+static void rewritten() {
+  CHECK(wholePathRewritten("D:/A/MY/SRC/HERO.PNG", "D:/a/My"));
+  CHECK(wholePathRewritten("d:/a/my/src/hero.png", "D:/a/My"));
+  CHECK(!wholePathRewritten("D:/a/My/src/hero.png", "D:/a/My"));
+  CHECK(!wholePathRewritten("d:/a/My/SRC/HERO.PNG", "D:/a/My"));
+  // the folder was typed in small letters, the name in the code is mixed
+  CHECK(!wholePathRewritten("d:/a/my/src/Hero.png", "D:/a/My"));
+}
+
 static Request ask(const std::string& rel, bool found, bool checkOnly = false, int process = 1) {
   Request r;
   r.process = process;
@@ -191,6 +200,7 @@ int main() {
   globs();
   spelling();
   freshFiles();
+  rewritten();
   rules();
   exitCodes();
   json();
