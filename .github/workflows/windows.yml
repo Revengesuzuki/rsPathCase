@@ -23,11 +23,15 @@ jobs:
           tool="$PWD/build/Release/rspathcase.exe"
           try() { name="$1"; shift; echo "== $name"; code=0; start=$SECONDS
             "$tool" --time-limit 90 -- "$@" > out.txt 2> err.txt || code=$?
-            tail -n 25 err.txt; echo "exit $code, $((SECONDS - start)) s"; }
+            grep -c "^mismatch" err.txt || true; head -n 12 err.txt; grep "^rspathcase" err.txt | tail -n 5
+            echo "exit $code, $((SECONDS - start)) s"; }
           try "git init" git init -q probe
           try "git status" git status
-          try "python" python -c "import json, http.client, sqlite3; open('README.md' if 0 else 'NOTICE').read()"
+          try "python" python -c "import json, http.client, sqlite3; open('NOTICE').read()"
           try "node" node -e "require('fs').readFileSync('NOTICE')"
           try "cmake configure" cmake -S . -B again
           try "cmake build" cmake --build again --config Release --target core
-          try "go" go version
+          try "git clone" git clone -q --depth 1 https://github.com/madler/zlib zlib
+          try "ninja build" cmake -S zlib -B zlib/b -G Ninja -DCMAKE_C_COMPILER=gcc
+          try "npm" npm.cmd --version
+          try "wrong name" node -e "require('fs').readFileSync('docs/Plan.md')"
