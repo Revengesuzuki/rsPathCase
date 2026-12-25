@@ -125,6 +125,17 @@ int main(int argc, char** argv) {
   o = ask("open x", "--root nowhere");
   SEE(o, o.code == 2);
 
+  // MSBuild would hand the work to a process left from an earlier build, where nobody watches
+  o = ask("open Assets/hero.png env MSBUILDDISABLENODEREUSE env UseSharedCompilation");
+  SEE(o, has(o.program, "MSBUILDDISABLENODEREUSE=1") && has(o.program, "UseSharedCompilation=false"));
+#ifdef _WIN32
+  _putenv("UseSharedCompilation=true");
+#else
+  setenv("UseSharedCompilation", "true", 1);
+#endif
+  o = ask("env UseSharedCompilation");   // the user knows better
+  SEE(o, has(o.program, "UseSharedCompilation=true"));
+
   o = ask("open Assets/hero.png sleep 20000", "--time-limit 1");
   SEE(o, o.code == 0 && has(o.text, "stopped the program after 1 second"));
 
