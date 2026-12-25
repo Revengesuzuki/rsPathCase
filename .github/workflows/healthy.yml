@@ -11,6 +11,9 @@ on:
       limit:
         description: Seconds per project. Empty means the limits in the script.
         default: ""
+      release:
+        description: Use the program of this release, such as v0.3.3, instead of building one.
+        default: ""
       ruby:
         description: Install a Ruby that can compile gems. The one on the machine cannot.
         type: boolean
@@ -29,10 +32,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build and test
+        if: inputs.release == ''
         run: |
           cmake -S . -B build
           cmake --build build --config Release -j 4
           ctest --test-dir build -C Release --output-on-failure
+      - name: Get the program of a release
+        if: inputs.release != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: |
+          mkdir -p build/Release; cd build/Release
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*-windows-*"
+          sha256sum -c ./*.sha256
+          7z e ./*.zip -r rspathcase.exe > /dev/null
+          ./rspathcase.exe --version
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         if: inputs.ruby
         with:

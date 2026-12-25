@@ -28,6 +28,16 @@ jobs:
             "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- cmd //c gradle -q look || code=$?
             test "$code" = 3
           done
+      - name: A mypy daemon behind a named pipe is mentioned
+        shell: bash
+        run: |
+          python -m pip install -q mypy==2.5.0
+          mkdir typed; cd typed
+          echo "x: int = 1" > a.py
+          dmypy run -- a.py
+          "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- dmypy run -- a.py 2>&1 | tee ../typed.txt
+          dmypy stop
+          grep "already running in this project" ../typed.txt
       - name: The action finds nothing in a clean command
         uses: ./
         with:
