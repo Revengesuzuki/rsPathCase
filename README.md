@@ -69,7 +69,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.2
+- uses: Revengesuzuki/rsPathCase@v0.3.3
   with:
     run: python3 game.py
 ```
@@ -103,8 +103,10 @@ requests. Read the notes once.
 
 - Files your run did not touch. If the test never enters level two, level two is unchecked.
 - Names inside packed archives such as `.zip`, `.pak`, `.pck` or `.love`.
-- Work given to a program that was running before, such as a Gradle daemon. Stop it first. MSBuild and the C# compiler do this
-  too, so rsPathCase tells them to start their own processes, which makes a second .NET build slower.
+- Work given to a program that was running before, such as a Gradle daemon. When we see it come to the project, the run ends
+  with code 3 and names it, so stop it and run again. If it was sitting in the project all along, the report only mentions
+  it. A very short visit can escape us, and so can a program behind a named pipe on Windows. MSBuild and the C#
+  compiler do this too, so rsPathCase tells them to start their own processes, which makes a second .NET build slower.
 - 32-bit programs, and anything inside a container or chroot. The report says so and the exit code is 3.
 - Letters outside A to Z. `É.png` and `é.png` count as different files.
 - Searches with a pattern, such as `*.PNG` on Windows. A search for one name is checked.
@@ -131,10 +133,10 @@ healthy open-source projects. Some of them stopped at a missing library or a tes
 |---|--:|--:|--:|
 | Linux, chosen by hand | 25 | 686,225 | 0 |
 | Linux, picked by a fixed rule | 24 | 718,977 | 0 |
-| Linux, the next ones by that rule | 28 | 3,437,123 | 1 |
+| Linux, the next ones by that rule | 30 | 3,476,995 | 1 |
 | Windows, chosen by hand | 14 | 186,746 | 3 |
-| Windows, picked by a fixed rule | 24 | 268,841 | 1 |
-| Windows, the next ones by that rule | 22 | 496,565 | 0 |
+| Windows, picked by a fixed rule | 24 | 266,935 | 1 |
+| Windows, the next ones by that rule | 22 | 503,588 | 0 |
 | Windows, Ruby with a compiler for gems | 10 | 493,208 | 1 |
 
 We changed the rules for those six, and all six are quiet now. Version 0.3.1 also fixed a false alarm that these runs did
