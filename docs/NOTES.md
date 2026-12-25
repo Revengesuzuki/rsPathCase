@@ -4,7 +4,7 @@ Measured on 25 December 2026 with the 0.1 core.
 
 ## Known bugs
 
-Four public projects at the commit before their owners fixed a letter-case bug, and at the fix.
+Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix.
 
 | Project type | Plain run | `--keep-going` | At the fix |
 |---|---|---|---|
@@ -12,6 +12,14 @@ Four public projects at the commit before their owners fixed a letter-case bug, 
 | Python game | 1 | 1 | 0 |
 | C++ SDL game | 1 | 4 | 0 |
 | LÖVE library | 1 | 1 | 0 |
+| LÖVE library | not run | 3 | 0 |
+| LÖVE library | not run | 1 | 0 |
+| LÖVE game | not run | 1 | 0 |
+
+One library first came out as a note, not a mismatch: with `--keep-going` the program got the file and another module
+then opened it under the right name. The rule changed because of it. An open we answered ourselves can no longer be
+explained away, and the window for the real name went from 16 requests to 4. For one library we removed a version check
+from our copy, which only opened a dialog. An eighth project could not run, because a repository it needs is gone.
 
 ## False alarms on Linux
 
@@ -22,7 +30,8 @@ Four public projects at the commit before their owners fixed a letter-case bug, 
 - Short commands: git, npm, rake, composer, webpack and undici (load only)
 
 flask, rack, cobra and gin have a failing test in our environment, with and without the tool. curl hit the time limit.
-Two more projects did not get far enough to count.
+Two more projects did not get far enough to count. After the rule change above we repeated 17 of these projects and
+still saw no mismatch. The other 8 had no notes, so the stricter rule cannot change their result.
 
 ## GitHub machines
 
@@ -48,10 +57,11 @@ worth a try after 0.1.
 - Microsoft's compiler, linker and MSBuild ask for paths rewritten in capitals or small letters. When even the way to the
   project folder was rewritten, the request becomes a note, because a wrong name in the project cannot cause that.
 - A miss is a note when the same process finds the same name in another folder within its next 200 requests, or uses the
-  real name within its next 16.
+  real name within its next 4.
 - `--keep-going` corrects the letters in the program's own memory for one call and puts them back afterwards.
 - io_uring is switched off for the watched program, since its opens cannot be seen. Programs fall back to normal calls.
 - A run that ends badly, asks for no project file, or has an unwatched part gives exit code 3, never 0.
+- The action builds from source on every run. Ready-made binaries can come later.
 - CI jobs are started by hand while the repository is private.
 
 ## Limits found so far
