@@ -1,0 +1,33 @@
+name: Windows
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          cmake -S . -B build
+          cmake --build build --config Release -j 4
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Healthy commands
+        if: always()
+        shell: bash
+        run: |
+          tool="$PWD/build/Release/rspathcase.exe"
+          try() { name="$1"; shift; echo "== $name"; code=0; start=$SECONDS
+            "$tool" --time-limit 90 -- "$@" > out.txt 2> err.txt || code=$?
+            tail -n 25 err.txt; echo "exit $code, $((SECONDS - start)) s"; }
+          try "git init" git init -q probe
+          try "git status" git status
+          try "python" python -c "import json, http.client, sqlite3; open('README.md' if 0 else 'NOTICE').read()"
+          try "node" node -e "require('fs').readFileSync('NOTICE')"
+          try "cmake configure" cmake -S . -B again
+          try "cmake build" cmake --build again --config Release --target core
+          try "go" go version

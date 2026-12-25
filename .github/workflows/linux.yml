@@ -1,0 +1,35 @@
+name: Linux
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: cmake -S . -B build && cmake --build build -j"$(nproc)"
+      - name: Test
+        run: |
+          id -un; uname -r; cat /proc/sys/kernel/yama/ptrace_scope
+          ctest --test-dir build --output-on-failure
+      - name: A disk that ignores case is refused
+        run: |
+          truncate -s 32M disk.img
+          mkfs.ext4 -q -O casefold disk.img
+          mkdir loose
+          sudo mount -o loop disk.img loose
+          sudo mkdir loose/project
+          sudo chattr +F loose/project
+          sudo chown "$USER" loose/project
+          echo x > loose/project/hero.png
+          cat loose/project/Hero.png
+          code=0
+          build/rspathcase --root loose/project -- cat loose/project/Hero.png || code=$?
+          sudo umount loose
+          test "$code" = 2
+      - name: Watch our own build
+        run: build/rspathcase -- sh -c 'cmake -S . -B again && cmake --build again -j"$(nproc)"' > /dev/null
