@@ -1,0 +1,293 @@
+// Windows: the debugger interface, with breakpoints on the ntdll file calls.
+// Opens succeed here whatever the case, so every path is checked when it is asked for.
+#include "watch.hpp"
+
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <chrono>
+#include <cstring>
+#include <optional>
+
+namespace {
+
+struct UnicodeString { USHORT length, maximum; ULONG pad; ULONG64 buffer; };
+struct ObjectAttributes { ULONG length, pad; ULONG64 root; ULONG64 name; ULONG attributes, pad2; ULONG64 sd, qos; };
+
+struct Call {
+  const char* name;
+  int attributesArg;     // 0 is rcx, 2 is r8
+  int accessArg;         // -1 when the call only reads attributes
+  bool hasDisposition;
+};
+constexpr Call kCalls[] = {
+    {"NtCreateFile", 2, 1, true},
+    {"NtOpenFile", 2, 1, false},
+    {"NtQueryAttributesFile", 0, -1, false},
+    {"NtQueryFullAttributesFile", 0, -1, false},
+};
+
+// Every call starts with "mov r10, rcx". We replace its first byte and do its work ourselves,
+// so the original byte never has to go back while other threads run.
+constexpr unsigned char kFirst[3] = {0x4c, 0x8b, 0xd1};
+constexpr unsigned char kStop = 0xcc;
+
+std::wstring wide(const std::string& s) {
+  int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+  std::wstring w(n, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), n);
+  return w;
+}
+std::string narrow(const std::wstring& w) {
+  int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+  std::string s(n, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr);
+  return s;
+}
+
+// Quotes one argument the way the C runtime takes it apart again.
+void addArgument(std::wstring& line, const std::wstring& a) {
+  if (!line.empty()) line += L' ';
+  if (!a.empty() && a.find_first_of(L" \t\n\v\"") == std::wstring::npos) { line += a; return; }
+  line += L'"';
+  size_t slashes = 0;
+  for (wchar_t c : a) {
+    if (c == L'\\') { ++slashes; continue; }
+    line.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+    slashes = 0;
+    line += c;
+  }
+  line.append(slashes * 2, L'\\');
+  line += L'"';
+}
+
+std::string systemError(DWORD code) {
+  wchar_t* text = nullptr;
+  DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                           nullptr, code, 0, (LPWSTR)&text, 0, nullptr);
+  std::wstring w(text ? text : L"", n);
+  LocalFree(text);
+  while (!w.empty() && (w.back() == L'\n' || w.back() == L'\r' || w.back() == L'.')) w.pop_back();
+  return narrow(w) + " (" + std::to_string(code) + ")";
+}
+
+// "\??\C:\x" and "\\?\C:\x" to "C:/x". Empty for pipes, devices and the like.
+std::string plainPath(std::wstring w) {
+  if (w.rfind(L"\\??\\", 0) == 0 || w.rfind(L"\\\\?\\", 0) == 0) w.erase(0, 4);
+  if (w.rfind(L"UNC\\", 0) == 0) w = L"\\\\" + w.substr(4);
+  else if (w.size() < 3 || w[1] != L':' || w[2] != L'\\') return "";
+  for (auto& c : w) if (c == L'\\') c = L'/';
+  return narrow(w);
+}
+
+class Debugger {
+ public:
+  Debugger(const WatchOptions& o, const Disk& d, Recorder& r) : options_(o), disk_(d), recorder_(r) {}
+  WatchResult run();
+
+ private:
+  struct Process {
+    HANDLE handle = nullptr;
+    int id = 0;
+    std::string program;
+    bool started = false;    // the loader's own breakpoint has passed
+    bool armed = false;
+  };
+
+  bool readMemory(HANDLE p, ULONG64 at, void* to, size_t n) {
+    SIZE_T got = 0;
+    return ReadProcessMemory(p, (LPCVOID)at, to, n, &got) && got == n;
+  }
+  void arm(Process& p);
+  bool onBreakpoint(Process& p, DWORD tid, ULONG64 at);
+  void onCall(Process& p, const Call& c, const CONTEXT& ctx);
+  void stopAll() { for (auto& [pid, p] : processes_) TerminateProcess(p.handle, 1); }
+
+  const WatchOptions& options_;
+  const Disk& disk_;
+  Recorder& recorder_;
+  WatchResult result_;
+  std::unordered_map<DWORD, Process> processes_;
+  std::unordered_map<DWORD, HANDLE> threads_;
+  ULONG64 at_[std::size(kCalls)] = {};
+  int nextId_ = 0;
+};
+
+// ntdll sits at the same address in every 64-bit process until the next restart.
+void Debugger::arm(Process& p) {
+  if (p.armed) return;
+  p.armed = true;
+  HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+  for (size_t i = 0; i < std::size(kCalls); ++i) {
+    at_[i] = (ULONG64)GetProcAddress(ntdll, kCalls[i].name);
+    unsigned char now[3] = {};
+    SIZE_T n = 0;
+    bool ok = at_[i] && readMemory(p.handle, at_[i], now, 3) && !std::memcmp(now, kFirst, 3) &&
+              WriteProcessMemory(p.handle, (LPVOID)at_[i], &kStop, 1, &n) && n == 1;
+    if (ok) FlushInstructionCache(p.handle, (LPCVOID)at_[i], 1);
+    else result_.gaps.insert(std::string("could not watch ") + kCalls[i].name + " in " + p.program);
+  }
+}
+
+void Debugger::onCall(Process& p, const Call& c, const CONTEXT& ctx) {
+  ULONG64 args[] = {ctx.Rcx, ctx.Rdx, ctx.R8, ctx.R9};
+  ObjectAttributes oa;
+  UnicodeString name;
+  if (!readMemory(p.handle, args[c.attributesArg], &oa, sizeof oa) || !oa.name ||
+      !readMemory(p.handle, oa.name, &name, sizeof name) || !name.length)
+    return;   // a bad pointer, or a reopen of an existing handle
+  std::wstring w(name.length / 2, L'\0');
+  if (!readMemory(p.handle, name.buffer, w.data(), w.size() * 2)) return;
+
+  std::string path;
+  if (oa.root) {
+    HANDLE dir = nullptr;
+    if (!DuplicateHandle(p.handle, (HANDLE)oa.root, GetCurrentProcess(), &dir, 0, FALSE, DUPLICATE_SAME_ACCESS)) return;
+    wchar_t buf[2048];
+    DWORD n = GetFileType(dir) == FILE_TYPE_DISK ? GetFinalPathNameByHandleW(dir, buf, 2048, 0) : 0;
+    CloseHandle(dir);
+    if (!n || n >= 2048) return;
+    path = plainPath(std::wstring(buf, n) + L"\\" + w);
+  } else {
+    path = plainPath(w);
+  }
+  if (path.empty()) return;
+  if (!disk_.covers(path)) { recorder_.pass(p.id); return; }
+
+  Request q;
+  q.process = p.id;
+  q.program = p.program;
+  q.path = path;
+  q.call = c.name;
+  constexpr ULONG64 kJustLooking = FILE_READ_ATTRIBUTES | SYNCHRONIZE | READ_CONTROL;
+  q.checkOnly = c.accessArg < 0 || !(args[c.accessArg] & ~kJustLooking & 0xffffffff);
+  if (c.hasDisposition) {
+    ULONG how = 0;   // eighth argument
+    if (readMemory(p.handle, ctx.Rsp + 0x40, &how, sizeof how)) q.creates = how != 1 && how != 4;
+  }
+  recorder_.add(q);
+}
+
+bool Debugger::onBreakpoint(Process& p, DWORD tid, ULONG64 at) {
+  for (size_t i = 0; i < std::size(kCalls); ++i) {
+    if (!at_[i] || at != at_[i]) continue;
+    CONTEXT ctx{};
+    ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+    HANDLE t = threads_[tid];
+    if (!GetThreadContext(t, &ctx)) return false;
+    onCall(p, kCalls[i], ctx);
+    ctx.R10 = ctx.Rcx;
+    ctx.Rip = at + sizeof kFirst;
+    return SetThreadContext(t, &ctx);
+  }
+  return false;
+}
+
+BOOL WINAPI ignoreCtrl(DWORD type) { return type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT; }
+
+WatchResult Debugger::run() {
+  std::wstring line;
+  for (auto& a : options_.command) addArgument(line, wide(a));
+  STARTUPINFOW si{};
+  si.cb = sizeof si;
+  PROCESS_INFORMATION pi{};
+  // Without this Windows gives debugged programs a slow heap with extra checks.
+  SetEnvironmentVariableW(L"_NO_DEBUG_HEAP", L"1");
+  std::fflush(nullptr);
+  if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, DEBUG_PROCESS, nullptr, nullptr, &si, &pi)) {
+    result_.error = "cannot start " + options_.command[0] + ": " + systemError(GetLastError());
+    return result_;
+  }
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  SetConsoleCtrlHandler(ignoreCtrl, TRUE);
+
+  using Clock = std::chrono::steady_clock;
+  auto begin = Clock::now();
+  std::optional<Clock::time_point> mainGone;
+  bool stopped = false, any = false;
+
+  while (!any || !processes_.empty()) {
+    auto now = Clock::now();
+    if (!stopped && !mainGone && options_.timeLimit && now - begin >= std::chrono::seconds(options_.timeLimit)) {
+      result_.timedOut = stopped = true;
+      stopAll();
+    }
+    if (!stopped && mainGone && now - *mainGone > std::chrono::seconds(2)) {
+      result_.gaps.insert("processes left in the background were stopped");
+      stopped = true;
+      stopAll();
+    }
+
+    DEBUG_EVENT e;
+    if (!WaitForDebugEvent(&e, 200)) {
+      if (GetLastError() == ERROR_SEM_TIMEOUT) continue;
+      result_.error = "lost the program: " + systemError(GetLastError());
+      return result_;
+    }
+    DWORD answer = DBG_CONTINUE;
+    switch (e.dwDebugEventCode) {
+      case CREATE_PROCESS_DEBUG_EVENT: {
+        any = true;
+        Process& p = processes_[e.dwProcessId];
+        p.handle = e.u.CreateProcessInfo.hProcess;   // closed by the system
+        p.id = ++nextId_;
+        threads_[e.dwThreadId] = e.u.CreateProcessInfo.hThread;
+        wchar_t buf[2048];
+        DWORD n = 2048;
+        if (QueryFullProcessImageNameW(p.handle, 0, buf, &n)) p.program = toUtf8(std::filesystem::path(buf).filename());
+        if (e.u.CreateProcessInfo.hFile) CloseHandle(e.u.CreateProcessInfo.hFile);
+        BOOL is32 = FALSE;
+        if (IsWow64Process(p.handle, &is32) && is32) {
+          p.armed = true;
+          result_.gaps.insert(p.program + " is a 32-bit program and was not checked");
+        }
+        break;
+      }
+      case CREATE_THREAD_DEBUG_EVENT:
+        threads_[e.dwThreadId] = e.u.CreateThread.hThread;
+        break;
+      case EXIT_THREAD_DEBUG_EVENT:
+        threads_.erase(e.dwThreadId);
+        break;
+      case EXIT_PROCESS_DEBUG_EVENT:
+        if (e.dwProcessId == pi.dwProcessId) {
+          result_.exitCode = (int)e.u.ExitProcess.dwExitCode;
+          mainGone = Clock::now();
+        }
+        threads_.erase(e.dwThreadId);
+        processes_.erase(e.dwProcessId);
+        break;
+      case LOAD_DLL_DEBUG_EVENT:
+        // ntdll is always the first library in.
+        if (e.u.LoadDll.lpBaseOfDll == (LPVOID)GetModuleHandleW(L"ntdll.dll")) arm(processes_[e.dwProcessId]);
+        if (e.u.LoadDll.hFile) CloseHandle(e.u.LoadDll.hFile);
+        break;
+      case EXCEPTION_DEBUG_EVENT: {
+        auto& x = e.u.Exception.ExceptionRecord;
+        Process& p = processes_[e.dwProcessId];
+        answer = DBG_EXCEPTION_NOT_HANDLED;
+        if (x.ExceptionCode == EXCEPTION_BREAKPOINT) {
+          if (onBreakpoint(p, e.dwThreadId, (ULONG64)x.ExceptionAddress)) answer = DBG_CONTINUE;
+          else if (!p.started) { p.started = true; answer = DBG_CONTINUE; }
+        } else if (x.ExceptionCode == 0x4000001f) {   // the same for 32-bit programs
+          answer = DBG_CONTINUE;
+        }
+        break;
+      }
+      default:
+        break;
+    }
+    ContinueDebugEvent(e.dwProcessId, e.dwThreadId, answer);
+  }
+  return result_;
+}
+
+}  // namespace
+
+WatchResult watch(const WatchOptions& options, const Disk& disk, Recorder& recorder) {
+  return Debugger(options, disk, recorder).run();
+}

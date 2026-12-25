@@ -1,0 +1,79 @@
+// Collects path requests and decides which of them are case mismatches.
+#pragma once
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "disk.hpp"
+
+struct Request {
+  int process = 0;          // unique per process, never reused
+  std::string program;
+  std::string path;         // absolute, spelled as the program asked
+  const char* call = "";
+  bool checkOnly = false;   // stat, access and friends
+  bool creates = false;     // would make the file if its folder were there
+  bool found = false;       // the system found something under that name
+};
+
+struct Finding {
+  std::string asked, real;  // relative to the root when possible
+  std::string call, program;
+  std::uint64_t times = 0;
+  std::string note;         // empty for a mismatch, otherwise why it is harmless
+};
+
+class Recorder {
+ public:
+  Recorder(Disk& disk, std::vector<std::string> ignore, bool strict);
+
+  // Returns the on-disk path when the request was wrong only in case.
+  std::string add(const Request& r);
+  // Shortcut for requests that cannot matter: outside the root, nothing left to explain.
+  void pass(int process) { ++requests_; ++processes_[process].requests; }
+  bool waiting(int process) const {
+    auto it = processes_.find(process);
+    return it != processes_.end() && !it->second.recent.empty();
+  }
+  std::vector<Finding> findings() const;   // mismatches first, then notes
+
+  std::uint64_t requests() const { return requests_; }
+  std::uint64_t inRoot() const { return inRoot_; }
+  std::uint64_t ignored() const { return ignored_; }
+
+ private:
+  struct Entry {
+    Finding f;
+    std::string realPath;
+    bool onlyChecks = true;
+    std::uint64_t explained = 0;
+    std::string why;
+    std::set<int> processes;
+  };
+  struct Miss {               // a recent mismatch that may still be explained
+    Entry* entry;
+    std::string asked, real, tail;
+    std::uint64_t at;
+  };
+  struct Process {
+    std::uint64_t requests = 0;
+    std::deque<Miss> recent;
+    std::unordered_set<std::string> used;   // files under the root it reached
+  };
+
+  void explain(Process& p, const std::string& path);
+
+  Disk& disk_;
+  std::vector<std::string> ignore_;
+  bool strict_;
+  std::map<std::string, Entry> entries_;
+  std::unordered_map<int, Process> processes_;
+  std::uint64_t requests_ = 0, inRoot_ = 0, ignored_ = 0;
+};
+
+bool globMatch(const std::string& pattern, const std::string& text);   // * and ?

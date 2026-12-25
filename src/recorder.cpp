@@ -1,0 +1,125 @@
+#include "recorder.hpp"
+
+#include <algorithm>
+
+// How many later requests of the same process may still explain a miss.
+static constexpr std::uint64_t kSearchWindow = 200;
+static constexpr std::uint64_t kFallbackWindow = 16;
+
+static bool endsWith(const std::string& s, const std::string& tail) {
+  return s.size() > tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0 &&
+         s[s.size() - tail.size() - 1] == '/';
+}
+
+bool globMatch(const std::string& p, const std::string& t) {
+  size_t i = 0, j = 0, star = std::string::npos, mark = 0;
+  while (j < t.size()) {
+    if (i < p.size() && p[i] == '*') { star = i++; mark = j; }
+    else if (i < p.size() && (p[i] == '?' || p[i] == t[j])) { ++i; ++j; }
+    else if (star != std::string::npos) { i = star + 1; j = ++mark; }
+    else return false;
+  }
+  while (i < p.size() && p[i] == '*') ++i;
+  return i == p.size();
+}
+
+Recorder::Recorder(Disk& disk, std::vector<std::string> ignore, bool strict)
+    : disk_(disk), ignore_(std::move(ignore)), strict_(strict) {}
+
+void Recorder::explain(Process& p, const std::string& path) {
+  for (auto it = p.recent.begin(); it != p.recent.end();) {
+    std::uint64_t age = p.requests - it->at;
+    std::string why;
+    if (path.size() > it->asked.size() + 1 && path.compare(0, it->asked.size(), it->asked) == 0 &&
+        path[it->asked.size()] == '.' && path.find('/', it->asked.size()) == std::string::npos)
+      why = "found with an extension added";
+    else if (path != it->asked && endsWith(path, it->tail))
+      why = "found in another folder";
+    else if (age <= kFallbackWindow && path == it->real)
+      why = "the program then used the real name";
+    if (why.empty()) { ++it; continue; }
+    ++it->entry->explained;
+    it->entry->why = why;
+    it = p.recent.erase(it);
+  }
+}
+
+std::string Recorder::add(const Request& r) {
+  ++requests_;
+  Process& p = processes_[r.process];
+  ++p.requests;
+  while (!p.recent.empty() && p.requests - p.recent.front().at > kSearchWindow) p.recent.pop_front();
+
+  bool covered = disk_.covers(r.path);
+  if (covered) ++inRoot_;
+  Spelling s;
+#ifdef _WIN32
+  // Windows finds the file either way, so the listing has the last word.
+  if (covered) s = disk_.look(r.path);
+  bool good = s.kind == Spelling::Exact;
+#else
+  // On a case-sensitive disk a path that was found is spelled right.
+  if (covered && !r.found) s = disk_.look(r.path);
+  bool good = r.found;
+#endif
+
+  if (good) {
+    if (covered) p.used.insert(disk_.shorten(r.path));
+    if (!p.recent.empty()) {
+      std::string path = toUtf8(toNative(r.path).lexically_normal());
+      explain(p, path);
+    }
+    return "";
+  }
+  if (covered && s.kind == Spelling::Missing && r.creates) {
+    // The file is new, but its folder may be misspelled.
+    if (size_t cut = r.path.rfind('/'); cut != std::string::npos && cut > 0) {
+      s = disk_.look(r.path.substr(0, cut));
+      s.real += r.path.substr(cut);
+      s.tail += r.path.substr(cut);
+    }
+  }
+  if (s.kind != Spelling::CaseOnly) return "";
+
+  std::string asked = disk_.shorten(r.path);
+  for (auto& g : ignore_)
+    if (globMatch(g, asked)) { ++ignored_; return ""; }
+
+  Entry& e = entries_[asked];
+  if (!e.f.times) {
+    e.f.asked = asked;
+    e.f.real = disk_.shorten(s.real);
+    e.f.call = r.call;
+    e.f.program = r.program;
+  }
+  if (e.onlyChecks && !r.checkOnly) {   // an open says more than a check
+    e.onlyChecks = false;
+    e.f.call = r.call;
+    e.f.program = r.program;
+  }
+  ++e.f.times;
+  e.processes.insert(r.process);
+  p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
+                      toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests});
+  return s.real;
+}
+
+std::vector<Finding> Recorder::findings() const {
+  std::vector<Finding> out;
+  for (auto& [asked, e] : entries_) {
+    Finding f = e.f;
+    if (e.explained == f.times) {
+      f.note = e.why;
+    } else if (e.onlyChecks) {
+      bool all = std::all_of(e.processes.begin(), e.processes.end(), [&](int id) {
+        auto it = processes_.find(id);
+        return it != processes_.end() && it->second.used.count(f.real);
+      });
+      if (all) f.note = "only checked, and the program uses the real name too";
+    }
+    if (strict_) f.note.clear();
+    out.push_back(std::move(f));
+  }
+  std::stable_partition(out.begin(), out.end(), [](const Finding& f) { return f.note.empty(); });
+  return out;
+}

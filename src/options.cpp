@@ -1,0 +1,67 @@
+#include "options.hpp"
+
+#include <charconv>
+
+const char* const kUsage =
+    "usage: rspathcase [options] -- command [args...]\n"
+    "\n"
+    "Runs the command and reports files it asks for under a name that differs\n"
+    "from the one on disk only in letter case.\n"
+    "\n"
+    "  --root DIR         only look at files under DIR (default: current folder)\n"
+    "  --keep-going       hand the program the real file and carry on, so one run\n"
+    "                     shows more than the first mismatch (Linux only)\n"
+    "  --time-limit SEC   stop the program after SEC seconds\n"
+    "  --ignore PATTERN   skip requested paths that match, * and ? allowed\n"
+    "  --strict           count notes as mismatches\n"
+    "  --json FILE        also write the report as JSON\n"
+    "  --version, --help\n"
+    "\n"
+    "exit code: 0 no mismatch seen, 1 mismatch, 2 could not run or watch,\n"
+    "           3 no mismatch seen but the run was not complete\n";
+
+Options parseOptions(const std::vector<std::string>& args) {
+  Options o;
+  size_t i = 0;
+  for (; i < args.size(); ++i) {
+    std::string a = args[i];
+    if (a == "--") { ++i; break; }
+    if (a.empty() || a[0] != '-') break;
+    if (a == "--help" || a == "-h") { o.help = true; return o; }
+    if (a == "--version") { o.version = true; return o; }
+    if (a == "--keep-going") { o.watch.keepGoing = true; continue; }
+    if (a == "--strict") { o.strict = true; continue; }
+
+    std::string value;
+    bool joined = false;
+    if (size_t eq = a.find('='); eq != std::string::npos) {
+      value = a.substr(eq + 1);
+      a.resize(eq);
+      joined = true;
+    }
+    if (a != "--root" && a != "--json" && a != "--ignore" && a != "--time-limit") {
+      o.error = "unknown option " + args[i];
+      return o;
+    }
+    if (!joined) {
+      if (i + 1 >= args.size()) { o.error = a + " needs a value"; return o; }
+      value = args[++i];
+    }
+    if (value.empty()) { o.error = a + " needs a value"; return o; }
+    if (a == "--root") o.root = value;
+    else if (a == "--json") o.json = value;
+    else if (a == "--ignore") o.ignore.push_back(value);
+    else {
+      int n = 0;
+      auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), n);
+      if (ec != std::errc() || end != value.data() + value.size() || n <= 0) {
+        o.error = "--time-limit needs a whole number of seconds";
+        return o;
+      }
+      o.watch.timeLimit = n;
+    }
+  }
+  o.watch.command.assign(args.begin() + i, args.end());
+  if (o.watch.command.empty()) o.error = "no command given";
+  return o;
+}

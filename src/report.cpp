@@ -1,0 +1,115 @@
+#include "report.hpp"
+
+#include <algorithm>
+
+Report makeReport(const Options& o, const Disk& disk, const Recorder& rec, const WatchResult& run) {
+  Report r;
+  r.root = disk.root();
+  r.findings = rec.findings();
+  r.requests = rec.requests();
+  r.inRoot = rec.inRoot();
+  r.ignored = rec.ignored();
+  r.timedOut = run.timedOut;
+  r.timeLimit = o.watch.timeLimit;
+  r.keepGoing = o.watch.keepGoing;
+
+  if (run.signal && !run.timedOut)
+    r.incomplete.push_back("the program was killed by signal " + std::to_string(run.signal));
+  else if (run.exitCode && !run.timedOut)
+    r.incomplete.push_back("the program ended with exit code " + std::to_string(run.exitCode));
+  if (!r.inRoot) r.incomplete.push_back("the program asked for no file under " + r.root);
+  r.incomplete.insert(r.incomplete.end(), run.gaps.begin(), run.gaps.end());
+
+  bool bad = std::any_of(r.findings.begin(), r.findings.end(), [](const Finding& f) { return f.note.empty(); });
+  r.code = bad ? kMismatch : r.incomplete.empty() ? kClean : kIncomplete;
+  return r;
+}
+
+static std::string plural(std::uint64_t n, const std::string& one, const std::string& many) {
+  return std::to_string(n) + " " + (n == 1 ? one : many);
+}
+
+// Control characters in a file name must not reach the terminal.
+static std::string printable(const std::string& s) {
+  static const char* hex = "0123456789abcdef";
+  std::string out;
+  for (unsigned char c : s) {
+    if (c < 0x20 || c == 0x7f) { out += "\\x"; out += hex[c >> 4]; out += hex[c & 15]; }
+    else out += (char)c;
+  }
+  return out;
+}
+
+std::string asText(const Report& r) {
+  std::string s;
+  size_t bad = 0, notes = 0;
+  for (auto& f : r.findings) {
+    f.note.empty() ? ++bad : ++notes;
+    s += f.note.empty() ? "mismatch  " : "note      ";
+    s += "asked for  " + printable(f.asked) + "\n";
+    s += "          on disk    " + printable(f.real) + "\n";
+    s += "          " + f.call + " by " + printable(f.program) + ", " + plural(f.times, "time", "times") + "\n";
+    if (!f.note.empty()) s += "          " + f.note + "\n";
+  }
+  if (bad) s += "rspathcase: " + plural(bad, "mismatch", "mismatches");
+  else s += "rspathcase: no mismatch in the files this run asked for";
+  if (notes) s += ", " + plural(notes, "note", "notes");
+  if (r.ignored) s += ", " + plural(r.ignored, "request", "requests") + " ignored";
+  s += " (" + plural(r.inRoot, "request", "requests") + " under " + printable(r.root) + ")\n";
+  if (r.timedOut) s += "rspathcase: stopped the program after " + plural(r.timeLimit, "second", "seconds") + "\n";
+  for (auto& why : r.incomplete) s += "rspathcase: incomplete run, " + why + "\n";
+#ifndef _WIN32   // Windows opens the file anyway, nothing stays hidden
+  if (bad && !r.keepGoing)
+    s += "rspathcase: the program may have stopped asking after this, --keep-going shows more\n";
+#endif
+  return s;
+}
+
+// Copies valid UTF-8 and replaces anything else, so the output always parses.
+static std::string quote(const std::string& s) {
+  static const char* hex = "0123456789abcdef";
+  std::string out = "\"";
+  for (size_t i = 0; i < s.size();) {
+    unsigned char c = s[i];
+    if (c < 0x80) {
+      if (c == '"' || c == '\\') { out += '\\'; out += (char)c; }
+      else if (c < 0x20) { out += "\\u00"; out += hex[c >> 4]; out += hex[c & 15]; }
+      else out += (char)c;
+      ++i;
+      continue;
+    }
+    size_t n = c >= 0xc2 && c < 0xe0 ? 2 : (c & 0xf0) == 0xe0 ? 3 : c >= 0xf0 && c < 0xf5 ? 4 : 0;
+    bool ok = n && i + n <= s.size();
+    for (size_t k = 1; ok && k < n; ++k) ok = ((unsigned char)s[i + k] & 0xc0) == 0x80;
+    if (ok && n > 2) {   // overlong forms, surrogates, beyond U+10FFFF
+      unsigned char d = s[i + 1];
+      if ((c == 0xe0 && d < 0xa0) || (c == 0xed && d > 0x9f) || (c == 0xf0 && d < 0x90) || (c == 0xf4 && d > 0x8f))
+        ok = false;
+    }
+    if (ok) { out.append(s, i, n); i += n; }
+    else { out += "\\ufffd"; ++i; }
+  }
+  return out + "\"";
+}
+
+std::string asJson(const Report& r) {
+  auto b = [](bool v) { return v ? "true" : "false"; };
+  std::string s = "{\n  \"version\": " + quote(RSPATHCASE_VERSION) + ",\n  \"exit_code\": " + std::to_string(r.code) +
+                  ",\n  \"root\": " + quote(r.root) + ",\n  \"requests\": " + std::to_string(r.requests) +
+                  ",\n  \"requests_under_root\": " + std::to_string(r.inRoot) +
+                  ",\n  \"requests_ignored\": " + std::to_string(r.ignored) +
+                  ",\n  \"time_limit_reached\": " + b(r.timedOut) + ",\n  \"incomplete\": [";
+  for (size_t i = 0; i < r.incomplete.size(); ++i) s += (i ? ", " : "") + quote(r.incomplete[i]);
+  s += "],\n  \"findings\": [";
+  for (size_t i = 0; i < r.findings.size(); ++i) {
+    const Finding& f = r.findings[i];
+    s += i ? ",\n    {" : "\n    {";
+    s += "\"kind\": " + quote(f.note.empty() ? "mismatch" : "note") + ", \"asked\": " + quote(f.asked) +
+         ", \"on_disk\": " + quote(f.real) + ", \"call\": " + quote(f.call) + ", \"program\": " + quote(f.program) +
+         ", \"times\": " + std::to_string(f.times);
+    if (!f.note.empty()) s += ", \"why\": " + quote(f.note);
+    s += "}";
+  }
+  s += r.findings.empty() ? "]\n}\n" : "\n  ]\n}\n";
+  return s;
+}
