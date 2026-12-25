@@ -38,8 +38,12 @@ It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it 
 
 ## Get it
 
-You need CMake 3.20 and a C++20 compiler. We build it with GCC 13 on Ubuntu 24.04 and with Visual Studio on GitHub's
-`windows-2025` machine. There is nothing else to install.
+The [release page](https://github.com/Revengesuzuki/rsPathCase/releases) has the program ready to run. Unpack the file
+for your system and call `rspathcase` from that folder, or put it on your `PATH`. The Linux file needs no libraries. We
+ran it on Ubuntu 24.04 and Alpine 3.25. The Windows file is not signed, so Windows may ask before it starts it.
+
+To build it yourself you need CMake 3.20 and a C++20 compiler. We build it with GCC 13 on Ubuntu 24.04 and with Visual
+Studio on GitHub's `windows-2025` machine. There is nothing else to install.
 
 ```sh
 cmake -S . -B build
@@ -65,7 +69,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.0
+- uses: Revengesuzuki/rsPathCase@v0.3.1
   with:
     run: python3 game.py
 ```
@@ -88,8 +92,9 @@ Code 3 is there so that a crash on the first line never looks like a clean resul
 ## Notes
 
 Some programs ask for a wrong name on purpose. Git checks for `.git/CoNfIg` to learn how the disk behaves, and compilers
-look for a header in several folders. Microsoft's build tools pass paths around in capitals. rsPathCase prints these as
-notes and does not fail. `--strict` turns notes into mismatches.
+look for a header in several folders. Microsoft's build tools pass paths around in capitals, and Python on Windows turns
+the way to a package into small letters. rsPathCase prints these as notes and does not fail. `--strict` turns notes into
+mismatches.
 
 A real mistake can end up as a note when the program opens the same file under its right name within the next four
 requests. Read the notes once.
@@ -104,7 +109,8 @@ requests. Read the notes once.
 - On Windows, the folder part of a path that leaves the current folder and comes straight back in.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there.
 
-There is no macOS version. We have not tried it on a Steam Deck, on ARM, or on Linux systems other than Ubuntu 24.04.
+There is no macOS version. We have not tried it on a Steam Deck, on ARM, or on Linux systems other than Ubuntu 24.04 and
+Alpine 3.25.
 
 Watching costs time. With Linux 6.18 the flask tests went from 1.5 to 1.7 seconds and a googletest build from 5.5 to
 5.9. `--keep-going` costs about the same. On GitHub's Windows machine the build took 21 seconds instead of 18, and the
@@ -123,11 +129,14 @@ healthy open-source projects. Some of them stopped at a missing library or a tes
 |---|--:|--:|--:|
 | Linux, chosen by hand | 25 | 686,225 | 0 |
 | Linux, picked by a fixed rule | 24 | 718,977 | 0 |
+| Linux, the next ones by that rule | 28 | 3,437,123 | 1 |
 | Windows, chosen by hand | 14 | 186,746 | 3 |
 | Windows, picked by a fixed rule | 24 | 268,841 | 1 |
+| Windows, the next ones by that rule | 22 | 496,565 | 0 |
 
-We changed the rules for those four, and all four are quiet now. A new Windows program is the likeliest place for the
-next one.
+We changed the rules for those five, and all five are quiet now. Version 0.3.1 also fixed a false alarm that these runs
+did not show: Python's `pkg_resources` in a virtual environment on Windows. Ruby on Windows is the thinnest spot, with
+two projects.
 
 In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.0 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects, and
