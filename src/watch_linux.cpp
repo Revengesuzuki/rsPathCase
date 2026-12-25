@@ -1,6 +1,6 @@
 // Linux: a seccomp filter holds the program at each path call until we have looked at it.
-// The kernel hands us those calls as notifications. Where it cannot, and for --keep-going,
-// they arrive as ptrace stops, which are slower. ptrace also follows child processes.
+// The kernel hands us those calls as notifications. Where it cannot, they arrive as ptrace
+// stops, which are slower. ptrace also follows child processes.
 #include "watch.hpp"
 
 #include <linux/audit.h>
@@ -41,7 +41,7 @@
 
 namespace {
 
-enum Does { Open, Check, Make, Rename };   // Make and Rename put a new name on the disk
+enum Does { Open, Check, Make, Rename, Remove };   // Make and Rename put a new name on the disk
 
 struct Call {
   const char* name;
@@ -85,6 +85,21 @@ constexpr Call kCalls[] = {
     {"linkat", SYS_linkat, 2, 3, Make},
     {"symlink", SYS_symlink, -1, 1, Make},
     {"symlinkat", SYS_symlinkat, 1, 2, Make},
+    {"mknod", SYS_mknod, -1, 0, Make},
+    {"mknodat", SYS_mknodat, 0, 1, Make},
+    {"unlink", SYS_unlink, -1, 0, Remove},
+    {"unlinkat", SYS_unlinkat, 0, 1, Remove},
+    {"rmdir", SYS_rmdir, -1, 0, Remove},
+    {"chmod", SYS_chmod, -1, 0, Open},
+    {"fchmodat", SYS_fchmodat, 0, 1, Open},
+    {"fchmodat2", 452, 0, 1, Open},
+    {"chown", SYS_chown, -1, 0, Open},
+    {"lchown", SYS_lchown, -1, 0, Open},
+    {"fchownat", SYS_fchownat, 0, 1, Open},
+    {"utime", SYS_utime, -1, 0, Open},
+    {"utimes", SYS_utimes, -1, 0, Open},
+    {"futimesat", SYS_futimesat, 0, 1, Open},
+    {"utimensat", SYS_utimensat, 0, 1, Open},
 };
 
 // Returns the descriptor for notifications, -1 for ptrace stops, -2 on failure.
@@ -265,6 +280,8 @@ class Tracer {
   int calls_ = -1;            // notifications arrive here
   std::mutex mutex_;          // guards everything above while answerCalls runs
   std::atomic<bool> over_ = false, answered_ = false;
+  std::atomic<pid_t> stopAfterCall_ = 0;
+  pthread_t mainThread_ = pthread_self();
 };
 
 Tracer::Task& Tracer::task(pid_t tid) {
@@ -357,7 +374,8 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
     q.found = exists(q.path);
     std::string real = recorder_.add(q);
 
-    if (real.empty() || !options_.keepGoing || nr == SYS_execve || nr == SYS_execveat) continue;
+    // After an exec there is no memory left to put the name back into, and deleting is not ours to help with.
+    if (real.empty() || !options_.keepGoing || nr == SYS_execve || nr == SYS_execveat || c.does == Remove) continue;
     std::string fixed = respell(*raw, real);
     if (fixed.empty() || !writeMemory(tid, at, fixed)) continue;
     if (!q.checkOnly) recorder_.served(q.process);
@@ -390,8 +408,18 @@ void Tracer::answerCalls() {
     }
     if (n.pid) {
       const unsigned long args[] = {n.data.args[0], n.data.args[1], n.data.args[2], n.data.args[3]};
-      std::lock_guard lock(mutex_);
+      std::unique_lock lock(mutex_);
       look((pid_t)n.pid, n.data.nr, args);
+      bool patched = !task((pid_t)n.pid).patches.empty();
+      lock.unlock();
+      // The old name has to go back as soon as the call returns. Only the main thread may ask for that stop.
+      if (patched) {
+        stopAfterCall_ = (pid_t)n.pid;
+        while (stopAfterCall_) {
+          pthread_kill(mainThread_, SIGALRM);
+          std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+      }
     }
     seccomp_notif_resp a{};
     a.id = n.id;
@@ -438,7 +466,7 @@ bool Tracer::start(int& errorPipe) {
     close(go[1]);
     if (read(go[0], &c, 1) != 1) _exit(126);
     int why[2] = {0, 0};
-    int fd = installFilter(!options_.keepGoing);
+    int fd = installFilter(true);
     if (fd == -2) why[0] = 1;
     else if (sendDescriptor(link[1], fd)) {
       sigprocmask(SIG_SETMASK, &before, nullptr);
@@ -520,6 +548,11 @@ WatchResult Tracer::run() {
       signalAll(SIGKILL);
     }
 
+    if (pid_t t = stopAfterCall_) {   // its call has not run yet, so the stop comes right behind it
+      ptrace(PTRACE_INTERRUPT, t, 0, 0);
+      stopAfterCall_ = 0;
+    }
+
     int st;
     lock.unlock();
     pid_t tid = waitpid(-1, &st, __WALL);
@@ -539,6 +572,7 @@ WatchResult Tracer::run() {
       continue;
     }
 
+    if (calls_ >= 0) onReturn(tid);
     int sig = WSTOPSIG(st), event = st >> 16;
     if (event == PTRACE_EVENT_SECCOMP) {
       onCall(tid);

@@ -39,6 +39,20 @@ constexpr Call kCalls[] = {
 constexpr unsigned char kFirst[3] = {0x4c, 0x8b, 0xd1};
 constexpr unsigned char kStop = 0xcc;
 
+// Renames go through NtSetInformationFile, and so does every move of a file position. A stop on each
+// would be slow, so that one gets a detour which only stops for the four kinds that give a new name.
+constexpr unsigned char kDetour[] = {
+    0x83, 0x7c, 0x24, 0x28, 10, 0x74, 23,   // cmp dword [rsp+28h], FileRenameInformation; je stop
+    0x83, 0x7c, 0x24, 0x28, 11, 0x74, 16,   // FileLinkInformation
+    0x83, 0x7c, 0x24, 0x28, 65, 0x74, 9,    // FileRenameInformationEx
+    0x83, 0x7c, 0x24, 0x28, 72, 0x74, 2,    // FileLinkInformationEx
+    0xeb, 0x01,                             // jmp over the stop
+    kStop,
+    0x4c, 0x8b, 0xd1, 0xb8, 0, 0, 0, 0,     // the first two instructions of the call
+    0xe9, 0, 0, 0, 0,                       // jmp to the rest of it
+};
+constexpr size_t kDetourStop = 30, kMoved = 8;
+
 std::wstring wide(const std::string& s) {
   int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
   std::wstring w(n, L'\0');
@@ -103,6 +117,7 @@ class Debugger {
     std::string program;
     bool started = false;    // the loader's own breakpoint has passed
     bool armed = false;
+    ULONG64 renameStop = 0;
   };
 
   bool readMemory(HANDLE p, ULONG64 at, void* to, size_t n) {
@@ -110,6 +125,9 @@ class Debugger {
     return ReadProcessMemory(p, (LPCVOID)at, to, n, &got) && got == n;
   }
   void arm(Process& p);
+  bool addDetour(Process& p);
+  void onRename(Process& p, const CONTEXT& ctx);
+  void report(Process& p, Request& q);
   bool onBreakpoint(Process& p, DWORD tid, ULONG64 at);
   void onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx);
   bool readName(HANDLE p, ULONG64 at, std::wstring& name);
@@ -142,6 +160,70 @@ void Debugger::arm(Process& p) {
     if (ok) FlushInstructionCache(p.handle, (LPCVOID)at_[i], 1);
     else result_.gaps.insert(std::string("could not watch ") + kCalls[i].name + " in " + p.program);
   }
+  if (!addDetour(p)) result_.gaps.insert("could not watch renames in " + p.program);
+}
+
+// The process has not run yet, so nobody can be inside the bytes we change.
+bool Debugger::addDetour(Process& p) {
+  ULONG64 at = (ULONG64)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSetInformationFile");
+  unsigned char code[sizeof kDetour], first[kMoved];
+  std::memcpy(code, kDetour, sizeof code);
+  if (!at || !readMemory(p.handle, at, first, sizeof first) || std::memcmp(first, code + kDetourStop + 1, 4)) return false;
+  std::memcpy(code + kDetourStop + 1, first, sizeof first);
+
+  // A jump reaches two gigabytes.
+  ULONG64 room = 0;
+  for (ULONG64 step = 1; !room && step < 0x7000; ++step)
+    for (ULONG64 where : {(at & ~0xffffull) - step * 0x10000, (at & ~0xffffull) + step * 0x10000})
+      if (!room) room = (ULONG64)VirtualAllocEx(p.handle, (LPVOID)where, sizeof code, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+  if (!room) return false;
+
+  auto jump = [](unsigned char* to, ULONG64 from, ULONG64 target) {
+    INT32 distance = (INT32)(target - (from + 5));
+    to[0] = 0xe9;
+    std::memcpy(to + 1, &distance, sizeof distance);
+  };
+  constexpr size_t back = sizeof code - 5;
+  jump(code + back, room + back, at + kMoved);
+  unsigned char there[5];
+  jump(there, at, room);
+  DWORD old = 0;
+  SIZE_T n = 0;
+  if (!WriteProcessMemory(p.handle, (LPVOID)room, code, sizeof code, &n) || n != sizeof code ||
+      !VirtualProtectEx(p.handle, (LPVOID)room, sizeof code, PAGE_EXECUTE_READ, &old) ||
+      !WriteProcessMemory(p.handle, (LPVOID)at, there, sizeof there, &n) || n != sizeof there)
+    return false;
+  FlushInstructionCache(p.handle, nullptr, 0);
+  p.renameStop = room + kDetourStop;
+  return true;
+}
+
+void Debugger::onRename(Process& p, const CONTEXT& ctx) {
+  struct { ULONG flags, pad; ULONG64 root; ULONG length; } info;
+  constexpr size_t nameAt = 20;
+  if (!readMemory(p.handle, ctx.R8, &info, nameAt) || info.length < 2 || info.length > 65534) return;
+  std::wstring w(info.length / 2, L'\0');
+  if (!readMemory(p.handle, ctx.R8 + nameAt, w.data(), w.size() * 2)) return;
+
+  Request q;
+  q.from = folderOf(p.handle, ctx.Rcx);
+  if (w[0] == L'\\') {
+    q.path = plainPath(w);
+  } else {   // next to the old name, or in an open folder
+    std::string folder = info.root ? folderOf(p.handle, info.root) : q.from.substr(0, q.from.rfind('/'));
+    if (!folder.empty()) q.path = folder + "/" + slashed(w);
+  }
+  if (q.path.empty()) return;
+  q.call = "NtSetInformationFile";
+  q.creates = true;
+  report(p, q);
+}
+
+void Debugger::report(Process& p, Request& q) {
+  if (!disk_.covers(q.path)) { recorder_.pass(p.id); return; }
+  q.process = p.id;
+  q.program = p.program;
+  recorder_.add(q);
 }
 
 bool Debugger::readName(HANDLE p, ULONG64 at, std::wstring& name) {
@@ -188,12 +270,10 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
     }
   }
   if (path.empty()) return;
-  if (!disk_.covers(path)) { recorder_.pass(p.id); return; }
-  if (c.attributesArg >= 0) lastPath_[tid] = path.back() == '/' ? path.substr(0, path.size() - 1) : path;
+  if (c.attributesArg >= 0 && disk_.covers(path))
+    lastPath_[tid] = path.back() == '/' ? path.substr(0, path.size() - 1) : path;
 
   Request q;
-  q.process = p.id;
-  q.program = p.program;
   q.path = path;
   q.call = c.name;
   constexpr ULONG64 kJustLooking = FILE_READ_ATTRIBUTES | SYNCHRONIZE | READ_CONTROL;
@@ -202,10 +282,18 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
     ULONG how = 0;   // eighth argument
     if (readMemory(p.handle, ctx.Rsp + 0x40, &how, sizeof how)) q.creates = how != 1 && how != 4;
   }
-  recorder_.add(q);
+  report(p, q);
 }
 
 bool Debugger::onBreakpoint(Process& p, DWORD tid, ULONG64 at) {
+  if (p.renameStop && at == p.renameStop) {
+    CONTEXT ctx{};
+    ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+    if (!GetThreadContext(threads_[tid], &ctx)) return false;
+    onRename(p, ctx);
+    ctx.Rip = at + 1;
+    return SetThreadContext(threads_[tid], &ctx);
+  }
   for (size_t i = 0; i < std::size(kCalls); ++i) {
     if (!at_[i] || at != at_[i]) continue;
     CONTEXT ctx{};
