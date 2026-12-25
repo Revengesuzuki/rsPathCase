@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Runs the tool on healthy open-source projects. Any mismatch here is a false alarm.
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
-# NAME may also be "first", "picked", "next", "extra" or "ruby" for one of the lists below.
+# NAME may also be "first", "picked", "next", "extra", "ruby" or "systems" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time.
 # LIMIT=240 stops every project after that many seconds, whatever the list says.
 # SETUP_LIMIT=900 gives each setup that long. Compiling gems on Windows needs it.
 # WORKDIR gets table.md and details.txt.
-# Needs git, cmake, ninja, python, node, cargo, go, ruby, dotnet and maven for the full list.
+# Needs git, cmake, ninja, python, node, cargo, go, ruby, dotnet and maven for the full list, and for "systems" also php,
+# composer, a JDK, autoconf, automake, libtool and make.
 set -u
 tool=$(realpath "$1"); mkdir -p "$2"; work=$(realpath "$2"); shift 2
 wanted=" $* "
@@ -122,6 +123,11 @@ pick() {
     go)     setup='go mod download' command='go test ./...' ;;
     ruby)   setup='export BUNDLE_USER_HOME=$PWD/.bundle/home; bundle config set --local path .bundle/gems; bundle install' command='bundle exec rake' ;;
     dotnet) setup='dotnet restore' command='dotnet build --no-restore' ;;
+    php)    setup='composer install --no-interaction --no-progress --prefer-dist' command='php vendor/bin/phpunit' ;;
+    gradle) setup='./gradlew --no-daemon testClasses && ./gradlew --no-daemon clean' command='./gradlew --no-daemon --offline testClasses' ;;
+    autotools) setup='[ -x configure ] || NOCONFIGURE=1 ./autogen.sh || autoreconf -fi; [ -x configure ]' command='./configure && make -j4' ;;
+    meson)  setup='python -m pip install -q meson' command='meson setup out && ninja -C out' ;;
+    make)   setup=true command='make -j4' ;;
     maven)  setup='mvn -B -q test-compile && mvn -B -q clean' command='mvn -B -o test-compile' ;;
   esac
   project "${2#*/}" "$2" "$3" "$setup" "$command" 60
@@ -209,6 +215,40 @@ list=ruby
 pick ruby puppetlabs/puppet e227c27540975c25aa22d533a52424a9d2fc886a
 pick ruby puma/puma 58d7d9d73c4a240df4ee12e1413549a34f94b405
 pick ruby github/scientist 2cd5c16210a4f4c938f48395b2860ebe0ccf56e7
+
+# Build systems that the lists above do not have, picked on 26 December 2026. docs/NOTES.md has the rule. It was fixed before
+# the first run.
+list=systems
+pick php sebastianbergmann/php-code-coverage 022e3b1a89074124fb67c4f5fb64bfe93ba6b3b1
+pick php myclabs/DeepCopy 958a0803aae2ade58a9fa4ae31b7cade3bb9ed6f
+pick php cakephp/cakephp f16cc2aeb8e124cb9327180541ab71fa3acc7e9b
+pick php aimeos/aimeos-laravel 3ea2ecb5d0d548a29500f8ead02d223643492950
+pick php symfony/http-foundation 5eb85e1b0462cfae69a4c401df548f6cba5417d7
+pick php Sylius/Sylius f7e0884f1bb149ea4e3a84097ec377acbb4bad22
+pick gradle testcontainers/testcontainers-java e3838fdf083e15b6bf38db69e55a991dd7ac757b
+pick gradle apache/beam 93389c40000e02b1accb13de5d9eae3f82dad3d6
+pick gradle traccar/traccar 8c00a503dfbc2c190ea31cf4a818078c93402bdd
+pick gradle Suwayomi/Suwayomi-Server c10e0a66367bf4053de972d4f55dfeaa27f5ac41
+pick gradle zhukunpenglinyutong/jetbrains-cc-gui d4bfc26a0bbffd22627a81b74100208249536fce
+pick gradle logisim-evolution/logisim-evolution df5c496a6f73871449c1d68d8ee89a70ec9be67c
+pick autotools esnet/iperf 21b735e9f9738a7bb2b9fbb57c88fb4d2e27b0d2
+pick autotools htop-dev/htop 069c4dda0a630a5cf06be363700c63bba85ee7ab
+pick autotools libimobiledevice/libimobiledevice d575e482df84eab43d84cbd8670e63892992bd20
+pick autotools netblue30/firejail 3328649edcd13c2c07cce4ee802814918ee580f9
+pick autotools arkime/arkime a85dae47f6a9e3766278da000a7b6582819ac785
+pick autotools universal-ctags/ctags e166fe4ac8e687fad8f9abe7c088eda19ddf02f3
+pick meson yarrick/iodine 871f10cadeae09abd19741b1ff3f71ad761124a6
+pick meson libfuse/sshfs 0f4a73408c5dd314cca10b89d73a4e3b74f615b4
+pick meson google/perfetto da20a771b1383c926a598cb1f16f10a1f7543654
+pick meson GNOME/gimp aa590ebf6b1b7dc189e46f800c8a229efc1f531f
+pick meson libfuse/libfuse 192f4b0671fcac0ee617620ea5ff1a2714659900
+pick meson cisco/openh264 d6f1960cdd746f6dc2702d90a4162d483b932782
+pick make baskerville/bspwm e11eff4cb3333216ad03c815609a4ed79e08929c
+pick make bartobri/no-more-secrets 8941020b7779a221272585dc3c544f4e864f7b7c
+pick make phoboslab/qoi ffb2d2cb74a1de60819b21b939f7209aa53e91c1
+pick make haproxy/haproxy 322d49792958f9bbd15cb8b1cca36e2160df635c
+pick make littlefs-project/littlefs 6cb4e86540eca0d9ba62500a298385c9d863c8be
+pick make sysown/proxysql 4e4764d394214854b1511d0e59fa834f1763c756
 
 in_turn 4 prepare
 in_turn "${JOBS:-1}" measure
