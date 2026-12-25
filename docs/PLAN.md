@@ -1,6 +1,7 @@
 # rsPathCase plan
 
-Written 25 December 2026. Status: waiting for review. No product code yet, only `prototype/`.
+Written 25 December 2026 and approved the same day. The 0.1 core is written; `NOTES.md` has the measurements and decisions.
+Windows support works and moved into 0.1.
 
 ## The job
 
@@ -61,7 +62,7 @@ The prototype labels all three correctly. The first version must turn those labe
 Speed, traced against untraced: flask tests 3.3 s against 1.7 s, googletest build 11.7 s against 7.5 s, express tests
 3.7 s against 2.6 s.
 
-## 0.1, Linux
+## 0.1, Linux and Windows
 
 `rspathcase [options] -- command args...`
 
@@ -70,7 +71,7 @@ Speed, traced against untraced: flask tests 3.3 s against 1.7 s, googletest buil
 - A finding is a failed request whose real name differs only in case. It becomes a note when the program finds the same
   name in another folder or with an extension, or when it only checks for existence and uses the real name elsewhere.
 - Only files under the project folder count (`--root`, default the current folder).
-- `--keep-going` is opt-in, because it changes what the program sees.
+- `--keep-going` is opt-in, because it changes what the program sees. Linux only.
 - `--time-limit` stops games and servers that never exit.
 - Text and JSON output, and a GitHub Action.
 
@@ -87,10 +88,10 @@ The summary says "no mismatch in the files this run asked for". It never says "p
 
 ## 0.2
 
-1. Windows, where the open succeeds and nobody notices. Hook the file calls with Microsoft Detours (MIT) and compare
-   the requested name with the stored one. Not tried yet. If it does not work by 16 January, 0.2 ships without it.
-2. Files created next to a twin that differs only in case. Nothing fails on Linux, but there are now two files.
-3. Linux arm64, only if we can test it.
+1. Files created next to a twin that differs only in case. Nothing fails on Linux, but there are now two files.
+2. File searches on Windows.
+3. Less slowdown on Linux.
+4. Linux arm64, only if we can test it.
 
 No macOS version in this schedule.
 
@@ -98,7 +99,7 @@ No macOS version in this schedule.
 
 - It sees only the files opened in that run.
 - Files inside packed archives (.pck, .pak, .zip, .love) are invisible.
-- Files opened through io_uring are not seen. 32-bit programs are not supported in 0.1 and must give exit code 3.
+- The watched program cannot use io_uring. 32-bit programs are not supported in 0.1 and must give exit code 3.
 - On a case-insensitive disk (a Windows drive in WSL, an ext4 casefold folder) the open succeeds, so 0.1 cannot judge it
   and must say so.
 - Only A to Z are compared without case at first.
@@ -111,7 +112,7 @@ No macOS version in this schedule.
 | 28 Dec | research, prototype, this plan |
 | 5 Jan | 0.1 core, own tests for every rule above, the three false alarm cases as tests |
 | 10 Jan | 0.1 with Action and README, repeated on at least 20 healthy projects and 8 known bugs |
-| 16 Jan | Windows attempt, go or no-go |
+| 16 Jan | the 0.2 list above |
 | 20 Jan | 0.2 |
 | 21 to 23 Jan | bug fixes only, final release ready on the 23rd |
 | 25 Jan | deadline |
