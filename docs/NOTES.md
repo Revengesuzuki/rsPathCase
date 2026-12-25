@@ -153,6 +153,73 @@ setup had left some, `dotnet build` gave them the work, and they are not our chi
 0.3.2 sets `MSBUILDDISABLENODEREUSE=1` and `UseSharedCompilation=false` for the watched program, unless they are set
 already. That build on Linux took 26 seconds instead of 20. .NET numbers from before 0.3.2 may be too low for the same reason.
 
+## Work given to a running daemon, 0.3.3
+
+Gradle leaves a daemon running and gives it the next build. We asked for `Hero.txt` in a build script when the file is
+`hero.txt`. Without a daemon 0.3.2 reported it. With one it said "no mismatch" and ended with code 0.
+
+We cannot follow a process that is not our child, but we can see where it goes. The Gradle daemon waits in its own folder,
+moves to the project for the build and goes back. Our small build kept it there for 80 to 100 milliseconds.
+
+- When the watched program connects to a local server that the run did not start, we look at that process every 10
+  milliseconds: its current folder, and every 50 milliseconds also its open files, the folders it watches and its
+  child processes. If anything of that is new and lies in the project, the run is incomplete and ends with code 3.
+- A server that sat in the project before the run gives no such sign. The report names it in one line, and the exit code
+  stays as it is. A mypy daemon is an example.
+- On Windows we read the table of TCP connections every 20 milliseconds and look only at the current folder.
+
+| Case | Result |
+|---|---|
+| Gradle 8.14.9 on Linux, 40 runs | code 3 in all 40 |
+| the same with six busy loops on two processor cores, 15 runs | code 3 in all 15 |
+| Gradle on GitHub's Linux and Windows machines, 6 runs each | code 3 every time |
+| mypy daemon started in the project | code 0 and the line |
+| `tmux ls` with a server started elsewhere | code 0, no line |
+| Xvfb started in the project | code 0, no line |
+
+What stays hidden: a daemon that sits elsewhere and opens a project file for less than 50 milliseconds without moving
+there, one that belongs to another user, and on Windows any that is reached through a named pipe. Wine does not say who
+owns a connection, so the tests for this part fail there.
+
+A lookup costs 0.02 to 0.04 milliseconds per connection on Linux. 5,000 connections to one server took 0.20 seconds
+instead of 0.08.
+
+## The .NET projects again, 0.3.3
+
+The limit of 60 seconds stayed, so the new numbers fit into the old tables. Requests inside the project:
+
+| .NET project | System | Before 0.3.2 | 0.3.3 |
+|---|---|--:|--:|
+| dlss-swapper | Windows | 4,067 | 2,161 |
+| CAP | Windows | 1,507 | 4,851 |
+| sourcegit | Windows | 62 | 3,741 |
+| CAP | Linux | 15,138 | 29,281 |
+| sourcegit | Linux | 985 | 5,831 |
+
+For Linux we built 0.3.1 again and ran both versions in the same hour, after a setup that left MSBuild running. On
+Windows all three still hit the limit, so the numbers say how far a build got. dlss-swapper had dropped to 2,633 in a
+second run of 0.3 already. With 480 seconds it came to its end after 317, with 13,815 requests.
+
+There was no mismatch in any of these runs. NSwag, HandyControl, reactive, Ocelot and Flyoobe did not get ready on Linux
+this time, and earlier not on Windows either.
+
+sourcegit ends with code 3 on Linux. A package in its build starts a helper that goes on working for more than two seconds.
+
+## All Linux lists again, 0.3.3
+
+69 of the 85 projects in `tests/healthy.sh` got ready: 0 mismatches, 36 notes, 11,484,915 requests, 4,672,599 of them inside
+the projects. 19 hit the time limit. None was called incomplete because of a daemon, and none got the new line. That
+run came before the last change: an open folder no longer counts as a sign of work, which can only make the tool quieter.
+flask and click did not get ready, because pip could not replace a file on our machine. The seven known bugs were not
+repeated. Of the 38 projects picked for 0.3.1, 30 ran this time, with 3,476,995 requests inside them. The README has this
+number now, because the old one counted the .NET builds too low.
+
+## Windows projects with more time, 0.3.3
+
+The other eight of the 17 projects at the limit, with 480 seconds and three at a time: 0 mismatches, 1,939,778 requests,
+1,168,539 of them inside the projects. DLX passed. BayesianOptimization, react-cosmos, stable-diffusion.cpp, warpgate and vibe
+still hit the limit. btrfs and alertmanager ended with an error. Alone they ended with the same code, with and without the tool.
+
 ## Windows projects with more time, 0.3.2
 
 Nine of the 17 projects that hit the limit of 60 seconds ran again with 240 seconds. 0 mismatches, 788,655 requests, 322,333 of
@@ -244,7 +311,7 @@ test), so kernels before 6.6 should gain little. We have not tried one.
   rewrites paths in small letters cannot be told apart from a wrong name.
 - Windows: `os.path.normcase` on a relative path leaves no trace, so opening the result counts as a wrong name.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.
-- Work given to a process that was running before the watch is not seen, and the run does not say so. Only MSBuild and the C#
-  compiler are handled. We have not tried a Gradle daemon.
+- What a process that was running before the watch opens is not seen. "Work given to a running daemon" says when the run
+  tells you so and when it cannot.
 - 32-bit programs, containers and chroots are not checked. The run says so.
 - Processes left in the background are stopped two seconds after the main program ends.
