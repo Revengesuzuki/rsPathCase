@@ -1,0 +1,60 @@
+// Asks the system for the paths given on the command line, in order.
+#include <cstdio>
+#include <cstdlib>
+#include <chrono>
+#include <filesystem>
+#include <string>
+#include <thread>
+
+#ifndef _WIN32
+#include <csignal>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+static bool can(const std::string& p, const char* mode) {
+  FILE* f = std::fopen(p.c_str(), mode);
+  if (f) std::fclose(f);
+  return f;
+}
+
+static void act(const std::string& verb, const std::string& arg) {
+  bool ok = true;
+  if (verb == "open") ok = can(arg, "rb");
+  else if (verb == "make") ok = can(arg, "wb");
+  else if (verb == "stat") { std::error_code ec; ok = std::filesystem::exists(arg, ec); }
+  else if (verb == "cd") { std::error_code ec; std::filesystem::current_path(arg, ec); ok = !ec; }
+  else if (verb == "thread") std::thread([&] { act("open", arg); }).join();
+  else if (verb == "exit") { std::fflush(stdout); std::exit(std::atoi(arg.c_str())); }
+  else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
+#ifndef _WIN32
+  else if (verb == "literal") ok = can("Assets/Hero.png", "rb");   // the string is in read-only memory
+  else if (verb == "fork") {
+    std::fflush(stdout);
+    pid_t p = fork();
+    if (!p) { act("open", arg); std::fflush(stdout); _exit(0); }
+    waitpid(p, nullptr, 0);
+  } else if (verb == "daemon") {
+    if (!fork()) { std::fclose(stdout); std::fclose(stderr); sleep(60); _exit(0); }
+  } else if (verb == "at") {   // folder:file, relative to a folder handle
+    size_t c = arg.find(':');
+    int d = open(arg.substr(0, c).c_str(), O_RDONLY | O_DIRECTORY);
+    ok = openat(d, arg.substr(c + 1).c_str(), O_RDONLY) >= 0;
+  } else if (verb == "null") {
+    ok = syscall(SYS_openat, AT_FDCWD, nullptr, O_RDONLY) >= 0;
+  } else if (verb == "long") {
+    ok = can(std::string(5000, 'a'), "rb");
+  } else if (verb == "uring") {
+    ok = syscall(SYS_io_uring_setup, 1, nullptr) >= 0;
+  } else if (verb == "crash") raise(SIGSEGV);
+#endif
+  else { std::fprintf(stderr, "asker: what is %s?\n", verb.c_str()); std::exit(99); }
+  std::printf("%s %s %s\n", verb.c_str(), arg.c_str(), ok ? "yes" : "no");
+}
+
+int main(int argc, char** argv) {
+  for (int i = 1; i + 1 < argc; i += 2) act(argv[i], argv[i + 1]);
+}

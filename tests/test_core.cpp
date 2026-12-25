@@ -1,0 +1,200 @@
+#include <filesystem>
+#include <fstream>
+
+#include "check.hpp"
+#include "report.hpp"
+
+namespace fs = std::filesystem;
+
+static fs::path gRoot;
+
+static void touch(const std::string& rel) {
+  fs::create_directories((gRoot / rel).parent_path());
+  std::ofstream(gRoot / rel) << "x";
+}
+static std::string at(const std::string& rel) { return toUtf8(gRoot) + "/" + rel; }
+
+static void globs() {
+  CHECK(globMatch("*.png", "a/b.png"));
+  CHECK(globMatch("a?c", "abc"));
+  CHECK(!globMatch("a?c", "ac"));
+  CHECK(globMatch("*", ""));
+  CHECK(!globMatch("", "a"));
+  CHECK(globMatch(".git/*", ".git/CoNfIg"));
+  CHECK(!globMatch("*.PNG", "a.png"));
+}
+
+static void spelling() {
+  Disk d(toUtf8(gRoot));
+  CHECK(d.look(at("Assets/hero.png")).kind == Spelling::Exact);
+  CHECK(d.look(at("Assets/none.png")).kind == Spelling::Missing);
+  auto s = d.look(at("Assets/Hero.png"));
+  CHECK(s.kind == Spelling::CaseOnly);
+  CHECK(s.real == at("Assets/hero.png"));
+  CHECK(s.tail == "Hero.png");
+  s = d.look(at("assets/hero.png"));
+  CHECK(s.kind == Spelling::CaseOnly && s.tail == "assets/hero.png");
+  CHECK(d.look(at("./Assets//HERO.png")).kind == Spelling::CaseOnly);
+  CHECK(d.look(at("Assets/../Assets/Hero.png")).kind == Spelling::CaseOnly);
+  // a wrong folder and a missing file together are just a missing file
+  CHECK(d.look(at("assets/none.png")).kind == Spelling::Missing);
+  CHECK(d.shorten(at("Assets/../data/x")) == "data/x");
+  CHECK(d.shorten(toUtf8(gRoot)) == ".");
+  CHECK(d.covers(at("anything")));
+  CHECK(!d.covers(toUtf8(gRoot) + "extra/x"));
+  CHECK(!d.covers("/usr/lib/x"));
+  // letters outside A to Z are compared as they are
+  CHECK(d.look(at("Assets/\xc3\x89t\xc3\xa9.png")).kind == Spelling::Missing);
+}
+
+static void freshFiles() {
+  Disk d(toUtf8(gRoot));
+  CHECK(d.look(at("late/New.txt")).kind == Spelling::Missing);
+  touch("late/new.txt");
+  CHECK(d.look(at("late/New.txt")).kind == Spelling::CaseOnly);
+  touch("late/other.txt");
+  CHECK(d.look(at("late/Other.txt")).kind == Spelling::CaseOnly);
+}
+
+static Request ask(const std::string& rel, bool found, bool checkOnly = false, int process = 1) {
+  Request r;
+  r.process = process;
+  r.program = "p";
+  r.path = rel[0] == '/' ? rel : at(rel);
+  r.call = checkOnly ? "stat" : "openat";
+  r.checkOnly = checkOnly;
+  r.found = found;
+  return r;
+}
+
+static std::string noteAfter(std::vector<Request> rs, bool strict = false) {
+  Disk d(toUtf8(gRoot));
+  Recorder rec(d, {}, strict);
+  for (auto& r : rs) rec.add(r);
+  auto f = rec.findings();
+  return f.size() == 1 ? f[0].note : std::to_string(f.size()) + " findings";
+}
+
+static void rules() {
+  CHECK(noteAfter({ask("Assets/Hero.png", false)}).empty());
+  CHECK(noteAfter({ask("Assets/none.png", false)}) == "0 findings");
+
+  // gcc style search over folders
+  auto elsewhere = noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true)});
+  CHECK(elsewhere == "found in another folder");
+  // same file name, but the wrong part was the folder
+  CHECK(noteAfter({ask("assets/hero.png", false), ask("other/hero.png", true)}).empty());
+  // another process finding it does not help this one
+  CHECK(noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true, false, 2)}).empty());
+
+  // node style extensions
+  CHECK(noteAfter({ask("Foo", false, true), ask("Foo.js", true)}) == "found with an extension added");
+  CHECK(noteAfter({ask("Foo", false, true), ask("Foo.d/x.js", true)}).empty());
+
+  // the program tries the real name itself right away
+  CHECK(!noteAfter({ask("Assets/Hero.png", false), ask("Assets/hero.png", true)}).empty());
+  // much later is a different place in the code
+  std::vector<Request> far{ask("Assets/Hero.png", false)};
+  for (int i = 0; i < 20; ++i) far.push_back(ask("x" + std::to_string(i), true));
+  far.push_back(ask("Assets/hero.png", true));
+  CHECK(noteAfter(far).empty());
+
+  // one explained request does not excuse the next
+  CHECK(noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true), ask("inc/Config.h", false)}).empty());
+
+  // git style probe: only checked, real name already in use
+  auto probe = noteAfter({ask("Assets/hero.png", true), ask("Assets/HeRo.png", false, true)});
+  CHECK(probe == "only checked, and the program uses the real name too");
+  CHECK(noteAfter({ask("Assets/hero.png", true), ask("Assets/HeRo.png", false, false)}).empty());
+  CHECK(noteAfter({ask("Assets/hero.png", true), ask("Assets/HeRo.png", false, true)}, true).empty());
+
+  // new file in a misspelled folder
+  Request make = ask("assets/save.dat", false);
+  make.creates = true;
+  CHECK(noteAfter({make}).empty());
+  make.creates = false;
+  CHECK(noteAfter({make}) == "0 findings");
+
+  Disk d(toUtf8(gRoot));
+  Recorder rec(d, {"Assets/H*"}, false);
+  rec.add(ask("Assets/Hero.png", false));
+  CHECK(rec.findings().empty() && rec.ignored() == 1);
+}
+
+static Report reportFor(const WatchResult& run, bool mismatch, bool any = true) {
+  Disk d(toUtf8(gRoot));
+  Recorder rec(d, {}, false);
+  if (any) rec.add(ask("Assets/hero.png", true));
+  if (mismatch) rec.add(ask("Assets/\"Hero\".png", false)), rec.add(ask("Assets/Hero.png", false, false, 2));
+  Options o;
+  o.watch.timeLimit = 5;
+  return makeReport(o, d, rec, run);
+}
+
+static void exitCodes() {
+  WatchResult ok;
+  CHECK(reportFor(ok, false).code == kClean);
+  CHECK(reportFor(ok, true).code == kMismatch);
+  CHECK(reportFor(ok, false, false).code == kIncomplete);
+  WatchResult bad;
+  bad.exitCode = 7;
+  CHECK(reportFor(bad, false).code == kIncomplete);
+  CHECK(reportFor(bad, true).code == kMismatch);
+  WatchResult killed;
+  killed.signal = 11;
+  CHECK(reportFor(killed, false).code == kIncomplete);
+  WatchResult limit;
+  limit.timedOut = true;
+  limit.signal = 15;
+  CHECK(reportFor(limit, false).code == kClean);
+  WatchResult gap;
+  gap.gaps.insert("x is a 32-bit program");
+  CHECK(reportFor(gap, false).code == kIncomplete);
+  CHECK(asText(reportFor(ok, false)).find("pass") == std::string::npos);
+}
+
+static void json() {
+  Report r;
+  r.root = "/r";
+  r.findings.push_back({"a\"b\\\n\xff", "\xc3\xa9", "openat", "p", 2, ""});
+  std::string s = asJson(r);
+  CHECK(s.find("a\\\"b\\\\\\u000a\\ufffd") != std::string::npos);
+  CHECK(s.find("\xc3\xa9") != std::string::npos);
+  CHECK(asText(r).find("\\x0a") != std::string::npos);
+}
+
+static void options() {
+  CHECK(parseOptions({}).error == "no command given");
+  CHECK(parseOptions({"--"}).error == "no command given");
+  auto o = parseOptions({"--root", "x", "--time-limit=3", "--ignore", "a", "--ignore=b", "--", "cmd", "--root"});
+  CHECK(o.error.empty() && o.root == "x" && o.watch.timeLimit == 3 && o.ignore.size() == 2);
+  CHECK(o.watch.command.size() == 2);
+  CHECK(!parseOptions({"--time-limit", "0", "x"}).error.empty());
+  CHECK(!parseOptions({"--time-limit", "3s", "x"}).error.empty());
+  CHECK(!parseOptions({"--nope", "x"}).error.empty());
+  CHECK(!parseOptions({"--root"}).error.empty());
+  CHECK(parseOptions({"cmd", "--strict"}).watch.command.size() == 2);
+}
+
+int main() {
+  gRoot = fs::temp_directory_path() / "rspathcase_core_test";
+  fs::remove_all(gRoot);
+  fs::create_directories(gRoot);
+  gRoot = fs::canonical(gRoot);
+  touch("Assets/hero.png");
+  touch("Assets/\xc3\xa9t\xc3\xa9.png");
+  touch("other/hero.png");
+  touch("inc/config.h");
+  touch("inc2/Config.h");
+  touch("foo/x.js");
+  touch("Foo.js");
+  globs();
+  spelling();
+  freshFiles();
+  rules();
+  exitCodes();
+  json();
+  options();
+  fs::remove_all(gRoot);
+  return done();
+}
