@@ -170,6 +170,9 @@ static void json() {
   CHECK(s.find("a\\\"b\\\\\\u000a\\ufffd") != std::string::npos);
   CHECK(s.find("\xc3\xa9") != std::string::npos);
   CHECK(asText(r).find("\\x0a") != std::string::npos);
+  for (int i = 0; i < 9; ++i) r.findings.push_back({"n" + std::to_string(i), "N", "stat", "p", 1, "why"});
+  CHECK(asText(r).find("and 4 more notes") != std::string::npos);
+  CHECK(asJson(r).find("\"n8\"") != std::string::npos);
 }
 
 static void options() {
