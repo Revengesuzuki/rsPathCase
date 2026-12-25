@@ -19,6 +19,7 @@ struct Request {
   const char* call = "";
   bool checkOnly = false;   // stat, access and friends
   bool creates = false;     // would make the file if its folder were there
+  bool loads = false;       // Windows itself opens a library for the program
   std::string from;         // the old name when this is the new name of a rename
   bool found = false;       // the system found something under that name
   std::function<bool(const std::string&)> given;   // did the program get this spelling of a folder from outside
@@ -60,7 +61,7 @@ class Recorder {
     Finding f;
     std::string realPath;
     bool onlyChecks = true;
-    std::uint64_t explained = 0;
+    std::uint64_t explained = 0, loads = 0, checks = 0;
     std::string why;
     std::set<int> processes;
   };

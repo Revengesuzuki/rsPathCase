@@ -6,6 +6,8 @@
 static constexpr std::uint64_t kSearchWindow = 200;
 static constexpr std::uint64_t kFallbackWindow = 4;
 
+static const char* const kLoaded = "Windows loads a library under the name in the program, Linux never loads a .dll";
+
 static bool endsWith(const std::string& s, const std::string& tail) {
   return s.size() > tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0 &&
          s[s.size() - tail.size() - 1] == '/';
@@ -136,12 +138,14 @@ std::string Recorder::add(const Request& r) {
     e.f.program = r.program;
   }
   ++e.f.times;
+  e.checks += r.checkOnly;
   e.processes.insert(r.process);
   std::string harmless;
   if (s.rewritten || (!s.changedRoot.empty() && r.given && !r.given(s.changedRoot))) harmless = "the program rewrites whole paths in one case";
   else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
   else if (commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
   else if (nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";
+  else if (r.loads && !isAssembly(toNative(s.real))) { harmless = kLoaded; ++e.loads; }
   if (!harmless.empty()) {
     ++e.explained;
     e.why = harmless;
@@ -164,6 +168,8 @@ std::vector<Finding> Recorder::findings() const {
       // always a mismatch
     } else if (e.explained == f.times) {
       f.note = e.why;
+    } else if (e.loads && e.loads + e.checks == f.times) {
+      f.note = kLoaded;
     } else if (e.onlyChecks) {
       auto everyone = [&](auto used) {
         return std::all_of(e.processes.begin(), e.processes.end(), [&](int id) {

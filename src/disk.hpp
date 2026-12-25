@@ -14,6 +14,9 @@ std::string toUtf8(const std::filesystem::path& p);
 std::filesystem::path spelledOnDisk(const std::filesystem::path& p);
 #endif
 
+// True for a .NET assembly, which Linux opens under the same name. Any other .dll means nothing there.
+bool isAssembly(const std::filesystem::path& p);
+
 std::string foldCase(std::string s);   // A to Z only
 // True when asked is all capitals or all small letters and even the way to the
 // project was changed. A wrong name in the project's own code cannot do that.

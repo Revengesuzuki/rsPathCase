@@ -1,6 +1,8 @@
 #include "disk.hpp"
 
 #include <chrono>
+#include <cstdint>
+#include <fstream>
 #include <vector>
 
 #ifdef _WIN32
@@ -47,6 +49,20 @@ fs::path spelledOnDisk(const fs::path& p) {
   return CompareStringOrdinal(real + mark, -1, p.c_str(), -1, TRUE) == CSTR_EQUAL ? fs::path(real + mark) : p;
 }
 #endif
+
+bool isAssembly(const fs::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  auto number = [&](std::uint64_t at, int bytes) {
+    unsigned char b[4] = {};
+    f.seekg((std::streamoff)at);
+    f.read((char*)b, bytes);
+    return f ? b[0] | b[1] << 8 | b[2] << 16 | (std::uint32_t)b[3] << 24 : 0u;
+  };
+  std::uint64_t header = number(0x3c, 4);
+  if (number(0, 2) != 0x5a4d || number(header, 4) != 0x4550) return false;   // "MZ" and "PE"
+  std::uint64_t optional = header + 24, folders = optional + (number(optional, 2) == 0x20b ? 112 : 96);
+  return number(folders + 14 * 8, 4) != 0;   // the .NET header
+}
 
 std::string foldCase(std::string s) {
   for (char& c : s)

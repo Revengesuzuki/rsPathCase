@@ -313,6 +313,10 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
   q.call = c.name;
   constexpr ULONG64 kJustLooking = FILE_READ_ATTRIBUTES | SYNCHRONIZE | READ_CONTROL;
   q.checkOnly = c.accessArg < 0 || !(args[c.accessArg] & ~kJustLooking & 0xffffffff);
+  // Programs open files with NtCreateFile. NtOpenFile for reading is the system's own loader.
+  constexpr ULONG64 kReads = FILE_READ_DATA | FILE_EXECUTE | GENERIC_READ;
+  q.loads = !std::strcmp(c.name, "NtOpenFile") && (args[1] & kReads) && !(args[1] & DELETE) &&
+            foldCase(path).ends_with(".dll");
   if (c.hasDisposition) {
     ULONG how = 0;   // eighth argument
     if (readMemory(p.handle, ctx.Rsp + 0x40, &how, sizeof how)) q.creates = how != 1 && how != 4;
