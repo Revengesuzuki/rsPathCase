@@ -65,7 +65,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.2.0
+- uses: Revengesuzuki/rsPathCase@v0.3.0
   with:
     run: python3 game.py
 ```
@@ -100,7 +100,6 @@ requests. Read the notes once.
 - Names inside packed archives such as `.zip`, `.pak`, `.pck` or `.love`.
 - 32-bit programs, and anything inside a container or chroot. The report says so and the exit code is 3.
 - Letters outside A to Z. `É.png` and `é.png` count as different files.
-- On Linux, deleting a file or changing its rights. On Windows, the new name in a rename.
 - Searches with a pattern, such as `*.PNG` on Windows. A search for one name is checked.
 - On Windows, the folder part of a path that leaves the current folder and comes straight back in.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there.
@@ -108,8 +107,8 @@ requests. Read the notes once.
 There is no macOS version. We have not tried it on a Steam Deck, on ARM, or on Linux systems other than Ubuntu 24.04.
 
 Watching costs time. With Linux 6.18 the flask tests went from 1.5 to 1.7 seconds and a googletest build from 5.5 to
-5.9. `--keep-going` uses a slower method, 2.4 and 6.8 seconds for the same two. Older kernels may fall back to it too.
-On GitHub's Windows machine the tests took 5 seconds instead of 4, and the build 29 instead of 24.
+5.9. `--keep-going` costs about the same. On GitHub's Windows machine the build took 21 seconds instead of 18, and the
+tests 3 seconds either way. Kernels before 5.19 need a slower method, which we have not timed on such a machine.
 
 While a program is watched on Linux it cannot gain extra rights through `sudo`, and io_uring is switched off for it.
 Programs that filter system calls for others with seccomp notifications fail under it.
@@ -117,13 +116,22 @@ Processes left in the background are stopped two seconds after the main program 
 
 ## How often is it wrong
 
-We ran it on 25 healthy open-source projects on Linux, 686,225 file requests inside them, and it reported no mismatch.
-In seven games and libraries with a letter-case bug their owners had already fixed, it found the bug before the fix and
-stayed quiet after it. Those runs used version 0.1.0; 19 runs on Linux with 0.2.0 were clean too.
+A false alarm is a wrong name reported in a program whose names are fine. We looked for them in the builds and tests of
+healthy open-source projects. Some of them stopped at a missing library or a test server, or at our time limit.
 
-On Windows we ran 14 healthy projects, 186,746 requests inside them. The first round gave false alarms in three of them.
-We changed the rules, and those three are quiet now. `tests/healthy.sh` repeats the runs, and
-[docs/NOTES.md](docs/NOTES.md) has the numbers.
+| | Projects | Requests inside them | Projects with a false alarm |
+|---|--:|--:|--:|
+| Linux, chosen by hand | 25 | 686,225 | 0 |
+| Linux, picked by a fixed rule | 24 | 718,977 | 0 |
+| Windows, chosen by hand | 14 | 186,746 | 3 |
+| Windows, picked by a fixed rule | 24 | 268,841 | 1 |
+
+We changed the rules for those four, and all four are quiet now. A new Windows program is the likeliest place for the
+next one.
+
+In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.0 found the bug before
+the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects, and
+[docs/NOTES.md](docs/NOTES.md) has the details.
 
 ## License
 
