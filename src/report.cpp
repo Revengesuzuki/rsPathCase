@@ -19,6 +19,7 @@ Report makeReport(const Options& o, const Disk& disk, const Recorder& rec, const
     r.incomplete.push_back("the program ended with exit code " + std::to_string(run.exitCode));
   if (!r.inRoot) r.incomplete.push_back("the program asked for no file under " + r.root);
   r.incomplete.insert(r.incomplete.end(), run.gaps.begin(), run.gaps.end());
+  r.hints.assign(run.hints.begin(), run.hints.end());
 
   bool bad = std::any_of(r.findings.begin(), r.findings.end(), [](const Finding& f) { return f.note.empty(); });
   r.code = bad ? kMismatch : r.incomplete.empty() ? kClean : kIncomplete;
@@ -66,6 +67,7 @@ std::string asText(const Report& r) {
   s += " (" + plural(r.inRoot, "request", "requests") + " under " + printable(r.root) + ")\n";
   if (r.timedOut) s += "rspathcase: stopped the program after " + plural(r.timeLimit, "second", "seconds") + "\n";
   for (auto& why : r.incomplete) s += "rspathcase: incomplete run, " + why + "\n";
+  for (auto& hint : r.hints) s += "rspathcase: " + hint + "\n";
 #ifndef _WIN32   // Windows opens the file anyway, nothing stays hidden
   if (missed && !r.keepGoing)
     s += "rspathcase: the program may have stopped asking after this, --keep-going shows more\n";
@@ -108,6 +110,8 @@ std::string asJson(const Report& r) {
                   ",\n  \"requests_ignored\": " + std::to_string(r.ignored) +
                   ",\n  \"time_limit_reached\": " + b(r.timedOut) + ",\n  \"incomplete\": [";
   for (size_t i = 0; i < r.incomplete.size(); ++i) s += (i ? ", " : "") + quote(r.incomplete[i]);
+  s += "],\n  \"hints\": [";
+  for (size_t i = 0; i < r.hints.size(); ++i) s += (i ? ", " : "") + quote(r.hints[i]);
   s += "],\n  \"findings\": [";
   for (size_t i = 0; i < r.findings.size(); ++i) {
     const Finding& f = r.findings[i];
@@ -175,5 +179,6 @@ std::string asSummary(const Report& r) {
     s += "No mismatch in the files this run asked for (" + plural(r.inRoot, "request", "requests") + ").\n";
   }
   for (auto& why : r.incomplete) s += "\nIncomplete run: " + cell(why) + "\n";
+  for (auto& hint : r.hints) s += "\nNot checked: " + cell(hint) + "\n";
   return s + "\n";
 }

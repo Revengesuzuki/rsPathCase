@@ -1,5 +1,6 @@
 // Windows: the debugger interface, with breakpoints on the ntdll file calls.
 // Opens succeed here whatever the case, so every path is checked when it is asked for.
+#include "outside_windows.hpp"
 #include "watch.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -108,7 +109,7 @@ std::string plainPath(std::wstring w) {
 
 class Debugger {
  public:
-  Debugger(const WatchOptions& o, const Disk& d, Recorder& r) : options_(o), disk_(d), recorder_(r) {}
+  Debugger(const WatchOptions& o, const Disk& d, Recorder& r) : options_(o), disk_(d), recorder_(r), outside_(d) {}
   WatchResult run();
 
  private:
@@ -140,6 +141,7 @@ class Debugger {
   const WatchOptions& options_;
   const Disk& disk_;
   Recorder& recorder_;
+  Outside outside_;
   WatchResult result_;
   std::unordered_map<DWORD, Process> processes_;
   std::unordered_map<DWORD, HANDLE> threads_;
@@ -361,6 +363,7 @@ WatchResult Debugger::run() {
   // "cd c:\\game" leaves the typed letters in the current folder, and every relative path would inherit them.
   std::error_code ec;
   auto folder = spelledOnDisk(std::filesystem::current_path(ec));
+  rememberListeners(outside_);
   if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, DEBUG_PROCESS, nullptr,
                       folder.empty() ? nullptr : folder.c_str(), &si, &pi)) {
     result_.error = "cannot start " + options_.command[0] + ": " + systemError(GetLastError());
@@ -371,7 +374,7 @@ WatchResult Debugger::run() {
   SetConsoleCtrlHandler(ignoreCtrl, TRUE);
 
   using Clock = std::chrono::steady_clock;
-  auto begin = Clock::now();
+  auto begin = Clock::now(), checked = begin;
   std::optional<Clock::time_point> mainGone;
   std::uint64_t asked = 0;   // requests when the main program ended
   bool stopped = false, any = false;
@@ -388,8 +391,14 @@ WatchResult Debugger::run() {
       stopAll();
     }
 
+    if (now - checked >= std::chrono::milliseconds(20)) {
+      findPeers(outside_, [this](int pid) { return processes_.count((DWORD)pid) > 0; });
+      outside_.check();
+      checked = now;
+    }
+
     DEBUG_EVENT e;
-    if (!WaitForDebugEvent(&e, 200)) {
+    if (!WaitForDebugEvent(&e, 20)) {
       if (GetLastError() == ERROR_SEM_TIMEOUT) continue;
       result_.error = "lost the program: " + systemError(GetLastError());
       return result_;
@@ -452,6 +461,8 @@ WatchResult Debugger::run() {
     }
     ContinueDebugEvent(e.dwProcessId, e.dwThreadId, answer);
   }
+  result_.gaps.merge(outside_.gaps());
+  result_.hints = outside_.hints();
   return result_;
 }
 

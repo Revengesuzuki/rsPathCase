@@ -1,6 +1,7 @@
 // Linux: a seccomp filter holds the program at each path call until we have looked at it.
 // The kernel hands us those calls as notifications. Where it cannot, they arrive as ptrace
 // stops, which are slower. ptrace also follows child processes.
+#include "outside_linux.hpp"
 #include "watch.hpp"
 
 #include <linux/audit.h>
@@ -21,6 +22,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -112,12 +114,15 @@ int installFilter(bool notify) {
   // Opens made through io_uring are invisible to us. Without it, programs use the normal calls.
   f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_io_uring_setup, 0, 1));
   f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS));
+  auto hold = [&](long nr) {
+    f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned)nr, 0, 1));
+    f.push_back(BPF_STMT(BPF_RET | BPF_K, notify ? SECCOMP_RET_USER_NOTIF : SECCOMP_RET_TRACE));
+  };
+  hold(SYS_connect);
   long last = -1;
   for (auto& c : kCalls) {
-    if (c.nr == last) continue;
+    if (c.nr != last) hold(c.nr);
     last = c.nr;
-    f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned)c.nr, 0, 1));
-    f.push_back(BPF_STMT(BPF_RET | BPF_K, notify ? SECCOMP_RET_USER_NOTIF : SECCOMP_RET_TRACE));
   }
   f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
   sock_fprog p{(unsigned short)f.size(), f.data()};
@@ -236,7 +241,7 @@ void onWake(int) {}
 
 class Tracer {
  public:
-  Tracer(const WatchOptions& o, const Disk& d, Recorder& r) : options_(o), disk_(d), recorder_(r) {}
+  Tracer(const WatchOptions& o, const Disk& d, Recorder& r) : options_(o), disk_(d), recorder_(r), outside_(d) {}
   WatchResult run();
 
  private:
@@ -259,6 +264,7 @@ class Tracer {
   void inspect(pid_t tid);
   std::string pathOf(pid_t tid, const Group& g, int dir, const std::string& raw);
   void look(pid_t tid, long nr, const unsigned long* args);
+  void onConnect(pid_t tid, unsigned long at, unsigned long length);
   void onCall(pid_t tid);
   void onReturn(pid_t tid);
   void answerCalls();
@@ -271,6 +277,8 @@ class Tracer {
   const WatchOptions& options_;
   const Disk& disk_;
   Recorder& recorder_;
+  Outside outside_;
+  std::unordered_set<std::string> sockets_;   // listeners we have looked up
   WatchResult result_;
   pid_t main_ = 0;
   int nextId_ = 0;
@@ -340,6 +348,7 @@ std::string Tracer::pathOf(pid_t tid, const Group& g, int dir, const std::string
 void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
   Group& g = group(tid);
   if (g.foreign) return;
+  if (nr == SYS_connect) return onConnect(tid, args[1], args[2]);
   std::string from;
   for (auto& c : kCalls) {
     if (c.nr != nr) continue;
@@ -381,6 +390,19 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
     if (!q.checkOnly) recorder_.served(q.process);
     task(tid).patches.push_back({at, *raw});
   }
+}
+
+// A server that the watched program started itself is one of ours. Any other works where we cannot look.
+void Tracer::onConnect(pid_t tid, unsigned long at, unsigned long length) {
+  sockaddr_storage to{};
+  if (length < sizeof to.ss_family || length > sizeof to || !readMemory(tid, at, &to, length)) return;
+  for (auto& inode : listeners(tid, to, length)) {
+    if (!sockets_.insert(inode).second) continue;
+    if (std::any_of(groups_.begin(), groups_.end(), [&](auto& g) { return holds(g.first, inode); })) continue;
+    for (int pid : allProcesses())
+      if (holds(pid, inode) && !watched(pid)) outside_.reached(pid);
+  }
+  if (calls_ >= 0 && outside_.waiting()) pthread_kill(mainThread_, SIGALRM);   // start looking at once
 }
 
 void Tracer::onCall(pid_t tid) {
@@ -522,11 +544,15 @@ WatchResult Tracer::run() {
     answers = std::thread([this] { answerCalls(); });
     pthread_sigmask(SIG_SETMASK, &before, nullptr);
   }
-  itimerval every{{0, 200000}, {0, 200000}};
-  setitimer(ITIMER_REAL, &every, nullptr);
+  auto tickEvery = [](int microseconds) {
+    itimerval every{{0, microseconds}, {0, microseconds}};
+    setitimer(ITIMER_REAL, &every, nullptr);
+  };
+  tickEvery(200000);
+  bool fast = false;
 
   using Clock = std::chrono::steady_clock;
-  auto begin = Clock::now();
+  auto begin = Clock::now(), checked = begin;
   std::optional<Clock::time_point> asked, mainGone;
   std::uint64_t before = 0;   // requests when the main program ended
   bool killed = false;
@@ -546,6 +572,15 @@ WatchResult Tracer::run() {
         result_.gaps.insert("processes still at work in the background were stopped");
       killed = true;
       signalAll(SIGKILL);
+    }
+
+    if (outside_.waiting() && now - checked >= std::chrono::milliseconds(10)) {
+      outside_.check();
+      checked = now;
+    }
+    if (fast != outside_.waiting()) {
+      fast = !fast;
+      tickEvery(fast ? 10000 : 200000);
     }
 
     if (pid_t t = stopAfterCall_) {   // its call has not run yet, so the stop comes right behind it
@@ -592,14 +627,16 @@ WatchResult Tracer::run() {
       ptrace((__ptrace_request)resume(tid), tid, 0, sig);
     }
   }
-  itimerval off{};
-  setitimer(ITIMER_REAL, &off, nullptr);
+  tickEvery(0);
   over_ = true;
   while (answers.joinable()) {
     if (answered_) { answers.join(); break; }
     pthread_kill(answers.native_handle(), SIGUSR1);
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
+
+  result_.gaps.merge(outside_.gaps());
+  result_.hints = outside_.hints();
 
   int why[2];
   if (read(errorPipe, why, sizeof why) == (ssize_t)sizeof why)

@@ -18,6 +18,7 @@ struct WatchResult {
   int signal = 0;                 // set when a signal killed the program
   bool timedOut = false;
   std::set<std::string> gaps;     // things this run could not see
+  std::set<std::string> hints;    // things it may not have seen
 };
 
 WatchResult watch(const WatchOptions& options, const Disk& disk, Recorder& recorder);

@@ -10,6 +10,7 @@ struct Report {
   std::vector<Finding> findings;
   std::uint64_t requests = 0, inRoot = 0, ignored = 0;
   std::vector<std::string> incomplete;   // why a clean result cannot be trusted
+  std::vector<std::string> hints;        // worth a look, but no reason to doubt the result
   bool timedOut = false;
   int timeLimit = 0;
   bool keepGoing = false;
