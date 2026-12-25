@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       names:
-        description: Only these projects, separated by spaces.
+        description: Projects or lists from tests/healthy.sh, separated by spaces. Empty means all.
+        default: ""
+      plain:
+        description: Projects to time with and without the tool, one after the other.
         default: ""
 
 permissions:
@@ -12,7 +15,7 @@ permissions:
 jobs:
   measure:
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - name: Build and test
@@ -24,12 +27,24 @@ jobs:
         shell: bash
         env:
           NAMES: ${{ inputs.names }}
-          PLAIN: flask googletest
+          JOBS: 3
         run: |
           read -ra names <<< "$NAMES"
           bash tests/healthy.sh build/Release/rspathcase.exe /d/a/healthy "${names[@]}"
+      - name: Compare the time
+        if: inputs.plain != ''
+        shell: bash
+        env:
+          PLAIN: ${{ inputs.plain }}
+        run: |
+          read -ra names <<< "$PLAIN"
+          bash tests/healthy.sh build/Release/rspathcase.exe /d/a/timed "${names[@]}"
       - name: Summary
         if: always()
         shell: bash
         run: |
-          { cat /d/a/healthy/table.md; echo; echo '```'; cat /d/a/healthy/details.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          for d in healthy timed; do
+            if [ -e /d/a/$d/table.md ]; then
+              { cat /d/a/$d/table.md; echo; echo '```'; cat /d/a/$d/details.txt; echo '```'; echo; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
