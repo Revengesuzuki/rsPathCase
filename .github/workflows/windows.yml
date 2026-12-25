@@ -16,6 +16,18 @@ jobs:
           cmake --build build --config Release -j 4
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: A Gradle daemon that was running before is noticed
+        shell: bash
+        run: |
+          mkdir daemon; cd daemon
+          echo "rootProject.name = 'daemon'" > settings.gradle
+          echo "tasks.register('look') { doLast { println file('Settings.gradle').exists() } }" > build.gradle
+          cmd //c gradle -q look
+          for i in 1 2 3; do
+            code=0
+            "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- cmd //c gradle -q look || code=$?
+            test "$code" = 3
+          done
       - name: The action finds nothing in a clean command
         uses: ./
         with:
