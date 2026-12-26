@@ -155,6 +155,7 @@ healthy open-source projects. Some of them stopped at a missing library or a tes
 | Windows, PHP and Gradle | 7 | 241,392 | 1 |
 | Linux, games and more Gradle | 21 | 890,339 | 0 |
 | Windows, games and more Gradle | 20 | 44,570 | 0 |
+| Linux, Unix sockets and AddressSanitizer | 14 | 879,332 | 0 |
 
 We changed the rules for those eight, and all eight are quiet now. Version 0.3.1 also fixed a false alarm that these runs did
 not show: Python's `pkg_resources` in a virtual environment on Windows.
