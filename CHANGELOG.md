@@ -2,6 +2,15 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.7, 26 December
+
+- Many new files in one folder no longer slow the tool down: 20,000 of them on Linux took 89 seconds and take 0.4 now.
+- Windows: about half as many stops in a large Gradle build. Names that are no files, and names that are missing under every
+  spelling, go by.
+- Linux: the tool ends on time when the program keeps starting new processes.
+- Windows: `--ignore` takes patterns with backslashes.
+- Linux: a path with `..` in front of a link to the project is recognized.
+
 ## 0.3.6, 26 December
 
 - Windows: requests outside the project, and names that were right before, no longer stop the program. 100,000 opens of one file
