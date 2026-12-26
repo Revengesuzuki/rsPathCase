@@ -309,6 +309,8 @@ int main(int argc, char** argv) {
   touch("old/a.txt");
   o = ask("find old/a.txt find old/a.txt find old/a.txt remove old/a.txt make old/A.txt find old/a.txt");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  o = ask("open Assets/hero.png guard x guard x");
+  SEE(o, o.code == 0 && count(o.program, "guard x yes") == 2);
   o = ask("below Assets/hero.png null x open Assets/hero.png");
   SEE(o, o.code == 0 && has(o.program, "null x yes"));
   // Relative paths the way Windows hands them on: an open folder and a name.

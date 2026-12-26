@@ -89,6 +89,32 @@ static bool openBelow(HANDLE folder, std::wstring name) {
   return true;
 }
 
+// Opens a folder with the handle on a page of its own, and guards that page before the next search. A stack grows by touching
+// such a page, so nobody else may touch it.
+static bool guardStays() {
+  auto ntdll = GetModuleHandleW(L"ntdll.dll");
+  auto openFile = (LONG(WINAPI*)(HANDLE*, ULONG, const NtFile*, void*, ULONG, ULONG))(void*)GetProcAddress(ntdll, "NtOpenFile");
+  auto search = (LONG(WINAPI*)(HANDLE, HANDLE, void*, void*, void*, void*, ULONG, ULONG, BOOL, const NtName*, BOOL))(void*)GetProcAddress(
+      ntdll, "NtQueryDirectoryFile");
+  std::wstring folder = L"\\??\\" + (std::filesystem::current_path() / "Assets").wstring(), file = L"hero.png";
+  auto bytes = [](const std::wstring& w) { return (USHORT)(w.size() * sizeof(wchar_t)); };
+  NtName folderName{bytes(folder), bytes(folder), 0, folder.c_str()}, fileName{bytes(file), bytes(file), 0, file.c_str()};
+  NtFile what{sizeof what, 0, nullptr, &folderName, 0x40, 0, nullptr, nullptr};
+  void* status[2];
+  alignas(8) char found[1024];
+  auto page = (HANDLE*)VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+  constexpr ULONG kFolderSynchronous = 0x21, kDirectoryInformation = 1, kEverybody = 7;
+  if (openFile(page, FILE_LIST_DIRECTORY | SYNCHRONIZE, &what, status, kEverybody, kFolderSynchronous) < 0) return false;
+  HANDLE h = *page;
+  DWORD old = 0;
+  VirtualProtect(page, 4096, PAGE_READWRITE | PAGE_GUARD, &old);
+  bool ok = search(h, nullptr, nullptr, nullptr, status, found, sizeof found, kDirectoryInformation, TRUE, &fileName, TRUE) >= 0;
+  MEMORY_BASIC_INFORMATION now{};
+  VirtualQuery(page, &now, sizeof now);
+  CloseHandle(h);
+  return ok && (now.Protect & PAGE_GUARD);
+}
+
 static HANDLE currentFolder() {
   auto parameters = *(const char* const*)((const char*)NtCurrentTeb()->ProcessEnvironmentBlock + 0x20);
   return *(const HANDLE*)(parameters + 0x48);
@@ -277,6 +303,7 @@ static void act(const std::string& verb, const std::string& arg) {
 #ifdef _WIN32
   else if (verb == "load") ok = LoadLibraryW(std::filesystem::absolute(arg).make_preferred().c_str());
   else if (verb == "below") ok = openBelow(currentFolder(), std::filesystem::path(arg).wstring());
+  else if (verb == "guard") ok = guardStays();
   else if (verb == "speed") ok = sameSpeed(arg);
   else if (verb == "at") {   // folder:file, relative to a folder handle
     size_t c = arg.find(':');
