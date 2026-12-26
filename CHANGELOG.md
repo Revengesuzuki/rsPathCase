@@ -2,6 +2,15 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.12, 26 December
+
+- GitHub: with more than ten mismatches, the last mark says how many are left. Before, GitHub dropped that one.
+- GitHub: the table on the run page names the link that led to a wrong name, and shows `|` without a backslash.
+- The action does not take over compiler flags, a toolchain or `DESTDIR` that the job has set for its own project.
+- The action stops when `keep-going` is neither true nor false. Before, `yes` meant no.
+- `?` in `--ignore` stands for one letter, also when it is not from A to Z.
+- A daemon that was started with the project's name in its command is mentioned when that name goes through a link.
+
 ## 0.3.11, 26 December
 
 - Linux: a run is no longer called incomplete when a process is killed while it asks for a file. Test runners and `timeout` do that.

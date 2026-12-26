@@ -17,7 +17,8 @@ mismatch  asked for  assets/Tree.png
 mismatch  asked for  assets/door.png
           on disk    assets/Door.png
           openat by python3, 1 time
-rspathcase: 2 mismatches (10 requests under /home/me/game)
+rspathcase: 2 mismatches (9 requests under /home/me/game)
+rspathcase: the program may have stopped asking after this, --keep-going shows more
 ```
 
 The game above builds its file names from a text file and ignores missing pictures, so it ends without any error. Tools
@@ -34,6 +35,7 @@ mismatch  asked for  Save.dat
           on disk    save.dat
           openat by python3, 1 time
           on Linux this makes a second file
+rspathcase: 1 mismatch (7 requests under /home/me/game)
 ```
 
 It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem.
@@ -73,7 +75,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.11
+- uses: Revengesuzuki/rsPathCase@v0.3.12
   with:
     run: python3 game.py
 ```
@@ -132,7 +134,8 @@ usual one and 1.4 without the tool.
 While a program is watched on Linux it cannot gain extra rights through `sudo`, and io_uring is switched off for it.
 Programs that filter system calls for others with seccomp notifications fail under it, and so do gdb and strace.
 LeakSanitizer cannot work there either, so its leak check is switched off. Run that one without rsPathCase.
-Processes left in the background are stopped two seconds after the main program ends.
+Processes left in the background are stopped two seconds after the main program ends. If they were still working, the exit code
+is 3.
 
 ## How often is it wrong
 

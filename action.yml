@@ -35,11 +35,13 @@ runs:
       shell: bash
       env:
         SOURCE: ${{ github.action_path }}
-      # Where a build puts the program depends on the generator, and people set CMAKE_GENERATOR for the whole job.
+      # Where a build puts the program depends on the generator, and people set CMAKE_GENERATOR for the whole job. What a job
+      # sets for the build of the project, such as -m32 or a toolchain for another system, must not reach ours.
       run: |
+        unset CFLAGS CXXFLAGS LDFLAGS DESTDIR CMAKE_TOOLCHAIN_FILE CMAKE_GENERATOR_PLATFORM
         build="$RUNNER_TEMP/rspathcase"
-        cmake -S "$SOURCE" -B "$build" -DBUILD_TESTING=OFF > "$build.log"
-        { cmake --build "$build" --config Release --parallel 4 &&
+        { cmake -S "$SOURCE" -B "$build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release > "$build.log" &&
+            cmake --build "$build" --config Release --parallel 4 &&
             cmake --install "$build" --config Release --prefix "$build/ready"; } >> "$build.log" || { cat "$build.log"; exit 2; }
     - name: Watch the command
       shell: bash
@@ -56,8 +58,12 @@ runs:
         bash="$BASH"
         if [ "$RUNNER_OS" = Windows ]; then bash="$(cygpath -w "$BASH")"; fi
         printf '%s\n' "$RSPC_RUN" > "$RUNNER_TEMP/rspathcase-run.sh"
-        args=(--github --root "$RSPC_ROOT")
-        if [ "$RSPC_KEEP" = true ]; then args+=(--keep-going); fi
+        args=(--github --root "${RSPC_ROOT:-.}")
+        case "$RSPC_KEEP" in
+          [Tt]rue|TRUE) args+=(--keep-going) ;;
+          [Ff]alse|FALSE|"") ;;
+          *) echo "::error::keep-going has to be true or false, not $RSPC_KEEP"; exit 2 ;;
+        esac
         if [ -n "$RSPC_LIMIT" ]; then args+=(--time-limit "$RSPC_LIMIT"); fi
         if [ -n "$RSPC_JSON" ]; then args+=(--json "$RSPC_JSON"); fi
         while IFS= read -r p; do

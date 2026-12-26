@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsPathCase VERSION 0.3.11 LANGUAGES CXX)
+project(rsPathCase VERSION 0.3.12 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,7 +8,9 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-if(WIN32)
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "rsPathCase has to be built as a 64-bit program.")
+elseif(WIN32)
   set(WATCHER src/watch_windows.cpp src/outside_windows.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   set(WATCHER src/watch_linux.cpp src/outside_linux.cpp)
