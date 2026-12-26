@@ -45,8 +45,11 @@ jobs:
             "$GITHUB_WORKSPACE/build/rspathcase" -- gradle -q look || code=$?
             test "$code" = 3
           done
-      - name: The action finds nothing in a clean command
+      - name: The action finds nothing in a clean command, whatever the job sets for its own builds
         uses: ./
+        env:
+          CXXFLAGS: -m32
+          DESTDIR: /tmp/elsewhere
         with:
           run: |
             cat README.md > /dev/null
@@ -58,5 +61,12 @@ jobs:
         with:
           working-directory: docs
           run: cat Notes.md || true
-      - name: Check that it failed
-        run: test "${{ steps.wrong.outcome }}" = failure
+      - name: The action refuses a value it does not know
+        id: unknown
+        continue-on-error: true
+        uses: ./
+        with:
+          run: cat README.md > /dev/null
+          keep-going: maybe
+      - name: Check that both failed
+        run: test "${{ steps.wrong.outcome }} ${{ steps.unknown.outcome }}" = "failure failure"
