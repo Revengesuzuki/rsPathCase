@@ -3,7 +3,7 @@
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
 # NAME may also be "first", "picked", "next", "extra", "ruby", "systems" or "games" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time, and
-# with the program in OLD if that is set.
+# with the program in OLD if that is set. Each of these runs starts from the folder as the setup left it.
 # LIMIT=240 stops every project after that many seconds, whatever the list says.
 # SETUP_LIMIT=900 gives each setup that long. Compiling gems on Windows needs it.
 # WORKDIR gets table.md and details.txt.
@@ -25,6 +25,15 @@ project() {
   names+=("$1") repos+=("$2") versions+=("$3") setups+=("$4") commands+=("$5") limits+=("${LIMIT:-${6:-150}}")
 }
 
+timed() { [[ " ${PLAIN:-} " == *" $1 "* ]]; }
+
+# A build that finds the files of the one before has nothing left to do, and its time would say nothing.
+start_again() {
+  cd "$work" && rm -rf "$1" && cp -a "$1.fresh" "$1" && cd "$1" && return
+  echo "| $1 | could not start again | | | | |" > "$work/$1.row"
+  return 1
+}
+
 prepare() {
   local dir="$work/${names[$1]}"
   if [ -e "$dir.ready" ]; then return; fi
@@ -36,6 +45,7 @@ prepare() {
       { [ ! -e .gitmodules ] || timeout 200 git submodule update -q --init --recursive --depth 1; } &&
       timeout "${SETUP_LIMIT:-400}" bash -c "${setups[$1]}"; } > "$dir.setup.log" 2>&1 < /dev/null
   echo $? > "$dir.ready"
+  if timed "${names[$1]}"; then cp -a "$dir" "$dir.fresh"; fi
 }
 
 measure() {
@@ -49,18 +59,19 @@ measure() {
   fi
   cd "$dir" || return
   local begin=$SECONDS plain=""
-  if [[ " ${PLAIN:-} " == *" $name "* ]]; then
+  if timed "$name"; then
+    local -x GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.caching=false"   # that cache lies outside the project
     "$BASH" -c "$command" > "$dir.plain.log" 2>&1 < /dev/null
     code=$?
     plain=", without the tool $((SECONDS - begin)) s and exit code $code"
     if [ -n "${OLD:-}" ]; then
-      rm -rf out
+      start_again "$name" || return
       begin=$SECONDS
       "$OLD" --time-limit "${limits[$1]}" -- "$shell" -c "$command" > "$dir.old.log" 2>&1 < /dev/null
       code=$?
       plain+=", with the old one $((SECONDS - begin)) s and exit code $code"
     fi
-    rm -rf out
+    start_again "$name" || return
     begin=$SECONDS
   fi
   "$tool" --time-limit "${limits[$1]}" --json "../$name.json" -- "$shell" -c "$command" > "$dir.out.log" 2> "$dir.err.log" < /dev/null

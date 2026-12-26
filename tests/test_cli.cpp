@@ -309,8 +309,28 @@ int main(int argc, char** argv) {
   touch("old/a.txt");
   o = ask("find old/a.txt find old/a.txt find old/a.txt remove old/a.txt make old/A.txt find old/a.txt");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
-  o = ask("open Assets/hero.png null x open Assets/hero.png");
+  o = ask("below Assets/hero.png null x open Assets/hero.png");
   SEE(o, o.code == 0 && has(o.program, "null x yes"));
+  // Relative paths the way Windows hands them on: an open folder and a name.
+  o = ask("speed Assets/hero.png");
+  SEE(o, o.code == 0 && has(o.program, "speed Assets/hero.png yes") && number(o.json, "requests_under_root") >= 4000);
+  o = ask("cd .. speed out.txt open project/Assets/hero.png");
+  SEE(o, o.code == 0 && has(o.program, "speed out.txt yes"));
+  o = ask("below Assets/hero.png below Assets/hero.png below Assets/Hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  o = ask("cd Assets below hero.png below hero.png below Hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  o = ask("cd .. below project/Assets/hero.png below project/Assets/hero.png below project/Assets/Hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  o = ask("cd inc below config.h below config.h cd ../inc2 below config.h");   // the same words, another folder
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"on_disk\": \"inc2/Config.h\""));
+  o = ask("at inc:config.h at inc:config.h at inc2:config.h");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"on_disk\": \"inc2/Config.h\""));
+  if (!std::system("mklink /J ..\\way . >nul 2>nul") && fs::exists("../way/Assets")) {   // Wine cannot do this
+    o = ask("cd ../way below Assets/hero.png below Assets/hero.png below Assets/Hero.png");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+    RemoveDirectoryA("..\\way");   // the link, not what it leads to
+  }
   o = ask("open Assets/hero.png exit -1073741819");   // how Windows says "access violation"
   SEE(o, o.code == 3 && has(o.text, "exit code 0xc0000005"));
   // a way to a folder of more than 2,048 letters
