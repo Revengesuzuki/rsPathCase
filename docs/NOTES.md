@@ -5,7 +5,7 @@ Measured on 25 and 26 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.11 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.13 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -512,6 +512,17 @@ address. Each of these could make a false alarm.
 - A project counts when at least 100 requests were inside its folder. We look at every mismatch by hand.
 - The goal is the one from the plan: a false alarm in at most 1 of 20 projects that count.
 
+## Windows with 0.3.12: what came out
+
+All 14 projects got ready and count: 897,753 requests, 280,293 of them inside the projects, no mismatch and 188 notes. The goal is met.
+
+- 10 were still running at the time limit or ended normally. flask has the test that also fails without the tool. php-code-coverage ended with
+  failed tests, as it did with 0.3.4.
+- node-glob ended with an error of its own. Two of its tests ran out of time while two other projects ran beside it. Alone on the machine none
+  failed, and it still ends with code 1 without the tool, because its settings ask for more coverage than Windows gives.
+- jsoncpp passed its tests, and the run was still called incomplete because of "processes still at work in the background". That was our
+  mistake, see "What the audit for 0.3.13 found".
+
 ## Sockets inside the project, and the slower way, 0.3.12: what we will measure
 
 Written on 26 December 2026, before the tool saw any of the four new projects. Of the projects with sockets that we have measured, only
@@ -524,6 +535,25 @@ nanomsg puts them into its own folder. In the others the rules for the path of a
   QuantLib and oneTBB are left out, because they did not get ready last time. The new list runs both ways.
 - 120 seconds for each project, and at least 100 requests inside its folder to count. strace counts the calls with the path of a socket.
 - We look at every mismatch and every "incomplete" by hand. The goal is the one from the plan.
+
+## Sockets inside the project, and the slower way, 0.3.12: what came out
+
+| Linux | Projects that count | Requests | Inside the projects | False alarms |
+|---|--:|--:|--:|--:|
+| `inside`, the usual way | 4 | 1,009,113 | 255,441 | 0 |
+| `inside`, ptrace | 4 | 1,007,098 | 255,506 | 0 |
+| `sockets`, ptrace | 8 | 839,148 | 272,412 | 0 |
+| `asan`, ptrace | 6 | 744,411 | 607,637 | 0 |
+
+No false alarm, so the goal is met for the slower way too.
+
+- Calls with the path of a socket in the own folder: about 7,000 in ovs, 59 in valkey, 18 in rsyslog and 3 in curl. valkey, ovs and curl use
+  whole paths, rsyslog relative ones.
+- To see that the rule is at work there, we wrote one letter of a socket's name large in a copy of rsyslog's tests. Both ways reported it.
+- ovs and reactor-netty hit the time limit. Two of the seven tests of rsyslog were skipped, because a library that they need is not in Ubuntu 24.04.
+- The same tests as in the last round fail in immortal, cpr and espeak-ng, and Meson stops dbus-broker again. iceoryx and hiredis made too
+  few requests inside their folders again. The only note is the one of espeak-ng.
+- iceoryx needs more than 15 minutes for its setup when four are built at a time, and reactor-netty needs Java 8, 17 and 25.
 
 ## Unix sockets and AddressSanitizer, 0.3.11: what we will measure
 
@@ -589,6 +619,38 @@ The tool then falls back by itself, so nothing in it knows about the test. It ru
 | the same inside | 0.04 | 1.2 | 7.2 |
 
 This is our Linux 6.18 with the notifications refused. We have still not seen an old kernel.
+
+## What the audit for 0.3.13 found
+
+This one was about the tests themselves, the workflows and `CMakeLists.txt`. We broke the source in one place at a time, built it and ran
+the tests: a comparison turned around, a condition that is never true, a line left out, a number three times as large.
+
+| Linux | Broken sources that could be built | Noticed by the tests of 0.3.12 | With the new tests |
+|---|--:|--:|--:|
+| All eight files in `src` that Linux uses | 1,623 | 1,046 | 1,278 |
+
+The new tests check that the text and the JSON of a report are right to the last letter and that the fast way is used where the kernel offers
+it. They also cover containers, 32-bit programs, Ctrl+C, `--json` to a full disk, long paths, and daemons with IPv6, with a socket that has no file, or
+with a child that does the work. We read the list of the 345 that still go by. Most change nothing that can be seen: a limit that no
+test reaches, a larger buffer, a shortcut that only saves time, a rule for Windows. Some are errors that we cannot cause, such as a failed `fork`.
+
+For `watch_windows.cpp` we tried 16 broken versions under Wine, picked at random. The tests noticed 10. The others were a network path, a list that is
+cleaned up twice, and limits that differ by one. That is a small sample, and Wine runs fewer of the tests than Windows.
+
+What the new tests and the measurements turned up. The first three had a test that failed first.
+
+- Both systems: a run ended with code 3 when one helper stayed in the background without work and another one worked for a moment and
+  came to its end. Everything had been seen. Now only a program that was at work and had to be stopped counts, and the report names it.
+  jsoncpp on Windows showed it, and ends with code 0 there now.
+- Linux: when the program opens a pipe or connects to a socket, we go through all processes to find who holds the other end. Until that
+  was done we did not look at the daemons that we knew already. With 300 processes of 150 open files each, a daemon that worked in
+  the project for a tenth of a second was missed in 9 of 10 runs, and the run ended with "no mismatch". Now we look every ten milliseconds.
+- The tests failed in a folder with a space in its name, when two of them ran at the same time (`ctest -j`), and when another user had
+  run them on the same machine before.
+- "Release files" would have put a program with the old number into a release when the number in `CMakeLists.txt` was forgotten. Now it
+  stops. We tried the step by hand with both.
+- The workflows show on the run page which tests a machine had to leave out. Ours has no IPv6, so its test only ran on GitHub's.
+- On Windows for ARM the build stops with one clear line. We have no such machine to try it.
 
 ## What the audit for 0.3.12 found
 
