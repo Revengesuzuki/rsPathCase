@@ -46,6 +46,27 @@ static void hangUp(int s) {
 }
 
 #ifdef _WIN32
+static std::atomic<bool> gRaised{false};
+static LONG CALLBACK onException(EXCEPTION_POINTERS* e) {
+  if (e->ExceptionRecord->ExceptionCode != EXCEPTION_INVALID_HANDLE) return EXCEPTION_CONTINUE_SEARCH;
+  gRaised = true;
+  return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+// Closing a handle that is no longer one only fails. Windows makes an exception of it when the program is debugged.
+static bool closeBadHandle() {
+  AddVectoredExceptionHandler(1, onException);
+  SetLastError(0);
+  return !CloseHandle((HANDLE)0x7654320) && GetLastError() == ERROR_INVALID_HANDLE && !gRaised;
+}
+
+// A program may raise the same exception itself, and then it has to get it.
+static bool ownException() {
+  AddVectoredExceptionHandler(1, onException);
+  RaiseException(EXCEPTION_INVALID_HANDLE, 0, 0, nullptr);
+  return gRaised;
+}
+
 static const char kPipe[] = "\\\\.\\pipe\\";
 
 // The same daemon behind a named pipe.
@@ -211,6 +232,7 @@ static void act(const std::string& verb, const std::string& arg) {
   else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
 #ifdef _WIN32
   else if (verb == "load") ok = LoadLibraryW(std::filesystem::absolute(arg).make_preferred().c_str());
+  else if (verb == "close") ok = arg == "own" ? ownException() : closeBadHandle();
   else if (verb == "folded") {   // folder:rest, the folder from the root on in small letters
     size_t c = arg.find(':');
     std::string folder = std::filesystem::absolute(arg.substr(0, c)).string();
