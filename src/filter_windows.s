@@ -1,6 +1,6 @@
 # The part of the Windows watcher that runs inside the watched program. Every hooked call jumps here first. Two kinds of
 # requests are only counted and go on at once: those outside the project, and names that the debugger has already found to be
-# right. Any other one reaches an int3, and the debugger takes over. When a pointer leads nowhere, the debugger sees that
+# right or missing. Any other one reaches an int3, and the debugger takes over. When a pointer leads nowhere, the debugger sees that
 # too, and carries on at "stop".
 #
 # filter_windows.hpp holds the assembled bytes, because Visual Studio cannot assemble this file. tests/filter.sh makes them.
@@ -13,13 +13,14 @@
         .set INSIDE, 4                  # and because their name is known to be right
         .set ROOT_BYTES, 8              # length of ROOT
         .set LISTEN, 12                 # not zero when a wrong name may still be explained by a right one
+        .set SOCKETS, 0x18              # how many sockets the program opened
         .set PENDING, 0x40              # one byte per slot, not zero when the debugger wants the next call
         .set OPENED, 0x140              # per slot: where the last open that went on puts its handle
         .set FOLDED, 0x940              # per slot: the two hashes of that folder, zero when it lies outside
         .set EXACT, 0x1140
         .set CURRENT, 0x10              # the handle of the current folder, once the debugger has seen that its text is true
         .set ROOT, 0x1940               # the project folder from the drive letter on, A to Z in small letters
-        .set KNOWN, 0x2000              # exact hashes of right names, at the place that the folded hash gives
+        .set KNOWN, 0x2000              # exact hashes of names that need no look, at the place that the folded hash gives
 
         .set SEED, 0x9e3779b97f4a7c15
         .set FACTOR, 0x5bd1e995
@@ -79,14 +80,40 @@ judge:  slot
         jz      stop
         test    rsi, rsi
         jnz     relative
-whole:  cmp     eax, 14                 # \??\C:\ and nothing shorter
-        jb      stop
-        movabs  rsi, 0x005c003f003f005c
+whole:  cmp     dword ptr [rdi + ROOT_BYTES], 0
+        je      stop
+        cmp     eax, 8
+        jb      away
+        movabs  rsi, 0x005c003f003f005c # \??\
         cmp     [r11], rsi
-        jne     stop
+        jne     device
+        cmp     eax, 14                 # \??\C: is the drive, \??\C:\ its top folder
+        jb      away
         cmp     dword ptr [r11 + 10], 0x005c003a
-        jne     stop
-        add     rax, r11                # end of the name
+        je      drive
+        cmp     eax, 16
+        jb      away
+        mov     rsi, [r11 + 8]
+        movabs  r9, 0x0020002000200020  # small letters, and | for a backslash
+        or      rsi, r9
+        movabs  r9, 0x0065007000690070  # pipe
+        cmp     rsi, r9
+        je      stop
+        movabs  r9, 0x007c0063006e0075  # UNC\
+        cmp     rsi, r9
+        je      stop
+        jmp     away
+device: cmp     eax, 22                 # \Device\Afd
+        jb      away
+        mov     rsi, [r11 + 14]
+        movabs  r9, 0x0020002000200020
+        or      rsi, r9
+        movabs  r9, 0x006400660061007c
+        cmp     rsi, r9
+        jne     away
+        lock inc dword ptr [rdi + SOCKETS]
+        jmp     away
+drive:  add     rax, r11                # end of the name
         add     r11, 8
         push    rbx
         lea     rsi, [rdi + ROOT]
@@ -136,7 +163,7 @@ hash:   cmp     r11, rax
 known:  cmp     dword ptr [rdi + LISTEN], 0
         jne     stop
         mov     rbx, r9
-        shr     rbx, 52
+        shr     rbx, 49
         cmp     [rdi + rbx * 8 + KNOWN], rsi
         jne     stop
         lock inc dword ptr [rdi + INSIDE]
