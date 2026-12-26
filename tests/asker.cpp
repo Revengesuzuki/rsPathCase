@@ -1,4 +1,5 @@
 // Asks the system for the paths given on the command line, in order.
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cstdio>
@@ -17,6 +18,7 @@
 #endif
 #include <winsock2.h>
 #include <windows.h>
+#include <winternl.h>
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -65,6 +67,48 @@ static bool ownException() {
   AddVectoredExceptionHandler(1, onException);
   RaiseException(EXCEPTION_INVALID_HANDLE, 0, 0, nullptr);
   return gRaised;
+}
+
+struct NtName { USHORT length, maximum; ULONG pad; const wchar_t* text; };
+struct NtFile { ULONG length, pad; HANDLE folder; const NtName* name; ULONG attributes, pad2; void* sd; void* qos; };
+
+// Windows gives a relative path to NtCreateFile and NtOpenFile as an open folder and the rest of the way. Wine makes a whole
+// path of it first, so the tests call the function themselves.
+static bool openBelow(HANDLE folder, std::wstring name) {
+  static const auto openFile = (LONG(WINAPI*)(HANDLE*, ULONG, const NtFile*, void*, ULONG, ULONG))(void*)GetProcAddress(
+      GetModuleHandleW(L"ntdll.dll"), "NtOpenFile");
+  for (wchar_t& c : name) if (c == L'/') c = L'\\';
+  USHORT bytes = (USHORT)(name.size() * sizeof(wchar_t));
+  NtName n{bytes, bytes, 0, name.c_str()};
+  NtFile file{sizeof file, 0, folder, &n, 0x40, 0, nullptr, nullptr};   // OBJ_CASE_INSENSITIVE
+  void* status[2];
+  HANDLE h = nullptr;
+  constexpr ULONG kSynchronous = 0x20;
+  if (openFile(&h, FILE_GENERIC_READ, &file, status, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, kSynchronous) < 0) return false;
+  CloseHandle(h);
+  return true;
+}
+
+static HANDLE currentFolder() {
+  auto parameters = *(const char* const*)((const char*)NtCurrentTeb()->ProcessEnvironmentBlock + 0x20);
+  return *(const HANDLE*)(parameters + 0x48);
+}
+
+// Compares many opens by a whole path and by a relative one. When only the second kind stops the program, it takes far longer.
+static bool sameSpeed(const std::string& arg) {
+  bool ok = true;
+  auto time = [&ok](HANDLE folder, const std::wstring& name) {
+    auto best = std::chrono::steady_clock::duration::max();
+    for (int round = 0; round < 5; ++round) {
+      auto begin = std::chrono::steady_clock::now();
+      for (int i = 0; i < 400; ++i) ok = openBelow(folder, name) && ok;
+      best = std::min(best, std::chrono::steady_clock::now() - begin);
+    }
+    return best;
+  };
+  auto whole = time(nullptr, L"\\??\\" + std::filesystem::absolute(arg).wstring());
+  auto relative = time(currentFolder(), std::filesystem::path(arg).wstring());
+  return ok && relative < whole * 4;
 }
 
 static const char kPipe[] = "\\\\.\\pipe\\";
@@ -232,6 +276,14 @@ static void act(const std::string& verb, const std::string& arg) {
   else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
 #ifdef _WIN32
   else if (verb == "load") ok = LoadLibraryW(std::filesystem::absolute(arg).make_preferred().c_str());
+  else if (verb == "below") ok = openBelow(currentFolder(), std::filesystem::path(arg).wstring());
+  else if (verb == "speed") ok = sameSpeed(arg);
+  else if (verb == "at") {   // folder:file, relative to a folder handle
+    size_t c = arg.find(':');
+    HANDLE d = CreateFileA(arg.substr(0, c).c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    ok = openBelow(d, std::filesystem::path(arg.substr(c + 1)).wstring());
+    CloseHandle(d);
+  }
   else if (verb == "close") ok = arg == "own" ? ownException() : closeBadHandle();
   else if (verb == "folded") {   // folder:rest, the folder from the root on in small letters
     size_t c = arg.find(':');
@@ -259,6 +311,8 @@ static void act(const std::string& verb, const std::string& arg) {
     char info[64];
     HANDLE h = nullptr;
     ok = query((void*)0x10, info) < 0 && query(&bad, info) < 0 && query(&worse, info) < 0 && openFile(&h, 0x80, &worse, info, 7, 0) < 0;
+    worse.root = (ULONG64)currentFolder();
+    ok = ok && query(&worse, info) < 0 && openFile(&h, 0x80, &worse, info, 7, 0) < 0;
   } else if (verb == "byname") {   // the quick check newer Python and Node versions use
     auto ask = (BOOL(WINAPI*)(PCWSTR, int, PVOID, ULONG))(void*)GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "GetFileInformationByName");
     char info[256];
