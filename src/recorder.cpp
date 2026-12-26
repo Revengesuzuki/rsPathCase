@@ -158,6 +158,7 @@ std::string Recorder::add(const Request& r) {
     e.f.real = disk_.shorten(s.real);
     e.f.call = r.call;
     e.f.program = r.program;
+    if (!r.link.empty()) e.f.link = disk_.shorten(r.link);
   }
   if (e.onlyChecks && !r.checkOnly) {   // an open says more than a check
     e.onlyChecks = false;
