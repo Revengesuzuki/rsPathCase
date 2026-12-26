@@ -7,7 +7,14 @@
 
 #include "check.hpp"
 #ifndef _WIN32
+#include <stdlib.h>
 #include <sys/wait.h>
+#else
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -44,6 +51,10 @@ static void outside(const std::string& acts) {
   std::string line = "\"" + gAsker + "\" " + acts + " >/dev/null 2>&1 &";
 #endif
   if (std::system(line.c_str())) std::puts("cannot start the server");
+}
+static int number(const std::string& json, const std::string& name) {
+  size_t at = json.find("\"" + name + "\": ");
+  return at == std::string::npos ? -1 : std::atoi(json.c_str() + at + name.size() + 4);
 }
 static bool has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
 static int count(const std::string& s, const std::string& part) {
@@ -184,6 +195,48 @@ int main(int argc, char** argv) {
   o = ask("own ../port3");   // started by the program itself
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && !has(o.text, "already running"));
 
+  // The Windows watcher remembers right names. Asking twice puts them there.
+  o = ask("open Assets/hero.png open Assets/hero.png stat Assets/hero.png stat Assets/hero.png");
+  SEE(o, o.code == 0 && number(o.json, "requests_under_root") >= 4);
+  o = ask("open Assets/hero.png open Assets/hero.png stat Assets/Hero.png open Assets/hero.png");   // the right name still explains the check
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  touch("old/a.txt");
+  o = ask("open old/a.txt open old/a.txt remove old/a.txt make old/A.txt open old/a.txt");   // right before, wrong now
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"old/a.txt\", \"on_disk\": \"old/A.txt\""));
+  fs::remove_all("old");
+  touch("old/a.txt");
+  o = ask("open old/a.txt open old/a.txt rename old:tmp rename tmp:Old open old/a.txt");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"old/a.txt\", \"on_disk\": \"Old/a.txt\""));
+  fs::remove_all("Old");
+
+  // A project folder that is reached by another name, and a program that writes whole paths.
+#ifdef _WIN32
+  if (DefineDosDeviceA(0, "Q:", work.string().c_str()) && fs::exists("Q:/Assets")) {   // Wine cannot do this
+    o = ask("open Q:/Assets/Hero.png", "--root Q:/");
+    SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+    o = ask("find Q:/Assets/Hero.png", "--root Q:/");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    o = ask("open \"" + work.generic_string() + "/Assets/Hero.png\" open Q:/Assets/HERO.png", "--root Q:/");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 2);
+    o = ask("open Q:/Assets/hero.png find Q:/Assets/hero.png", "--root Q:/");
+    SEE(o, o.code == 0);
+    DefineDosDeviceA(DDD_REMOVE_DEFINITION, "Q:", nullptr);
+  }
+#else
+  fs::create_directory_symlink("project", "../link");
+  const std::string link = (work.parent_path() / "link").string();
+  o = ask("open " + link + "/Assets/Hero.png open Assets/tree.png", "--root ../link");
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  fs::current_path(link);
+  setenv("PWD", link.c_str(), 1);   // as a shell does
+  o = ask("open " + link + "/Assets/Hero.png open " + link + "/Assets/tree.png open " + work.string() + "/assets/hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 2);
+  o = ask("open " + link + "/Assets/Hero.png", "--keep-going");
+  SEE(o, o.code == 1 && has(o.program, "Hero.png yes"));
+  fs::current_path(work);
+  unsetenv("PWD");
+#endif
+
   o = ask("open Assets/hero.png sleep 20000", "--time-limit 1");
   SEE(o, o.code == 0 && has(o.text, "stopped the program after 1 second"));
 
@@ -208,6 +261,9 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets\""));
   o = ask("find Assets/Hero.png open Assets/hero.png");   // looked up the real name, then used it
   SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  // An open under the wrong name got the file, so the right name after it is no second try. Linux would have stopped here.
+  o = ask("open Assets/Hero.png open Assets/hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
   std::string capitals = work.string();
   for (char& c : capitals) c = (char)std::toupper((unsigned char)c);
   o = ask("find \"" + capitals + "\\ASSETS\\HERO.PNG\"");
@@ -250,6 +306,21 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && has(o.json, "\"on_disk\": \"out/c\""));
   o = ask("remove out/B");
   SEE(o, o.code == 1);
+  touch("old/a.txt");
+  o = ask("find old/a.txt find old/a.txt find old/a.txt remove old/a.txt make old/A.txt find old/a.txt");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  o = ask("open Assets/hero.png null x open Assets/hero.png");
+  SEE(o, o.code == 0 && has(o.program, "null x yes"));
+  o = ask("open Assets/hero.png exit -1073741819");   // how Windows says "access violation"
+  SEE(o, o.code == 3 && has(o.text, "exit code 0xc0000005"));
+  // a way to a folder of more than 2,048 letters
+  fs::path deep = L"\\\\?\\" + work.wstring();
+  for (int i = 0; i < 12; ++i) CreateDirectoryW((deep /= std::wstring(200, L'd')).c_str(), nullptr);
+  std::ofstream(deep / "hero.png") << "x";
+  o = ask("find deep");
+  SEE(o, o.code == 1 && has(o.json, "Hero.png\", \"on_disk\""));
+  DeleteFileW((deep / "hero.png").c_str());
+  for (int i = 0; i < 12; ++i, deep = deep.parent_path()) RemoveDirectoryW(deep.c_str());
   o = ask("byname Assets/Hero.png");
   SEE(o, has(o.program, "byname unknown") || o.code == 1);
 #else
@@ -321,6 +392,8 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0);
   o = ask("open Assets/hero.png uring x");
   SEE(o, o.code == 0 && has(o.program, "uring x no"));
+  o = ask("open Assets/hero.png notify assets");   // watching a folder that is not there fails on Linux
+  SEE(o, o.code == 1 && has(o.program, "notify assets no") && has(o.json, "\"asked\": \"assets\""));
   o = ask("open Assets/hero.png crash x");
   SEE(o, o.code == 3 && has(o.text, "signal 11"));
   o = ask("open Assets/hero.png daemon busy");

@@ -238,11 +238,27 @@ static void act(const std::string& verb, const std::string& arg) {
     std::string folder = std::filesystem::absolute(arg.substr(0, c)).string();
     for (char& x : folder) x = (char)std::tolower((unsigned char)x);
     ok = can(folder + "\\" + arg.substr(c + 1), "rb");
+  } else if (verb == "find" && arg == "deep") {
+    std::wstring path = L"\\\\?\\" + std::filesystem::current_path().wstring();
+    for (int i = 0; i < 12; ++i) path += L"\\" + std::wstring(200, L'd');
+    WIN32_FIND_DATAW d;
+    HANDLE h = FindFirstFileW((path + L"\\Hero.png").c_str(), &d);
+    ok = h != INVALID_HANDLE_VALUE;
+    if (ok) FindClose(h);
   } else if (verb == "find") {
     WIN32_FIND_DATAA d;
     HANDLE h = FindFirstFileA(arg.c_str(), &d);
     ok = h != INVALID_HANDLE_VALUE;
     if (ok) FindClose(h);
+  } else if (verb == "null") {   // every pointer on the way to the name leads nowhere once
+    struct { USHORT length, maximum; ULONG pad; ULONG64 buffer; } name{40, 40, 0, 0x10};
+    struct { ULONG length, pad; ULONG64 root, name; ULONG attributes, pad2; ULONG64 sd, qos; } bad{48, 0, 0, 0x10, 0x40, 0, 0, 0}, worse = bad;
+    worse.name = (ULONG64)&name;
+    auto query = (LONG(WINAPI*)(const void*, void*))(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryAttributesFile");
+    auto openFile = (LONG(WINAPI*)(HANDLE*, ULONG, const void*, void*, ULONG, ULONG))(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtOpenFile");
+    char info[64];
+    HANDLE h = nullptr;
+    ok = query((void*)0x10, info) < 0 && query(&bad, info) < 0 && query(&worse, info) < 0 && openFile(&h, 0x80, &worse, info, 7, 0) < 0;
   } else if (verb == "byname") {   // the quick check newer Python and Node versions use
     auto ask = (BOOL(WINAPI*)(PCWSTR, int, PVOID, ULONG))(void*)GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "GetFileInformationByName");
     char info[256];
@@ -250,6 +266,7 @@ static void act(const std::string& verb, const std::string& arg) {
     ok = ask(std::filesystem::path(arg).c_str(), 3, info, sizeof info);
   }
 #else
+  else if (verb == "notify") { int fd = inotify_init1(IN_CLOEXEC); ok = inotify_add_watch(fd, arg.c_str(), IN_CREATE) >= 0; close(fd); }
   else if (verb == "literal") ok = can("Assets/Hero.png", "rb");   // the string is in read-only memory
   else if (verb == "fork") {
     std::fflush(stdout);
