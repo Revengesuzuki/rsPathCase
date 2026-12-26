@@ -1,6 +1,4 @@
-# rsPathCase
-
-**Opens on Windows, missing on Linux.**
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/banner-light.webp"><img width="100%" src="docs/images/art/banner-dark.webp" alt="rsPathCase. Opens on Windows, missing on Linux. A key shaped like a small d beside a keyhole shaped like a capital D."></picture>
 
 The level file says `door`. The picture is called `Door.png`. Windows opens it anyway, so nobody notices until the game
 runs on Linux with a door that isn't there.
@@ -40,7 +38,11 @@ rspathcase: 1 mismatch (7 requests under /home/me/game)
 
 It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem.
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
+
 ## Get it
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/install-light.webp"><img align="right" width="110" src="docs/images/art/install-dark.webp" alt=""></picture>
 
 The [release page](https://github.com/Revengesuzuki/rsPathCase/releases) has the program ready to run. Unpack the file
 for your system and call `rspathcase` from that folder, or put it on your `PATH`. The Linux file needs no libraries. We
@@ -72,6 +74,8 @@ By default only files under the current folder count. `--root DIR` picks another
 `--json FILE` writes the report for other programs, and `--help` lists everything.
 
 ## In GitHub Actions
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/action-light.webp"><img align="right" width="110" src="docs/images/art/action-dark.webp" alt=""></picture>
 
 ```yaml
 - uses: actions/checkout@v7
@@ -107,6 +111,8 @@ requests. Read the notes once.
 
 ## What it cannot see
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/limits-light.webp"><img align="right" width="110" src="docs/images/art/limits-dark.webp" alt=""></picture>
+
 - Files your run did not touch. If the test never enters level two, level two is unchecked.
 - Names inside packed archives such as `.zip`, `.pak`, `.pck` or `.love`.
 - Work given to a program that was running before, such as a Gradle daemon. When we see it come to the project, the run ends
@@ -137,7 +143,11 @@ LeakSanitizer cannot work there either, so its leak check is switched off. Run t
 Processes left in the background are stopped two seconds after the main program ends. If they were still working, the exit code
 is 3.
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
+
 ## How often is it wrong
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/measured-light.webp"><img align="right" width="110" src="docs/images/art/measured-dark.webp" alt=""></picture>
 
 A false alarm is a wrong name reported in a program whose names are fine. We looked for them in the builds and tests of
 healthy open-source projects. Some of them stopped at a missing library or a test server, or at our time limit.
@@ -170,5 +180,7 @@ the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on health
 [docs/NOTES.md](docs/NOTES.md) has the details.
 
 ## License
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/license-light.webp"><img align="right" width="110" src="docs/images/art/license-dark.webp" alt=""></picture>
 
 GPL-3.0-or-later. Copies and changed versions keep the name Revengesuzuki, as [NOTICE](NOTICE) says.
