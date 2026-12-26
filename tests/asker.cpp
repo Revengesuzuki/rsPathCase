@@ -17,6 +17,7 @@
 #define NOMINMAX
 #endif
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <winternl.h>
 #else
@@ -27,8 +28,11 @@
 #include <sys/un.h>
 #include <sys/vfs.h>
 #include <sys/xattr.h>
+#include <sched.h>
+#include <sys/prctl.h>
 #include <cerrno>
 #include <csignal>
+#include <cstddef>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -232,17 +236,18 @@ static in_addr ownAddress() {
 
 #ifndef _WIN32
 // The same daemon behind two pipes made with mkfifo, one for each direction. Most of the time it hangs in open.
-static bool serveFifo(const std::string& note, const std::string& project) {
+static bool serveFifo(const std::string& note, const std::string& project, bool keeps) {
   namespace fs = std::filesystem;
   fs::path at = fs::absolute(note), work = fs::absolute(project), home = fs::current_path();
   std::string in = at.string() + ".in", out = at.string() + ".out";
   if (mkfifo(in.c_str(), 0600) || mkfifo(out.c_str(), 0600)) return false;
+  int kept = keeps ? open(in.c_str(), O_RDWR) : -1;
   std::ofstream(at.string() + ".new") << at.string();
   fs::rename(at.string() + ".new", at);
   for (char c = 0; c != 'q';) {
-    int f = open(in.c_str(), O_RDONLY);
+    int f = keeps ? kept : open(in.c_str(), O_RDONLY);
     bool got = read(f, &c, 1) == 1;
-    close(f);
+    if (!keeps) close(f);
     if (!got) continue;
     if (c == 'w') {
       std::this_thread::sleep_for(std::chrono::milliseconds(50));   // a real one has to think first
@@ -325,29 +330,47 @@ static int unixSocket(const std::string& name, bool listens) {
   sockaddr_un a{};
   a.sun_family = AF_UNIX;
   std::snprintf(a.sun_path, sizeof a.sun_path, "%s", name.c_str());
-  bool ok = listens ? !bind(s, (sockaddr*)&a, sizeof a) && !listen(s, 5) : !connect(s, (sockaddr*)&a, sizeof a);
+  socklen_t n = sizeof a;
+  if (name[0] == '@') {
+    a.sun_path[0] = 0;
+    n = (socklen_t)(offsetof(sockaddr_un, sun_path) + name.size());
+  }
+  bool ok = listens ? !bind(s, (sockaddr*)&a, n) && !listen(s, 5) : !connect(s, (sockaddr*)&a, n);
   if (ok) return s;
   close(s);
   return -1;
 }
 #endif
 
-enum class Behind { Loopback, OwnAddress, Name, Fifo };
+enum class Behind { Loopback, OwnAddress, Six, Name, Fifo };
 
 // Stands in for a build daemon. It writes its port, or the name of its socket, into a file. A client sends one letter:
-// w for work in the project, i for a watch on it, d to open its folder and no more, n for nothing, q to quit.
+// w for work in the project, i for a watch on it, o for a watch elsewhere, f to keep a file of it open, c for a child that works there,
+// d to open its folder and no more, n for nothing, q to quit.
 static bool serve(const std::string& note, const std::string& project, Behind kind) {
   bool named = kind == Behind::Name;
 #ifdef _WIN32
   if (named) return servePipe(note, project);
 #else
-  if (kind == Behind::Fifo) return serveFifo(note, project);
+  if (kind == Behind::Fifo) return serveFifo(note, project, false);
 #endif
   namespace fs = std::filesystem;
   fs::path at = fs::absolute(note), work = fs::absolute(project), home = fs::current_path();
   std::string address;
   int s = -1;
-  if (!named) {
+  if (kind == Behind::Six) {
+    s = (int)socket(AF_INET6, SOCK_STREAM, 0);
+    sockaddr_in6 a{};
+    a.sin6_family = AF_INET6;
+    a.sin6_addr.s6_addr[15] = 1;
+#ifdef _WIN32
+    int n = sizeof a;
+#else
+    socklen_t n = sizeof a;
+#endif
+    if (bind(s, (sockaddr*)&a, sizeof a) || getsockname(s, (sockaddr*)&a, &n)) return false;
+    address = std::to_string(ntohs(a.sin6_port)) + " six";
+  } else if (!named) {
     s = (int)socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET;
@@ -364,7 +387,7 @@ static bool serve(const std::string& note, const std::string& project, Behind ki
   }
 #ifndef _WIN32
   if (named) {
-    address = at.string() + ".s";
+    address = note[0] == '@' ? "@rspathcase-" + std::to_string(getpid()) : at.string() + ".s";   // "@" is for one without a file
     s = unixSocket(address, true);
   }
 #endif
@@ -384,6 +407,13 @@ static bool serve(const std::string& note, const std::string& project, Behind ki
 #ifndef _WIN32
     if (c == 'd') ok = open(work.c_str(), O_RDONLY | O_DIRECTORY) >= 0;
     if (c == 'i') inotify_add_watch(inotify_init1(0), work.c_str(), IN_CREATE);
+    if (c == 'o') inotify_add_watch(inotify_init1(0), "/", IN_CREATE);
+    if (c == 'f') ok = open((work / "Assets/hero.png").c_str(), O_RDONLY) >= 0;
+    if (c == 'c' && !fork()) {
+      fs::current_path(work);
+      usleep(400000);
+      _exit(0);
+    }
 #endif
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
     send(peer, &c, 1, 0);
@@ -404,7 +434,14 @@ static bool tell(char what, const std::string& note) {
 #endif
   int s = -1, bad = 1;
   if (address.empty()) return false;
-  if (std::isdigit((unsigned char)address[0])) {
+  if (address.ends_with(" six")) {
+    s = (int)socket(AF_INET6, SOCK_STREAM, 0);
+    sockaddr_in6 a{};
+    a.sin6_family = AF_INET6;
+    a.sin6_addr.s6_addr[15] = 1;
+    a.sin6_port = htons((unsigned short)std::atoi(address.c_str()));
+    bad = connect(s, (sockaddr*)&a, sizeof a);
+  } else if (std::isdigit((unsigned char)address[0])) {
     s = (int)socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET;
@@ -458,6 +495,7 @@ static void act(const std::string& verb, const std::string& arg) {
   else if (verb == "serve") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::Loopback);
   else if (verb == "named") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::Name);
   else if (verb == "public") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::OwnAddress);
+  else if (verb == "six") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::Six);
   else if (verb == "tell") ok = tell(arg[0], arg.substr(2));   // letter:file
   else if (verb == "own") {   // a server inside the watched program
     std::thread t([&] { serve(arg, ".", Behind::Loopback); });
@@ -540,9 +578,37 @@ static void act(const std::string& verb, const std::string& arg) {
   }
 #else
   else if (verb == "fifo") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::Fifo);
+  else if (verb == "keptfifo") ok = serveFifo(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), true);
+  else if (verb == "drop") {   // letter:pipe, and no wait for an answer
+    int f = open(arg.c_str() + 2, O_WRONLY);
+    ok = write(f, arg.c_str(), 1) == 1;
+    close(f);
+  } else if (verb == "faraway") {   // asks another machine for the port of a server that runs here
+    std::string port;
+    std::getline(std::ifstream(arg), port);
+    int s = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(0xc0000201);   // 192.0.2.1, for examples only
+    a.sin_port = htons((unsigned short)std::atoi(port.c_str()));
+    ok = connect(s, (sockaddr*)&a, sizeof a);
+    close(s);
+  }
   else if (verb == "bind") ok = unixSocket(arg, true) >= 0;   // stays open
   else if (verb == "connect") ok = unixSocket(arg, false) >= 0;
   else if (verb == "send") ok = sendTo(arg, 'w');
+  else if (verb == "stop") ok = sendTo(arg, 'q');
+  else if (verb == "crowd") {   // 250 processes with 200 open files each, until somebody deletes the file they have made
+    for (int i = 0; i < 200; ++i) ok = dup(1) >= 0;
+    can(arg, "wb");
+    for (int i = 0; i < 250; ++i)
+      if (!fork()) {
+        while (!access(arg.c_str(), F_OK)) usleep(100000);
+        _exit(0);
+      }
+    can(arg + ".up", "wb");
+    while (wait(nullptr) > 0) {}
+  }
   else if (verb == "mail") ok = serveMail(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1));
   else if (verb == "inherit") ok = inherit(arg);
   else if (verb == "mortal") {   // children that are killed while they ask
@@ -553,10 +619,11 @@ static void act(const std::string& verb, const std::string& arg) {
       kill(p, SIGKILL);
       waitpid(p, nullptr, 0);
     }
-  } else if (verb == "descriptor") {   // folder:file, by the name that /proc has for a folder handle
+  } else if (verb == "descriptor") {   // folder:file, by the names that the system has for a folder handle
     size_t c = arg.find(':');
     int d = open(arg.substr(0, c).c_str(), O_RDONLY | O_DIRECTORY);
-    ok = can("/proc/self/fd/" + std::to_string(d) + "/" + arg.substr(c + 1), "rb");
+    for (const char* at : {"/proc/self/fd/", "/proc/thread-self/fd/", "/dev/fd/"}) ok = can(at + std::to_string(d) + "/" + arg.substr(c + 1), "rb") && ok;
+    ok = can("/proc/" + std::to_string(getpid()) + "/fd/" + std::to_string(d) + "/" + arg.substr(c + 1), "rb") && ok;
   } else if (verb == "inside") {   // folder:/file, where the folder stands in for "/"
     size_t c = arg.find(':');
     int d = open(arg.substr(0, c).c_str(), O_RDONLY | O_DIRECTORY);
@@ -565,6 +632,34 @@ static void act(const std::string& verb, const std::string& arg) {
   } else if (verb == "second") {   // link:name, a second name for what the link leads to
     size_t c = arg.find(':');
     ok = !linkat(AT_FDCWD, arg.substr(0, c).c_str(), AT_FDCWD, arg.c_str() + c + 1, AT_SYMLINK_FOLLOW);
+  }
+  else if (verb == "notified") {   // whether whoever started us gets seccomp notifications
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    ok = false;
+    for (auto& fd : fs::directory_iterator("/proc/" + std::to_string(getppid()) + "/fd", ec))
+      ok |= fs::read_symlink(fd, ec).string().find("seccomp notify") != std::string::npos;
+  }
+  else if (verb == "elsewhere") {   // asks in a file tree of its own, as in a container
+    ok = !unshare(CLONE_NEWNS) || !unshare(CLONE_NEWUSER | CLONE_NEWNS);
+    std::fflush(stdout);
+    if (pid_t p = ok ? fork() : -1; !p) { can(arg, "rb"); _exit(0); }
+    else if (p > 0) waitpid(p, nullptr, 0);
+  }
+  else if (verb == "threadexec") {   // a side thread becomes another program, and takes the number of the first one
+    std::fflush(stdout);
+    std::thread([&] { execl("/proc/self/exe", "asker", "open", arg.c_str(), nullptr); }).join();
+  }
+  else if (verb == "secret") ok = !prctl(PR_SET_DUMPABLE, 0);   // from now on only root may look into this process
+  else if (verb == "nofolder") ok = openat(999, arg.c_str(), O_RDONLY) >= 0;
+  else if (verb == "nofollow") ok = open(arg.c_str(), O_RDONLY | O_NOFOLLOW) >= 0;
+  else if (verb == "parent") { ok = !kill(getppid(), std::atoi(arg.c_str())); usleep(100000); }   // a signal to whoever started us
+  else if (verb == "pause") {   // a child stops, as with Ctrl+Z, and goes on
+    std::fflush(stdout);
+    pid_t p = fork();
+    if (!p) { raise(SIGSTOP); _exit(7); }
+    int st = 0;
+    ok = waitpid(p, &st, WUNTRACED) == p && WIFSTOPPED(st) && !kill(p, SIGCONT) && waitpid(p, &st, 0) == p && WIFEXITED(st) && WEXITSTATUS(st) == 7;
   }
   else if (verb == "hop") hop(std::atoi(arg.c_str()), std::atoi(arg.c_str() + arg.find(':') + 1));
   else if (verb == "notify") { int fd = inotify_init1(IN_CLOEXEC); ok = inotify_add_watch(fd, arg.c_str(), IN_CREATE) >= 0; close(fd); }
@@ -589,7 +684,7 @@ static void act(const std::string& verb, const std::string& arg) {
     if (!fork()) {
       std::fclose(stdout);
       std::fclose(stderr);
-      for (int i = 0; i < 600; ++i) { if (arg == "busy") can("x", "rb"); usleep(100000); }
+      for (int i = 0; i < (arg == "brief" ? 5 : 600); ++i) { if (arg != "idle" && (arg != "early" || !i)) can("x", "rb"); usleep(100000); }
       _exit(0);
     }
   } else if (verb == "at") {   // folder:file, relative to a folder handle

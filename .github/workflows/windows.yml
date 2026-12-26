@@ -16,6 +16,10 @@ jobs:
           cmake --build build --config Release -j 4
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Say which tests this machine left out
+        shell: bash
+        run: |
+          { echo "Tests left out:"; echo; grep -hE "left out|says nothing" build/Testing/Temporary/LastTest.log || echo "- none"; } >> "$GITHUB_STEP_SUMMARY"
       - name: A Gradle daemon that was running before is noticed
         shell: bash
         run: |

@@ -170,7 +170,6 @@ class Debugger {
   void know(const NameHash& hash, bool harmless);
   void remember(Process& p, const Request& q);
   void lookAround(Clock::time_point now);
-  std::uint64_t requests();
   void expectNext(Process& p, DWORD tid, int by) { if (p.page) p.page->pending[(tid >> 2) & 255] += (unsigned char)by; }
   void onRename(Process& p, const CONTEXT& ctx);
   void report(Process& p, Request& q);
@@ -332,11 +331,6 @@ void Debugger::remember(Process& p, const Request& q) {
     know(hash, true);
     missing_.insert_or_assign(folded, hash);
   }
-}
-
-std::uint64_t Debugger::requests() {
-  for (auto& [pid, p] : processes_) catchUp(p);
-  return recorder_.requests();
 }
 
 void Debugger::onRename(Process& p, const CONTEXT& ctx) {
@@ -655,7 +649,6 @@ WatchResult Debugger::run() {
 
   auto begin = Clock::now(), checked = begin;
   std::optional<Clock::time_point> mainGone;
-  std::uint64_t asked = 0;   // requests when the main program ended
   bool stopped = false, any = false;
 
   while (!any || !processes_.empty()) {
@@ -665,7 +658,12 @@ WatchResult Debugger::run() {
       stopAll();
     }
     if (!stopped && mainGone && now - *mainGone > std::chrono::seconds(2)) {
-      if (requests() != asked) result_.gaps.insert("processes still at work in the background were stopped");
+      std::set<std::string> busy;
+      for (auto& [pid, p] : processes_) {
+        catchUp(p);
+        if (recorder_.askedSinceMark(p.id)) busy.insert(p.program);
+      }
+      if (!busy.empty()) result_.gaps.insert(leftBehind(busy));
       stopped = true;
       stopAll();
     }
@@ -726,7 +724,8 @@ WatchResult Debugger::run() {
         if (e.dwProcessId == pi.dwProcessId && !mainGone) {   // Windows soon gives the number to another one
           result_.exitCode = (int)e.u.ExitProcess.dwExitCode;
           mainGone = Clock::now();
-          asked = requests();
+          for (auto& [pid, p] : processes_) catchUp(p);
+          recorder_.mark();
         }
         threads_.erase(e.dwThreadId);
         pipeOpens_.erase(e.dwThreadId);

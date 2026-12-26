@@ -2,6 +2,14 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.13, 26 December
+
+- A run is no longer called incomplete when a background program worked for a moment, ended by itself, and another one that did nothing had
+  to be stopped.
+- When a background program had to be stopped at work, the report names it.
+- Linux: a daemon is noticed on machines with many processes and open files too. Before, a short visit to the project could go by while the
+  tool searched them.
+
 ## 0.3.12, 26 December
 
 - GitHub: with more than ten mismatches, the last mark says how many are left. Before, GitHub dropped that one.

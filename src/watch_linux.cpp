@@ -339,6 +339,7 @@ class Tracer {
   void onSocket(pid_t tid, const Group& g, long nr, unsigned long at, unsigned long length);
   void unread(pid_t tid, const Group& g);
   void onPipe(const struct stat& pipe);
+  void glance();
   void lookAtPipes();
   void onCall(pid_t tid);
   void onReturn(pid_t tid);
@@ -355,7 +356,7 @@ class Tracer {
   Outside outside_;
   std::unordered_set<std::string> sockets_;   // listeners and pipes we have looked up
   std::map<int, std::map<int, int>> hanging_;   // processes that waited at a pipe, and how often each thread had slept
-  std::chrono::steady_clock::time_point hangingUntil_;
+  std::chrono::steady_clock::time_point hangingUntil_, glanced_;
   WatchResult result_;
   pid_t main_ = 0;
   int nextId_ = 0;
@@ -551,8 +552,10 @@ void Tracer::onSocket(pid_t tid, const Group& g, long nr, unsigned long at, unsi
   for (auto& inode : listeners(tid, to, length)) {
     if (!sockets_.insert(inode).second) continue;
     if (std::any_of(groups_.begin(), groups_.end(), [&](auto& g) { return holds(g.first, inode); })) continue;
-    for (int pid : allProcesses())
+    for (int pid : allProcesses()) {
+      glance();
       if (holds(pid, inode) && !watched(pid)) outside_.reached(pid);
+    }
   }
   if (calls_ >= 0 && outside_.waiting()) pthread_kill(mainThread_, SIGALRM);   // start looking at once
 }
@@ -561,7 +564,9 @@ void Tracer::onSocket(pid_t tid, const Group& g, long nr, unsigned long at, unsi
 // rest of the time. Those are awake after this call.
 void Tracer::onPipe(const struct stat& pipe) {
   if (!sockets_.insert("pipe " + std::to_string(pipe.st_dev) + ":" + std::to_string(pipe.st_ino)).second) return;
+  hangingUntil_ = std::chrono::steady_clock::now() + std::chrono::hours(1);   // until we are through
   for (int pid : allProcesses()) {
+    glance();
     if (watched(pid) || startedUs(pid)) continue;   // make waits for us with such a pipe
     if (holdsFile(pid, pipe)) {
       outside_.reached(pid);
@@ -572,6 +577,16 @@ void Tracer::onPipe(const struct stat& pipe) {
   }
   hangingUntil_ = std::chrono::steady_clock::now() + std::chrono::seconds(1);
   if (calls_ >= 0) pthread_kill(mainThread_, SIGALRM);
+}
+
+// What the daemons are doing, every ten milliseconds. Going through all processes can take longer than that when they have
+// thousands of open files, and a daemon that we know already may be at work just then.
+void Tracer::glance() {
+  auto now = std::chrono::steady_clock::now();
+  if (now - glanced_ < std::chrono::milliseconds(10)) return;
+  glanced_ = now;
+  if (!hanging_.empty()) lookAtPipes();
+  outside_.check();
 }
 
 void Tracer::lookAtPipes() {
@@ -733,9 +748,8 @@ WatchResult Tracer::run() {
   bool fast = false;
 
   using Clock = std::chrono::steady_clock;
-  auto begin = Clock::now(), checked = begin;
+  auto begin = Clock::now();
   std::optional<Clock::time_point> asked, mainGone;
-  std::uint64_t before = 0;   // requests when the main program ended
   bool killed = false;
 
   for (;;) {
@@ -749,17 +763,16 @@ WatchResult Tracer::run() {
     }
     if (!killed && ((asked && now - *asked > std::chrono::seconds(2)) ||
                     (mainGone && now - *mainGone > std::chrono::seconds(2)))) {
-      if (mainGone && !asked && recorder_.requests() != before)
-        result_.gaps.insert("processes still at work in the background were stopped");
+      std::set<std::string> busy;
+      if (mainGone && !asked)
+        for (auto& [pid, g] : groups_)
+          if (recorder_.askedSinceMark(g.id)) busy.insert(g.program);
+      if (!busy.empty()) result_.gaps.insert(leftBehind(busy));
       killed = true;
       signalAll(SIGKILL);
     }
 
-    if (!hanging_.empty()) lookAtPipes();
-    if (outside_.waiting() && now - checked >= std::chrono::milliseconds(10)) {
-      outside_.check();
-      checked = now;
-    }
+    glance();
     if (fast != (outside_.waiting() || !hanging_.empty())) {
       fast = !fast;
       tickEvery(fast ? 10000 : 200000);
@@ -783,7 +796,7 @@ WatchResult Tracer::run() {
         if (WIFEXITED(st)) result_.exitCode = WEXITSTATUS(st);
         else result_.signal = WTERMSIG(st);
         mainGone = Clock::now();
-        before = recorder_.requests();
+        recorder_.mark();
       }
       onExit(tid);
       continue;

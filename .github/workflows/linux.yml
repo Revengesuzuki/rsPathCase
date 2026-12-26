@@ -16,6 +16,10 @@ jobs:
         run: |
           id -un; uname -r; cat /proc/sys/kernel/yama/ptrace_scope
           ctest --test-dir build --output-on-failure
+      - name: Say which tests this machine left out
+        shell: bash
+        run: |
+          { echo "Tests left out:"; echo; grep -hE "left out|says nothing" build/Testing/Temporary/LastTest.log || echo "- none"; } >> "$GITHUB_STEP_SUMMARY"
       - name: A disk that ignores case is refused
         run: |
           truncate -s 32M disk.img

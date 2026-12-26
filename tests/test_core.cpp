@@ -1,4 +1,7 @@
 #include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
@@ -40,6 +43,7 @@ static void commandLines() {
   CHECK(names("java -Dx=/a/game", "/a/game") && names("sh -c 'cd /a/game;ls'", "/a/game") && names(std::string("x\0/a/game\0y", 11), "/a/game"));
   CHECK(!names("java /a/game2", "/a/game") && !names("java /a/game(2)/x", "/a/game") && !names("x /a/game+old", "/a/game"));
   CHECK(!names("x /a/game\xc3\xa9", "/a/game") && names("x /a/game2 /a/game", "/a/game"));
+  CHECK(!names("ls / x", "/"));   // everybody names that one
 }
 
 static void spelling() {
@@ -63,6 +67,51 @@ static void spelling() {
   CHECK(!d.covers("/usr/lib/x"));
   // letters outside A to Z are compared as they are
   CHECK(d.look(at("Assets/\xc3\x89t\xc3\xa9.png")).kind == Spelling::Missing);
+}
+
+#ifndef _WIN32
+static void linuxSpelling() {
+  // the way to the project is wrong too
+  Disk d(toUtf8(gRoot));
+  std::string base = toUtf8(gRoot.parent_path()), last = toUtf8(gRoot.filename()), wrong = last;
+  wrong[0] = (char)std::toupper((unsigned char)wrong[0]);
+  auto s = d.look(base + "/" + wrong + "/Assets/hero.png");
+  CHECK(s.kind == Spelling::CaseOnly && s.real == at("Assets/hero.png") && s.tail == wrong + "/Assets/hero.png");
+  CHECK(d.shorten(base + "/" + wrong + "/Assets") == base + "/" + wrong + "/Assets");
+  s = d.look(base + "/x/../" + last + "/Assets/Hero.png");
+  CHECK(s.kind == Spelling::CaseOnly && s.real == at("Assets/hero.png"));
+
+  Disk all("/");
+  CHECK(all.covers("/usr") && all.shorten("/usr/lib") == "usr/lib" && all.look(at("Assets/Hero.png")).kind == Spelling::CaseOnly);
+
+  // of two that would do, always the same one
+  touch("two/a.TXT");
+  touch("two/A.txt");
+  touch("two/a.txt");
+  CHECK(d.look(at("two/A.TXT")).real == at("two/A.txt"));
+
+  bool loose = true;
+  CHECK(d.ignoresCase(loose) && !loose);
+  touch("twins/a/1");
+  touch("twins/A/2");
+  loose = true;
+  CHECK(Disk(at("twins")).ignoresCase(loose) && !loose);   // they say nothing, the folder's own name does
+}
+#endif
+
+// A listing is kept until the folder changes.
+static void oldFolder() {
+  using namespace std::chrono_literals;
+  Disk d(toUtf8(gRoot));
+  std::error_code ec;
+  auto dated = [&](auto ago) { fs::last_write_time(gRoot / "aged", fs::file_time_type::clock::now() - ago, ec); };
+  touch("aged/one.txt");
+  dated(100s);
+  if (ec) { std::puts("cannot change the time of a folder here, that test is left out"); return; }   // MinGW
+  CHECK(d.look(at("aged/One.txt")).kind == Spelling::CaseOnly && d.look(at("aged/Two.txt")).kind == Spelling::Missing);
+  touch("aged/two.txt");
+  dated(50s);
+  CHECK(d.look(at("aged/Two.txt")).kind == Spelling::CaseOnly);
 }
 
 static void freshFiles() {
@@ -109,6 +158,11 @@ static std::string noteAfter(std::vector<Request> rs, bool strict = false) {
   return f.size() == 1 ? f[0].note : std::to_string(f.size()) + " findings";
 }
 
+static bool harmless(std::vector<Request> rs) {
+  std::string note = noteAfter(std::move(rs));
+  return !note.empty() && note != "0 findings";
+}
+
 static void rules() {
   CHECK(noteAfter({ask("Assets/Hero.png", false)}).empty());
   CHECK(noteAfter({ask("Assets/none.png", false)}) == "0 findings");
@@ -131,24 +185,39 @@ static void rules() {
     for (int i = 0; i < 300; ++i) busy.push_back(ask("x" + std::to_string(i), true));
     CHECK(noteAfter(busy).empty());
     busy.push_back(ask("Foo.js", true));
-    CHECK(noteAfter(busy).empty() == !only);
+    CHECK(harmless(busy) == only);
   }
 
   // the program tries the real name itself right away, but on Windows it had the file already
 #ifdef _WIN32
   CHECK(noteAfter({ask("Assets/Hero.png", false), ask("Assets/hero.png", true)}).empty());
 #else
-  CHECK(!noteAfter({ask("Assets/Hero.png", false), ask("Assets/hero.png", true)}).empty());
+  CHECK(harmless({ask("Assets/Hero.png", false), ask("Assets/hero.png", true)}));
 #endif
-  CHECK(!noteAfter({ask("Assets/Hero.png", false, true), ask("Assets/hero.png", true)}).empty());
+  CHECK(harmless({ask("Assets/Hero.png", false, true), ask("Assets/hero.png", true)}));
   // much later is a different place in the code
   std::vector<Request> far{ask("Assets/Hero.png", false)};
   for (int i = 0; i < 5; ++i) far.push_back(ask("x" + std::to_string(i), true));
   far.push_back(ask("Assets/hero.png", true));
   CHECK(noteAfter(far).empty());
+#ifndef _WIN32
+  far.erase(far.begin() + 1, far.begin() + 3);   // the fourth request may still explain it
+  CHECK(harmless(far));
+#endif
 
   // one explained request does not excuse the next
   CHECK(noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true), ask("inc/Config.h", false)}).empty());
+
+  {
+    // the older of two waits on
+    Disk d(toUtf8(gRoot));
+    Recorder rec(d, {}, false);
+    rec.add(ask("Assets/Hero.png", false));
+    rec.add(ask("inc/Config.h", false));
+    rec.add(ask("inc2/Config.h", true));
+    auto f = rec.findings();
+    CHECK(f.size() == 2 && f[0].asked == "Assets/Hero.png" && f[0].note.empty() && f[1].asked == "inc/Config.h" && !f[1].note.empty());
+  }
 
   // git style probe: only checked, real name already in use
   auto probe = noteAfter({ask("Assets/hero.png", true), ask("Assets/HeRo.png", false, true)});
@@ -160,6 +229,9 @@ static void rules() {
   Request make = ask("assets/save.dat", false);
   make.creates = true;
   CHECK(noteAfter({make}).empty());
+  touch("other/save.dat");
+  touch("x/assets/save.dat");
+  CHECK(noteAfter({make, ask("other/save.dat", true)}).empty() && harmless({make, ask("x/assets/save.dat", true)}));
   make.creates = false;
   CHECK(noteAfter({make}) == "0 findings");
 
@@ -180,6 +252,9 @@ static void rules() {
   CHECK(afterMaking("Assets/hero.png", "Assets/Hero.png", true, 0).empty());    // a slip, not a probe
   CHECK(afterMaking("Assets/hero.png", "assets/HERO.PNG", true, 0).empty());    // the folder is wrong too
   CHECK(noteAfter({ask("Assets/HERO.PNG", false, true)}).empty());        // nobody made it
+  touch("tiny/abc");
+  touch("tiny/xy");
+  CHECK(afterMaking("tiny/abc", "tiny/ABC", true, 0) == kProbe && afterMaking("tiny/xy", "tiny/XY", true, 0).empty());
 
   // Microsoft's tools and the files they make for themselves
   Request pdb = ask("Assets/Hero.pdb", false);
@@ -195,7 +270,7 @@ static void rules() {
   touch("obj/DLSS Tool.dll");
   pdb = ask("obj/dlss tool.dll", false);
   pdb.program = "XamlCompiler.exe";
-  CHECK(!noteAfter({pdb}).empty());
+  CHECK(harmless({pdb}));
 
   // NuGet on Linux knows three spellings of its settings file
   touch("net/nuget.config");
@@ -218,7 +293,7 @@ static void rules() {
   touch("bin/pq.dll");
   Request load = ask("bin/PQ.dll", false);
   load.loads = true;
-  CHECK(!noteAfter({ask("bin/PQ.dll", false, true), load}).empty());
+  CHECK(harmless({ask("bin/PQ.dll", false, true), load}));
   CHECK(noteAfter({ask("bin/PQ.dll", false), load}).empty());
   std::string assembly(512, '\0');   // 64-bit, with a .NET header
   assembly.replace(0, 2, "MZ");
@@ -292,6 +367,143 @@ static void exitCodes() {
   gap.gaps.insert("x is a 32-bit program");
   CHECK(reportFor(gap, false).code == kIncomplete);
   CHECK(asText(reportFor(ok, false)).find("pass") == std::string::npos);
+  bad.exitCode = -1073741819;
+  CHECK(reportFor(bad, false).incomplete[0] == "the program ended with exit code 0xc0000005");
+  Report r = reportFor(ok, true);
+  CHECK(r.root == toUtf8(gRoot) && r.requests == 3 && r.inRoot == 3 && r.timeLimit == 5 && !r.keepGoing);
+}
+
+// Whether a text is JSON and nothing else. Only what our reports use: objects, lists, strings, whole numbers, true and false.
+static bool value(const std::string& s, size_t& i) {
+  auto skip = [&] { while (i < s.size() && (s[i] == ' ' || s[i] == '\n')) ++i; };
+  auto is = [&](char c) { skip(); return i < s.size() && s[i] == c && ++i; };
+  auto text = [&] {
+    if (!is('"')) return false;
+    for (; i < s.size() && s[i] != '"'; ++i) {
+      if ((unsigned char)s[i] < 0x20) return false;
+      if (s[i] != '\\') continue;
+      if (s[++i] == 'u') { for (int k = 0; k < 4; ++k) if (!std::isxdigit((unsigned char)s[++i])) return false; }
+      else if (s[i] != '"' && s[i] != '\\') return false;
+    }
+    return i++ < s.size();
+  };
+  skip();
+  if (s[i] == '"') return text();
+  for (const char* word : {"true", "false"})
+    if (s.compare(i, std::strlen(word), word) == 0) { i += std::strlen(word); return true; }
+  if (std::isdigit((unsigned char)s[i])) { while (std::isdigit((unsigned char)s[i])) ++i; return true; }
+  bool object = s[i] == '{';
+  if (!object && s[i] != '[') return false;
+  char end = object ? '}' : ']';
+  ++i;
+  if (is(end)) return true;
+  do {
+    if (object && (!text() || !is(':'))) return false;
+    if (!value(s, i)) return false;
+  } while (is(','));
+  return is(end);
+}
+static bool isJson(const std::string& s) {
+  size_t i = 0;
+  return value(s, i) && s.find_first_not_of('\n', i) == std::string::npos;
+}
+
+// Every line that a report can have.
+static Report fullReport() {
+  Report r;
+  r.root = "/r";
+  r.findings.push_back({"A.png", "a.png", "openat", "game", 2, ""});
+  r.findings.push_back({"B.png", "b.png", "stat", "game", 1, "", "l|nk.png"});
+  r.findings.push_back({"C.dat", "c.dat", "openat", "sh", 1, "", "", true});
+  r.findings.push_back({"D", "d", "access", "sh", 1, "found in another folder"});
+  r.requests = 9;
+  r.inRoot = 7;
+  r.ignored = 1;
+  r.timedOut = true;
+  r.timeLimit = 1;
+  r.incomplete = {"why", "and why"};
+  r.hints = {"d|emon was there", "so was this"};
+  r.code = kMismatch;
+  return r;
+}
+
+static void everyLine() {
+  Report r = fullReport();
+  std::string text =
+      "mismatch  asked for  A.png\n          on disk    a.png\n          openat by game, 2 times\n"
+      "mismatch  asked for  B.png\n          on disk    b.png\n          stat by game, 1 time\n          through a link, as l|nk.png\n"
+      "mismatch  asked for  C.dat\n          on disk    c.dat\n          openat by sh, 1 time\n          on Linux this makes a second file\n"
+      "note      asked for  D\n          on disk    d\n          access by sh, 1 time\n          found in another folder\n"
+      "rspathcase: 3 mismatches, 1 note, 1 request ignored (7 requests under /r)\n"
+      "rspathcase: stopped the program after 1 second\n"
+      "rspathcase: incomplete run, why\nrspathcase: incomplete run, and why\n"
+      "rspathcase: d|emon was there\nrspathcase: so was this\n", more;
+#ifndef _WIN32
+  more = "rspathcase: the program may have stopped asking after this, --keep-going shows more\n";
+#endif
+  CHECK(asText(r) == text + more);
+  r.keepGoing = true;
+  CHECK(asText(r) == text);
+  r.keepGoing = false;
+  r.findings.erase(r.findings.begin(), r.findings.begin() + 2);   // the program got its second file
+  CHECK(asText(r).find("--keep-going") == std::string::npos);
+  r.findings.erase(r.findings.begin());
+  CHECK(asText(r).find("rspathcase: no mismatch in the files this run asked for, 1 note, 1 request ignored") != std::string::npos);
+  for (int i = 0; i < 4; ++i) r.findings.push_back(r.findings[0]);
+  CHECK(asText(r).find("more note") == std::string::npos);
+  r.findings.push_back(r.findings[0]);
+  CHECK(asText(r).find("          and 1 more note, --json lists all\n") != std::string::npos);
+
+  r = fullReport();
+  CHECK(asJson(r) ==
+        "{\n  \"version\": \"" RSPATHCASE_VERSION "\",\n  \"exit_code\": 1,\n  \"root\": \"/r\",\n  \"requests\": 9,\n"
+        "  \"requests_under_root\": 7,\n  \"requests_ignored\": 1,\n  \"time_limit_reached\": true,\n"
+        "  \"incomplete\": [\"why\", \"and why\"],\n  \"hints\": [\"d|emon was there\", \"so was this\"],\n  \"findings\": [\n"
+        "    {\"kind\": \"mismatch\", \"asked\": \"A.png\", \"on_disk\": \"a.png\", \"call\": \"openat\", \"program\": \"game\", \"times\": 2},\n"
+        "    {\"kind\": \"mismatch\", \"asked\": \"B.png\", \"on_disk\": \"b.png\", \"call\": \"stat\", \"program\": \"game\", \"times\": 1, \"link\": \"l|nk.png\"},\n"
+        "    {\"kind\": \"mismatch\", \"asked\": \"C.dat\", \"on_disk\": \"c.dat\", \"call\": \"openat\", \"program\": \"sh\", \"times\": 1, \"second_file\": true},\n"
+        "    {\"kind\": \"note\", \"asked\": \"D\", \"on_disk\": \"d\", \"call\": \"access\", \"program\": \"sh\", \"times\": 1, \"why\": \"found in another folder\"}\n"
+        "  ]\n}\n");
+  CHECK(isJson(asJson(r)) && isJson(asJson(Report())) && !isJson(asJson(r) + "}") && !isJson("{\"a\": 1,}") && !isJson("[\"\x01\"]"));
+
+  CHECK(asSummary(r) ==
+        "### rsPathCase\n\n3 files are asked for with the wrong letter case.\n\n| Asked for | On disk | Program |\n|---|---|---|\n"
+        "| ` A.png ` | ` a.png ` | ` game ` |\n| ` B.png ` through the link ` l\\|nk.png ` | ` b.png ` | ` game ` |\n| ` C.dat ` | ` c.dat ` | ` sh ` |\n"
+        "\nThe program was stopped after 1 second.\n\nIncomplete run: ` why `\n\nIncomplete run: ` and why `\n"
+        "\nNot checked: ` d|emon was there `\n\nNot checked: ` so was this `\n\n");
+  r.findings = {r.findings[3]};
+  CHECK(asSummary(r).find("No mismatch in the files this run asked for (7 requests).\n") != std::string::npos);
+  r.findings.assign(100, {"A|", "b|", "openat", "c|", 1, ""});
+  std::string s = asSummary(r);
+  CHECK(std::count(s.begin(), s.end(), '\n') == 117 && s.find("more in the log") == std::string::npos);
+  CHECK(s.find("| ` A\\| ` | ` b\\| ` | ` c\\| ` |\n") != std::string::npos);
+  r.findings.push_back(r.findings[0]);
+  s = asSummary(r);
+  CHECK(std::count(s.begin(), s.end(), '\n') == 119 && s.find("\n1 more in the log.\n") != std::string::npos);
+}
+
+// What is no UTF-8 is replaced, byte by byte, and the rest stays.
+static void letters() {
+  auto inJson = [](const std::string& name) {
+    Report r;
+    r.findings.push_back({name, "", "", "", 1, ""});
+    std::string s = asJson(r);
+    CHECK(isJson(s));
+    size_t from = s.find("\"asked\": \"") + 10;
+    return s.substr(from, s.find("\", \"on_disk") - from);
+  };
+  for (std::string good : {"\x7f", "\xc2\x80", "\xdf\xbf", "\xe0\xa0\x80", "\xed\x9f\xbf", "\xee\x80\x80", "\xef\xbf\xbf", "\xf0\x90\x80\x80",
+                           "\xf4\x8f\xbf\xbf", " "})
+    CHECK(inJson(good) == good && inJson("a" + good + "b") == "a" + good + "b");
+  for (std::string bad : {"\x80", "\xc1\xbf", "\xc3", "\xe0\x9f\xbf", "\xed\xa0\x80", "\xe2\x82", "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "\xf0\x90\x80"}) {
+    std::string all;
+    for (size_t i = 0; i < bad.size(); ++i) all += "\\ufffd";
+    CHECK(inJson(bad) == all && inJson("a" + bad + "b") == "a" + all + "b");
+  }
+  CHECK(inJson("\x1f") == "\\u001f");
+  Report r;
+  r.findings.push_back({"\xc2\x80 \xc2\x9f \xc2\xa0 \x7f \xc2", "", "", "", 1, ""});
+  CHECK(asText(r).find("asked for  \\x80 \\x9f \xc2\xa0 \\x7f \xc2\n") != std::string::npos);
 }
 
 static void json() {
@@ -352,11 +564,13 @@ static void options() {
   CHECK(!parseOptions({"--time-limit", "3s", "x"}).error.empty());
   CHECK(!parseOptions({"--nope", "x"}).error.empty());
   CHECK(!parseOptions({"--root"}).error.empty());
+  CHECK(parseOptions({"--help"}).help && parseOptions({"-h"}).help && parseOptions({"--version"}).version && !o.help && !o.version);
   CHECK(parseOptions({"cmd", "--strict"}).watch.command.size() == 2);
 }
 
-int main() {
-  gRoot = fs::temp_directory_path() / "rspathcase_core_test";
+int main(int argc, char** argv) {
+  if (argc != 2) return 2;
+  gRoot = fs::absolute(argv[1]);
   fs::remove_all(gRoot);
   fs::create_directories(gRoot);
   gRoot = fs::canonical(gRoot);
@@ -371,11 +585,17 @@ int main() {
   otherWay();
   commandLines();
   spelling();
+#ifndef _WIN32
+  linuxSpelling();
+#endif
+  oldFolder();
   freshFiles();
   rewritten();
   rules();
   exitCodes();
   json();
+  everyLine();
+  letters();
   github();
   options();
   fs::remove_all(gRoot);

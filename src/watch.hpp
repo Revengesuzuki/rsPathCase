@@ -21,4 +21,11 @@ struct WatchResult {
   std::set<std::string> hints;    // things it may not have seen
 };
 
+// Why the run is incomplete when these programs had to be stopped after the main one.
+inline std::string leftBehind(const std::set<std::string>& programs) {
+  std::string out = "processes still at work in the background were stopped";
+  for (auto& p : programs) out += (p == *programs.begin() ? ": " : ", ") + p;
+  return out;
+}
+
 WatchResult watch(const WatchOptions& options, const Disk& disk, Recorder& recorder);

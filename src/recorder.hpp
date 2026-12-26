@@ -62,6 +62,12 @@ class Recorder {
     auto it = processes_.find(process);
     return it != processes_.end() && !it->second.recent.empty();
   }
+  // For what goes on after the main program has ended.
+  void mark() { for (auto& [id, p] : processes_) p.marked = p.requests; }
+  bool askedSinceMark(int process) const {
+    auto it = processes_.find(process);
+    return it != processes_.end() && it->second.requests > it->second.marked;
+  }
   std::vector<Finding> findings() const;   // mismatches first, then notes
 
   std::uint64_t requests() const { return requests_; }
@@ -71,7 +77,6 @@ class Recorder {
  private:
   struct Entry {
     Finding f;
-    std::string realPath;
     bool onlyChecks = true;
     std::uint64_t explained = 0, loads = 0, checks = 0;
     std::string why;
@@ -84,7 +89,7 @@ class Recorder {
     bool got;                 // the program has the file already, so it had no reason to try another name
   };
   struct Process {
-    std::uint64_t requests = 0;
+    std::uint64_t requests = 0, marked = 0;
     std::deque<Miss> recent;
     std::unordered_set<std::string> used;   // files under the root it reached
   };

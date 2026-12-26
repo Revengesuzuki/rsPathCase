@@ -31,9 +31,15 @@ jobs:
           cmake -S . -B build ${{ matrix.options }}
           cmake --build build --config Release --parallel 4
           ctest --test-dir build -C Release --output-on-failure
+      - name: Say which tests this machine left out
+        run: |
+          { echo "Tests left out:"; echo; grep -hE "left out|says nothing" build/Testing/Temporary/LastTest.log || echo "- none"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Pack
         run: |
-          name="rspathcase-$(${{ matrix.program }} --version | tr -d '\r' | cut -d' ' -f2)-${{ matrix.system }}-x86_64"
+          version=$(${{ matrix.program }} --version | tr -d '\r' | cut -d' ' -f2)
+          # A tag made before the number in CMakeLists.txt was raised would get files of the wrong version.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "v$version" = "$GITHUB_REF_NAME"; fi
+          name="rspathcase-$version-${{ matrix.system }}-x86_64"
           mkdir "$name"
           cp ${{ matrix.program }} LICENSE NOTICE README.md "$name"
           if [ "$RUNNER_OS" = Windows ]; then 7z a "$name.zip" "$name" > /dev/null; else tar czf "$name.tar.gz" "$name"; fi
