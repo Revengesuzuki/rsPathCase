@@ -124,6 +124,12 @@ int main(int argc, char** argv) {
   o = ask("open Assets/Hero.png", "--github");
   SEE(o, o.code == 1 && has(o.program, "\n::error title=Wrong letter case::"));
 
+  // the program left its last line open
+  o = ask("open Assets/Hero.png half begun");
+  SEE(o, o.code == 1 && has(o.text, "begun\nmismatch  asked for  Assets/Hero.png"));
+  o = ask("open Assets/hero.png half begun");
+  SEE(o, o.code == 0 && has(o.text, "begun\nrspathcase: no mismatch"));
+
   // same file twice, written two ways
   o = ask("open Assets/Hero.png open ./Assets/Hero.png");
   SEE(o, count(o.json, kBad) == 1 && has(o.json, "\"times\": 2"));
@@ -253,6 +259,19 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
   o = ask("find Assets/Hero.png");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  // a program that is started under a wrong name
+  fs::create_directories("tools");
+  fs::copy_file(gAsker, "tools/helper.exe");
+  o = ask("start tools/helper.exe");
+  SEE(o, o.code == 0 && has(o.program, "helper.exe yes") && count(o.json, kNote) == 0);
+  o = ask("start tools/Helper.exe");
+  SEE(o, o.code == 1 && has(o.program, "Helper.exe yes") && count(o.json, kBad) == 1);
+  SEE(o, has(o.json, "\"asked\": \"tools/Helper.exe\", \"on_disk\": \"tools/helper.exe\"") && has(o.json, "\"program\": \"asker.exe\""));
+  // a command that is a script, such as npm
+  std::ofstream("tools/greet.cmd") << "@echo hello %*\r\n@exit /b 5\r\n";
+  _putenv(("PATH=" + (work / "tools").string() + ";" + std::getenv("PATH")).c_str());
+  o = run("", "greet \"a b\" c");
+  SEE(o, o.code == 3 && has(o.program, "hello \"a b\" c") && has(o.text, "exit code 5"));
   o = ask("find assets/hero.png");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets\", \"on_disk\": \"Assets\""));
   o = ask("find Assets/hero.png find Assets/*.PNG find Assets/none.png");
@@ -436,6 +455,12 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0 && has(o.program, "uring x no"));
   o = ask("open Assets/hero.png notify assets");   // watching a folder that is not there fails on Linux
   SEE(o, o.code == 1 && has(o.program, "notify assets no") && has(o.json, "\"asked\": \"assets\""));
+  o = ask("statfs Assets/Hero.png xattr Assets/TREE.png label assets");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 3);
+  o = ask("statfs Assets/hero.png xattr Assets/tree.png label Assets xattr Assets/none.png");
+  SEE(o, o.code == 0 && number(o.json, "requests_under_root") >= 4);
+  o = ask("statfs Assets/Hero.png xattr Assets/TREE.png label Assets/HERO.png", "--keep-going");
+  SEE(o, o.code == 1 && count(o.program, " yes") == 3);
   o = ask("open Assets/hero.png crash x");
   SEE(o, o.code == 3 && has(o.text, "signal 11"));
   o = ask("open Assets/hero.png daemon busy");

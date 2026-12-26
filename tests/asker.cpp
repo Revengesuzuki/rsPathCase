@@ -25,6 +25,9 @@
 #include <sys/inotify.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/vfs.h>
+#include <sys/xattr.h>
+#include <cerrno>
 #include <csignal>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -309,6 +312,7 @@ static void act(const std::string& verb, const std::string& arg) {
     ok = tell('w', arg) && tell('q', arg);
     t.join();
   }
+  else if (verb == "half") { std::printf("%s", arg.c_str()); std::fflush(stdout); std::fprintf(stderr, "%s", arg.c_str()); return; }   // no end of line
   else if (verb == "exit") { std::fflush(stdout); std::exit(std::atoi(arg.c_str())); }
   else if (verb == "fill") {   // folder:count
     size_t c = arg.find(':');
@@ -324,6 +328,14 @@ static void act(const std::string& verb, const std::string& arg) {
   } else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
 #ifdef _WIN32
   else if (verb == "load") ok = LoadLibraryW(std::filesystem::absolute(arg).make_preferred().c_str());
+  else if (verb == "start") {   // a program by its whole path, which Windows does not look for first
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    wchar_t line[] = L"started";
+    ok = CreateProcessW(std::filesystem::absolute(arg).make_preferred().c_str(), line, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+    if (ok) WaitForSingleObject(pi.hProcess, INFINITE);
+  }
   else if (verb == "below") ok = openBelow(currentFolder(), std::filesystem::path(arg).wstring());
   else if (verb == "guard") ok = guardStays();
   else if (verb == "speed") ok = sameSpeed(arg);
@@ -371,6 +383,9 @@ static void act(const std::string& verb, const std::string& arg) {
 #else
   else if (verb == "hop") hop(std::atoi(arg.c_str()), std::atoi(arg.c_str() + arg.find(':') + 1));
   else if (verb == "notify") { int fd = inotify_init1(IN_CLOEXEC); ok = inotify_add_watch(fd, arg.c_str(), IN_CREATE) >= 0; close(fd); }
+  else if (verb == "statfs") { struct statfs f; ok = !statfs(arg.c_str(), &f); }
+  else if (verb == "xattr") ok = listxattr(arg.c_str(), nullptr, 0) >= 0 || errno != ENOENT;
+  else if (verb == "label") ok = !setxattr(arg.c_str(), "user.x", "1", 1, 0) || errno != ENOENT;
   else if (verb == "literal") ok = can("Assets/Hero.png", "rb");   // the string is in read-only memory
   else if (verb == "fork") {
     std::fflush(stdout);
