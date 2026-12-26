@@ -28,6 +28,14 @@ jobs:
             "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- cmd //c gradle -q look || code=$?
             test "$code" = 3
           done
+      - name: A build in a Gradle daemon of its own is watched to the end
+        shell: bash
+        run: |
+          mkdir forked; cd forked; cp ../daemon/*.gradle .
+          echo 'org.gradle.jvmargs=-Xmx700m' > gradle.properties
+          "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- cmd //c gradle --no-daemon look 2>&1 | tee ../forked.txt || true
+          grep "asked for  Settings.gradle" ../forked.txt
+          grep "BUILD SUCCESSFUL" ../forked.txt
       - name: A mypy daemon behind a named pipe is mentioned
         shell: bash
         run: |
