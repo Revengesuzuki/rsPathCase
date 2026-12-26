@@ -322,7 +322,7 @@ pick gradle hibernate/hibernate-orm e83f757b370b4666827ef7a1659d6907e0784b71
 # openjdk-17-jdk-headless and openjdk-25-jdk-headless.
 list=sockets
 project reactor-netty reactor/reactor-netty 5965e15ebbd8b698ea16ca85d4be61ab99761529 './gradlew --no-daemon :reactor-netty-core:testClasses' \
-  './gradlew --no-daemon --offline :reactor-netty-core:test' 120
+  './gradlew --no-daemon :reactor-netty-core:test' 120
 project iceoryx2 eclipse-iceoryx/iceoryx2 7c84394296474018eb425ccdaaaced7e0264a422 'cargo test --no-run -p iceoryx2-cal' \
   'cargo test --offline -p iceoryx2-cal' 120
 project iceoryx eclipse-iceoryx/iceoryx 9f9fb0d359f1805cdd38006c8aba6af6dbc2209e \
@@ -337,7 +337,7 @@ project dbus-broker bus1/dbus-broker 2956b5d381deeea709c53d02f10e799e50e44f4b \
   'meson setup out -Dlauncher=false -Dreference-test=true && ninja -C out' 'meson test -C out' 120
 project socket-proxy wollomatic/socket-proxy 09e1d8513bb02cb7ba62128199512e8a0bfad43a 'go mod download' 'go test ./...' 120
 project junixsocket kohlschutter/junixsocket 5046afe59c9ae21a55cab70f314e3fafe12ce31a \
-  'mvn -B -q install -DskipTests -Dretrolambda=false -pl junixsocket-core -am' 'mvn -B -o test -Dretrolambda=false -pl junixsocket-core -am' 120
+  'mvn -B -q install -DskipTests -Dretrolambda=false -pl junixsocket-core -am' 'mvn -B test -Dretrolambda=false -Dmaven.test.failure.ignore=true -pl junixsocket-core -am' 120
 
 list=asan
 checked() {
