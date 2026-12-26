@@ -33,10 +33,12 @@ runs:
   steps:
     - name: Build rsPathCase
       shell: bash
-      # In a container only this variable has the right path, and where a build puts the program depends on the generator.
+      env:
+        SOURCE: ${{ github.action_path }}
+      # Where a build puts the program depends on the generator, and people set CMAKE_GENERATOR for the whole job.
       run: |
         build="$RUNNER_TEMP/rspathcase"
-        cmake -S "$GITHUB_ACTION_PATH" -B "$build" -DBUILD_TESTING=OFF > "$build.log"
+        cmake -S "$SOURCE" -B "$build" -DBUILD_TESTING=OFF > "$build.log"
         { cmake --build "$build" --config Release --parallel 4 &&
             cmake --install "$build" --config Release --prefix "$build/ready"; } >> "$build.log" || { cat "$build.log"; exit 2; }
     - name: Watch the command
