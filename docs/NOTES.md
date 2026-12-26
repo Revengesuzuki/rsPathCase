@@ -281,6 +281,26 @@ What the numbers do not say:
   Windows. Two hit the time limit.
 - No run was called incomplete because of a running program. On Linux none got the line about one either.
 
+## Games and more Gradle, 0.3.4: what we will measure
+
+Written on 26 December 2026, before anything in this list ran. The tool was made for games, but the lists so far have one. They
+also have only two Gradle projects that count. The 30 names and commits are in `tests/healthy.sh`, list `games`.
+
+- Ten programs with pygame or pyglet and ten with LÖVE: GitHub's search results by stars for the topics `pygame` (Python) and
+  `love2d` (Lua), pushed since January 2025, at least a year old, not archived, not above 100 MB. The top folder has `main.py`, or
+  `main.lua` and `conf.lua`, and the program is started with that file.
+- Left out there: libraries and templates, programs that show nothing without a file from the user, and everything that needs
+  a camera, a radio, special hardware, an online service or an AI model.
+- The next ten Gradle projects after those in `systems`, by the same rule. Projects that need the Android SDK or files of a
+  commercial game are left out.
+- The program comes from the release files of 0.3.4. Every project gets 60 seconds. Nobody plays: a game shows its first screen
+  or its demo, so this checks how it loads and no more.
+- A Gradle project counts when at least 100 requests were inside its folder, as before. A game opens fewer files. It counts with
+  20 requests, when it was still running at the time limit or ended normally.
+- We look at every mismatch by hand. It is a false alarm when the game loads that file on Linux, or does not need it. When the
+  game itself has the name wrong, it is no false alarm, and we do not name it here.
+- The goal stays: a false alarm in at most 1 of 20 projects that count.
+
 ## Windows projects with more time, 0.3.3
 
 The other eight of the 17 projects at the limit, with 480 seconds and three at a time: 0 mismatches, 1,939,778 requests,
