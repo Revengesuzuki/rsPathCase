@@ -6,7 +6,7 @@ on:
         description: Projects or lists from tests/healthy.sh, separated by spaces. Empty means all.
         default: ""
       plain:
-        description: Projects to time with and without the tool, one after the other.
+        description: Projects to time with and without the tool, one after the other. Alone, it skips the runs above.
         default: ""
       limit:
         description: Seconds per project. Empty means the limits in the script.
@@ -122,6 +122,7 @@ jobs:
           timeout 30 ./lovec.exe try 2>&1; echo "exit code $?"
           ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy timeout 30 ./lovec.exe try 2>&1; echo "exit code $?"
       - name: Run the projects
+        if: inputs.names != '' || inputs.plain == ''
         shell: bash
         env:
           NAMES: ${{ inputs.names }}
@@ -136,8 +137,7 @@ jobs:
           PLAIN: ${{ inputs.plain }}
         run: |
           read -ra names <<< "$PLAIN"
-          mkdir -p /d/a/first; mv /d/a/healthy/{table.md,details.txt} /d/a/first/
-          bash tests/healthy.sh build/Release/rspathcase.exe /d/a/healthy "${names[@]}"
+          bash tests/healthy.sh build/Release/rspathcase.exe /d/a/timed "${names[@]}"
       - name: Compare calls that do not matter
         if: inputs.plain != ''
         shell: bash
@@ -156,8 +156,9 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for d in first healthy; do
+          for d in healthy timed; do
             if [ -e /d/a/$d/table.md ]; then
               { cat /d/a/$d/table.md; echo; echo '```'; cat /d/a/$d/details.txt; echo '```'; echo; } >> "$GITHUB_STEP_SUMMARY"
             fi
           done
+          if [ -e /d/a/calls.txt ]; then { echo '```'; cat /d/a/calls.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
