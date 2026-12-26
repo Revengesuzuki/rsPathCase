@@ -116,8 +116,13 @@ static void rules() {
     CHECK(noteAfter(busy).empty() == !only);
   }
 
-  // the program tries the real name itself right away
+  // the program tries the real name itself right away, but on Windows it had the file already
+#ifdef _WIN32
+  CHECK(noteAfter({ask("Assets/Hero.png", false), ask("Assets/hero.png", true)}).empty());
+#else
   CHECK(!noteAfter({ask("Assets/Hero.png", false), ask("Assets/hero.png", true)}).empty());
+#endif
+  CHECK(!noteAfter({ask("Assets/Hero.png", false, true), ask("Assets/hero.png", true)}).empty());
   // much later is a different place in the code
   std::vector<Request> far{ask("Assets/Hero.png", false)};
   for (int i = 0; i < 5; ++i) far.push_back(ask("x" + std::to_string(i), true));

@@ -2,7 +2,8 @@
 # Runs the tool on healthy open-source projects. Any mismatch here is a false alarm.
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
 # NAME may also be "first", "picked", "next", "extra", "ruby", "systems" or "games" for one of the lists below.
-# JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time.
+# JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time, and
+# with the program in OLD if that is set.
 # LIMIT=240 stops every project after that many seconds, whatever the list says.
 # SETUP_LIMIT=900 gives each setup that long. Compiling gems on Windows needs it.
 # WORKDIR gets table.md and details.txt.
@@ -52,6 +53,13 @@ measure() {
     "$BASH" -c "$command" > "$dir.plain.log" 2>&1 < /dev/null
     code=$?
     plain=", without the tool $((SECONDS - begin)) s and exit code $code"
+    if [ -n "${OLD:-}" ]; then
+      rm -rf out
+      begin=$SECONDS
+      "$OLD" --time-limit "${limits[$1]}" -- "$shell" -c "$command" > "$dir.old.log" 2>&1 < /dev/null
+      code=$?
+      plain+=", with the old one $((SECONDS - begin)) s and exit code $code"
+    fi
     rm -rf out
     begin=$SECONDS
   fi
