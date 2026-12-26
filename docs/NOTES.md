@@ -1,11 +1,12 @@
 # Notes
 
-Measured on 25 December 2026. Each section says which version it used.
+Measured on 25 and 26 December 2026. Each section says which version it used.
 
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.4 gave the same counts. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.4 gave the same counts. 0.3.5 changes nothing on Linux, where we ran them. For
+0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -301,6 +302,75 @@ also have only two Gradle projects that count. The 30 names and commits are in `
   game itself has the name wrong, it is no false alarm, and we do not name it here.
 - The goal stays: a false alarm in at most 1 of 20 projects that count.
 
+## Games and more Gradle, 0.3.4: what came out
+
+| | Projects that count | Requests | Inside the projects | False alarms |
+|---|--:|--:|--:|--:|
+| Linux, games | 15 | 39,036 | 27,531 | 0 |
+| Linux, Gradle | 6 | 1,287,105 | 862,808 | 0 |
+| Windows, games | 15 | 18,016 | 6,095 | 0 |
+| Windows, Gradle, 0.3.5 | 2 | 29,619 | 995 | 0 |
+
+No false alarm in the 21 projects that count on Linux, so the goal is met there. Windows has 17, too few to say the same.
+
+There was one mismatch, and the tool was right: a program for LÖVE asks for a picture in small letters, the file has capitals,
+and the program shows an error on Linux instead of starting. We took it off the list and do not name it here.
+
+What the numbers do not say:
+
+- The rule had a gap. LÖVE shows a script error on a screen of its own and keeps running, so "still running at the limit" does not
+  mean that the game works. golflike did that, because a library is missing. It does not count.
+- susse made 19 requests on Linux and does not count there. On Windows it made 21.
+- TerraCraft ends at once, because it does not fit the version of pyglet that it asks for. TRPG-Replay-Generator and, on Windows,
+  Masendor did not get ready or did not start.
+- TheLifeOfPy ran with Python 3.12 and Masendor with 3.11 on Linux. Ours was too new for their packages or had no tkinter.
+- wiremock, gocd, detekt and junit-framework never got ready on our Linux machine.
+
+## The rest of the list `systems`, 0.3.4
+
+| Linux | Exit code | Requests | Inside the project | Mismatches |
+|---|--:|--:|--:|--:|
+| testcontainers-java | 0 | 273,126 | 34,448 | 0 |
+| beam | 3 | 121,752 | 54,711 | 0 |
+| jetbrains-cc-gui | 0 | 388,840 | 149,101 | 0 |
+| http-foundation | 3 | 148,232 | 70,288 | 0 |
+
+- Maven's server had turned us away again. Google keeps a public copy of it, and with that copy Gradle got its files. The copy
+  lacks some new versions.
+- jetbrains-cc-gui needs `npm ci` in a folder below, and the setup now does that. beam needs rsync.
+- http-foundation ran with PHP 8.4. It names no PHPUnit, so the setup adds one. Six of its 2,715 tests need a package that it does
+  not ask for. beam's own settings do not allow a build without a network. Both fail in the same way without the tool.
+- On Windows http-foundation made 115,597 requests inside its folder in 60 seconds, without a mismatch.
+- Suwayomi-Server needs a file from GitHub that our machine may not fetch.
+
+## Gradle on Windows died under the tool, 0.3.5
+
+quartz and PeerBanHelper ended with an error on GitHub's Windows machine. PeerBanHelper alone, without the tool, passed. The
+message was "the daemon has disappeared". `--no-daemon` still starts one when the project sets its own memory limit, and that one is
+our child.
+
+Wine 12 showed the reason. The daemon closed a handle that was no longer valid. Normally that call only returns an error. When
+a program is debugged, ntdll raises an exception as well, so that a debugger can show the place, and Java ends itself on an
+exception it does not know. We use the debugger interface, so every version for Windows had this. The runs we saw ended with
+code 3, not with a clean 0.
+
+Now the tool tells Windows to go on when this exception comes from ntdll. When the program raises the same one itself, it gets it.
+A test does both, and it failed before the change. `windows.yml` runs a real Gradle build with its own daemon and expects the wrong
+name to be found.
+
+Gradle on GitHub's Windows machine:
+
+| Project | 0.3.4 | 0.3.5 | Requests inside with 0.3.5 | Mismatches |
+|---|---|---|--:|--:|
+| PeerBanHelper, 60 seconds, three at a time | daemon gone, code 3 | time limit | 223 | 0 |
+| PeerBanHelper, 400 seconds | | code 0 after 36 s, 21 s without the tool | 11,392 | 0 |
+| quartz, 60 seconds | code 3 after 27 s | time limit | 772 | 0 |
+| logisim-evolution, 60 seconds | | time limit | 17,286 | 0 |
+
+testcontainers-java, traccar, Suwayomi-Server, jetbrains-cc-gui, komga and gocd did not get ready there, even with 15 minutes for
+each setup. With four setups at a time the machine is too slow for them. So Windows has three Gradle projects. The first Windows
+number for logisim-evolution, from 0.3.3, is probably too low for the same reason.
+
 ## Windows projects with more time, 0.3.3
 
 The other eight of the 17 projects at the limit, with 480 seconds and three at a time: 0 mismatches, 1,939,778 requests,
@@ -354,6 +424,7 @@ test), so kernels before 6.6 should gain little. We have not tried one.
 
 ## Decisions
 
+- An exception that Windows raises only because we are watching (0xC0000008 and 0xC0000235 from ntdll) never reaches the program.
 - A check for a name in which every letter is turned, such as `CONFTEST.CIF` for `conftest.cif`, is a note when the run made
   that file within its last 20 requests. Scripts do this to learn how the disk behaves. The maker may be another process, for
   example `touch`. An open stays a mismatch, and so does a name with only some letters changed.
