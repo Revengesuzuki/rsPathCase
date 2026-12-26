@@ -246,7 +246,7 @@ static bool there(const fs::path& dir, const std::string& name, std::string& rea
 #endif
 }
 
-Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real, bool creates) {
+Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real, [[maybe_unused]] bool creates) {
   using Clock = std::chrono::steady_clock;
   fs::path native = forSystem(dir);
   bool exists = there(native, name, real);
@@ -264,8 +264,8 @@ Disk::Match Disk::find(const std::string& dir, const std::string& name, std::str
     bool current = it != cache_.end() && !again && it->second.settled && it->second.stamp == stamp;
     // Reading a large folder for every new file would take longer than the build. An old listing knows the names that the run
     // added since, and it is never older than twenty times what reading it cost.
-    bool enough = it != cache_.end() && !again && it->second.names.size() >= 256 && Clock::now() < it->second.until;
-    if (!current && !enough) {
+    bool old = it != cache_.end() && !again && !current && it->second.names.size() >= 256 && Clock::now() < it->second.until;
+    if (!current && !old) {
       Listing fresh;
       fresh.stamp = stamp;
       fresh.settled = settled;
@@ -280,26 +280,28 @@ Disk::Match Disk::find(const std::string& dir, const std::string& name, std::str
         return None;
       fresh.until = Clock::now() + (Clock::now() - begin) * 20;
       it = cache_.insert_or_assign(dir, std::move(fresh)).first;
+      again = true;
     }
-    auto hit = it->second.folded.find(wanted);
-    Match match = None;
 #ifdef _WIN32
-    match = it->second.names.count(name) ? Same : OtherCase;
+    if (!it->second.names.count(name)) return OtherCase;
+    if (!old) return Same;
 #else
-    if (hit != it->second.folded.end() && hit->second != name) {
-      // The listing may be old, or have a name that the program never managed to make.
-      if (!there(native, hit->second, real)) {
-        if (again) return None;
-        continue;
+    auto [hit, added] = it->second.folded.try_emplace(wanted, name);   // for the next request, when this one makes the file
+    if (added) {
+      if (creates) it->second.names.insert(name);
+      else it->second.folded.erase(hit);
+      return None;
+    }
+    // The listing may be old, or have a name that the program never managed to make.
+    if (hit->second != name && there(native, hit->second, real)) {
+      if (creates) {
+        it->second.names.insert(name);
+        if (name < hit->second) hit->second = name;
       }
-      match = OtherCase;
+      return OtherCase;
     }
+    if (again) return None;
 #endif
-    if (creates) {
-      it->second.names.insert(name);
-      if (hit == it->second.folded.end()) it->second.folded.emplace(wanted, name);
-    }
-    return match;
   }
 }
 
