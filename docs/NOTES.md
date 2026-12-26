@@ -389,19 +389,39 @@ them pass. Every other request still stops. The source is `src/filter_windows.s`
 | Job | Without | 0.3.5 | 0.3.6 |
 |---|--:|--:|--:|
 | Gradle, 400 Java files, Wine, middle of three | 28 s | 50 s | 30 s |
-| 100,000 checks of a missing file outside the project, GitHub's Windows machine | 1.3 s | 16.0 s | 1.2 s |
-| 100,000 opens of a file outside, the same machine | 3.1 s | 19.9 s | 3.2 s |
-| 100,000 opens of one file inside, by a relative path | 2.7 s | 27.1 s | 21.7 s |
+| PeerBanHelper, whole build with Gradle, GitHub's Windows machine | 62 s | 89 s | 77, 85 and 104 s |
+| 100,000 checks of a missing file outside the project, the same kind of machine | 2.0 s | 8.7 s | 0.6 s |
+| 100,000 opens of a file outside | 2.2 s | 12.5 s | 2.2 s |
+| 100,000 opens of one file inside, by a relative path | 1.8 s | 15.9 s | 1.8 s |
 
-The last line is not solved. Windows hands a relative path over as the handle of the current folder and a name, and the filter stops
-for every call with a folder handle. Wine makes a whole path of it, so our tests there did not show this. The way out: compare the
-handle with the one in the process parameters (current folder: text at 0x38, handle at 0x48) and hash that text and then the name.
+The last three rows come from one run. Its first number contains the first start of Python on that machine, so 2.0 is too high.
+The gain in the small Gradle build under Wine did not show in the whole build on GitHub's machine. The four times with the tool
+lie too close together to call 0.3.6 faster there. We have not looked at what else costs time in it. Every build started from a
+fresh copy of the folder, without Gradle's build cache. Before, the second build found nothing left to compile.
 
-We have no new time for a whole Gradle build on GitHub's machine. The comparison there ran the plain build first, and the two builds
-after it found nothing left to compile.
+Windows hands over a path below the current folder as the handle of that folder and the rest of the path. The filter first
+stopped for each of them (21.7 s for the last row). Now it takes the folder's text from the process parameters and goes on as
+with a whole path. That text may lead through a link into the project, where the filter would call the path "outside". So the
+debugger looks at the first such request, asks Windows where the handle leads, and allows the shortcut only when both agree.
+Wine makes a whole path of a relative one before it reaches ntdll, so the test calls `NtOpenFile` itself.
+
+We compared 105 random runs under Wine, each with 70 opens, searches, checks and changes of folder, against a build without the
+shortcut. The reports were the same, 541 findings in all.
 
 The number of stops in that Gradle build went from 26,900 to 2,000. On Linux nothing changed: 100,000 checks of a missing file cost
 half a second more, and the tests of http-foundation take 19.2 seconds instead of 18.6.
+
+## A Gradle daemon that could not be reached, 0.3.6
+
+In one run on GitHub's machine, before the release, the build of PeerBanHelper ended with "Could not connect to the Gradle
+daemon". We could not make it happen again: 12 daemon starts one after the other and 17 with five at a time went through with
+the same program, except for one that did not finish within 120 seconds on the crowded machine.
+
+While looking for the reason we found a mistake in the filter. For a search it reads the folder's handle from the place where
+the last open put it. That place can lie on the stack of a thread that has ended, and a new thread may have its guard page
+there. Reading it takes the guard away, and that thread crashes when its stack grows. Now the filter reads only from the stack
+of its own thread. The test for this failed before the change. With the change, 12 daemon starts and three whole builds went
+through. We do not know that this was the reason for the failed run.
 
 ## What the audit for 0.3.6 found
 
