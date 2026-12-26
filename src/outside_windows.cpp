@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <iphlpapi.h>
 
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -66,11 +67,11 @@ void readTable(int family, std::vector<Connection>& out, bool (*local)(const Row
 std::vector<Connection> connections() {
   std::vector<Connection> out;
   readTable<MIB_TCPTABLE_OWNER_PID, MIB_TCPROW_OWNER_PID>(AF_INET, out, [](const MIB_TCPROW_OWNER_PID& r) {
-    return (r.dwRemoteAddr & 0xff) == 127;
+    return (r.dwRemoteAddr & 0xff) == 127 || r.dwRemoteAddr == r.dwLocalAddr;
   });
   readTable<MIB_TCP6TABLE_OWNER_PID, MIB_TCP6ROW_OWNER_PID>(AF_INET6, out, [](const MIB_TCP6ROW_OWNER_PID& r) {
     auto& a = *(const in6_addr*)r.ucRemoteAddr;
-    return IN6_IS_ADDR_LOOPBACK(&a) || (IN6_IS_ADDR_V4MAPPED(&a) && a.u.Byte[12] == 127);
+    return IN6_IS_ADDR_LOOPBACK(&a) || !std::memcmp(r.ucRemoteAddr, r.ucLocalAddr, sizeof r.ucLocalAddr) || (IN6_IS_ADDR_V4MAPPED(&a) && a.u.Byte[12] == 127);
   });
   return out;
 }

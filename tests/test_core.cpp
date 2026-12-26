@@ -195,7 +195,11 @@ static void rules() {
 
   // the ending comes from Windows, the rest of the name from the program
   touch("bin/tool.cmd");
+#ifdef _WIN32
   CHECK(noteAfter({ask("bin/tool.CMD", false)}) == "only the ending of a Windows command differs");
+#else
+  CHECK(noteAfter({ask("bin/tool.CMD", false)}).empty());   // nobody adds one there, so the program has it wrong
+#endif
   CHECK(noteAfter({ask("bin/Tool.CMD", false)}).empty());
   CHECK(noteAfter({ask("Bin/tool.cmd", false)}).empty());
 
@@ -229,6 +233,17 @@ static void rules() {
   twin = ask("assets/new/", false);
   twin.creates = true;
   CHECK(noteAfter({twin}).empty());
+
+  {
+    // --keep-going gave the program a file that was only a note. The miss before it is another matter.
+    Disk d(toUtf8(gRoot));
+    Recorder rec(d, {}, false);
+    rec.add(ask("inc/Config.h", false, true));
+    rec.add(ask("net/NuGet.Config", false));
+    rec.served(1);
+    rec.add(ask("inc2/Config.h", true));
+    CHECK(!rec.findings()[0].note.empty() && !rec.findings()[1].note.empty());
+  }
 
   Disk d(toUtf8(gRoot));
   Recorder rec(d, {"Assets/H*"}, false);

@@ -2,6 +2,17 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.10, 26 December
+
+- Windows: a name that was missing at first is checked again in programs that start later. Before, a file made under another case in
+  between went by with "no mismatch".
+- Windows: a wrong name in a folder search is no longer excused by an earlier search that had the whole path in small letters.
+- Windows: a link that names its target by another way to the project is followed. The same on Linux.
+- Linux: the path of a socket is compared, for `bind` and `connect`, and so is the program in the first line of a script.
+- Linux: a daemon behind a pipe made with `mkfifo` is noticed. On both systems, so is one that is reached at the machine's own address
+  and not at 127.0.0.1.
+- Linux: `tool.CMD` for `tool.cmd` is a mismatch. Only on Windows is it a note.
+
 ## 0.3.9, 26 December
 
 - Windows: a link that names its target in the wrong case is reported, as on Linux since 0.3.8.

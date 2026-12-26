@@ -31,7 +31,7 @@ static int number(int pid, const std::string& what) {
 
 bool watched(int pid) { return number(pid, "TracerPid:") == getpid(); }
 
-static bool startedUs(int pid) {
+bool startedUs(int pid) {
   for (int p = getpid(); p > 0; p = number(p, "PPid:"))
     if (p == pid) return true;
   return false;
@@ -93,6 +93,15 @@ bool startedWith(int pid, const std::string& folder) {
   return names(s.str(), folder);
 }
 
+// The system lets us bind only to an address of this machine.
+static bool isHere(sockaddr_storage to, size_t length) {
+  (to.ss_family == AF_INET ? ((sockaddr_in&)to).sin_port : ((sockaddr_in6&)to).sin6_port) = 0;   // any free one
+  int s = socket(to.ss_family, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  bool ok = s >= 0 && !bind(s, (const sockaddr*)&to, (socklen_t)length);
+  if (s >= 0) close(s);
+  return ok;
+}
+
 // The sockets a connect call would reach on this machine, as inode numbers.
 std::vector<std::string> listeners(int pid, const sockaddr_storage& to, size_t length) {
   std::vector<std::string> out;
@@ -131,20 +140,12 @@ std::vector<std::string> listeners(int pid, const sockaddr_storage& to, size_t l
     return out;
   }
   unsigned port = 0;
-  bool here = false;
   if (to.ss_family == AF_INET && length >= sizeof(sockaddr_in)) {
-    auto& a = (const sockaddr_in&)to;
-    port = ntohs(a.sin_port);
-    std::uint32_t ip = ntohl(a.sin_addr.s_addr);
-    here = ip >> 24 == 127 || !ip;
+    port = ntohs(((const sockaddr_in&)to).sin_port);
   } else if (to.ss_family == AF_INET6 && length >= sizeof(sockaddr_in6)) {
-    auto& a = (const sockaddr_in6&)to;
-    port = ntohs(a.sin6_port);
-    auto* b = a.sin6_addr.s6_addr;
-    here = IN6_IS_ADDR_LOOPBACK(&a.sin6_addr) || IN6_IS_ADDR_UNSPECIFIED(&a.sin6_addr) ||
-           (IN6_IS_ADDR_V4MAPPED(&a.sin6_addr) && (b[12] == 127 || !b[12]));
+    port = ntohs(((const sockaddr_in6&)to).sin6_port);
   }
-  if (!here || !port) return out;
+  if (!port || !isHere(to, length)) return out;
   char tail[8];
   std::snprintf(tail, sizeof tail, ":%04X", port);
   for (const char* table : {"net/tcp", "net/tcp6"}) {
@@ -162,6 +163,28 @@ bool holds(int pid, const std::string& inode) {
   for (fs::directory_iterator it(proc(pid, "fd"), ec), end; !ec && it != end; it.increment(ec))
     if (linkOf(it->path()) == "socket:[" + inode + "]") return true;
   return false;
+}
+
+bool holdsFile(int pid, const struct stat& file) {
+  std::error_code ec;
+  struct stat st;
+  for (fs::directory_iterator it(proc(pid, "fd"), ec), end; !ec && it != end; it.increment(ec))
+    if (!stat(it->path().c_str(), &st) && st.st_dev == file.st_dev && st.st_ino == file.st_ino) return true;
+  return false;
+}
+
+int sleeps(int tid) { return number(tid, "voluntary_ctxt_switches:"); }
+
+std::map<int, int> hanging(int pid) {
+  std::map<int, int> out;
+  std::error_code ec;
+  for (fs::directory_iterator it(proc(pid, "task"), ec), end; !ec && it != end; it.increment(ec)) {
+    std::ifstream f(it->path() / "wchan");
+    std::string where;
+    int tid = std::atoi(it->path().filename().c_str());
+    if (f >> where && where == "wait_for_partner") out[tid] = sleeps(tid);
+  }
+  return out;
 }
 
 std::vector<int> allProcesses() {

@@ -521,6 +521,44 @@ The tool then falls back by itself, so nothing in it knows about the test. It ru
 
 This is our Linux 6.18 with the notifications refused. We have still not seen an old kernel.
 
+## What the audit for 0.3.10 found
+
+Each of these had a test that failed first.
+
+- Windows: names that are missing under every spelling are kept in a list, and a program that starts later gets a copy. When the run
+  made a file of that name in another case, the programs that were running learned it, but the name stayed in the list. So one
+  program looked for `New.dat`, a second one made `new.dat`, and a third one opened `New.dat` without a finding. We compared random
+  runs under Wine, each with four programs one after the other, with a build that remembers nothing. 0.3.9 had this mistake in one of
+  40. The new version gave the same reports in all 80, with 1,255 findings.
+- Windows: a search gives the handle of its folder, and we took the letters of the folder from the last request of that thread that
+  had stopped. The open right before the search may have gone by without a stop, so a wrong name could get the excuse of an older path
+  in small letters. Now only the open right before it counts.
+- A link with a whole path that goes to the project by another way, such as a drive made with `subst` or a link to the folder, was
+  not followed to its end.
+- Linux: the kernel opens the program in the first line of a script itself. `#!tools/Shell` for `tools/shell` ended with code 3 or 0
+  and without a finding. Now we read that line when the script starts, up to four scripts deep.
+- Linux: `bind` and `connect` with the path of a socket count as requests, with `--keep-going` as well.
+- Linux: `chown` through `fchownat` was taken for a call about the link itself.
+- Linux: a name that differs only in the ending of .com, .exe, .bat or .cmd was a note there too. Nobody adds such an ending there, so
+  the program has it wrong.
+- With `--keep-going`, a file that the program got under a note took away the explanation of an earlier miss.
+- A daemon that the program reaches at the machine's own address was not noticed, because we looked only for 127.0.0.1. On Linux we
+  try to bind a socket of our own to the address, which works only when it belongs to this machine. On Windows both ends of such a
+  connection have the same address.
+- Linux: a pipe made with `mkfifo` was not noticed either. When the program opens one, we look for the process that has it open. Most
+  daemons hang in `open` until a client comes, and then they have nothing open that we could see. So we remember who hangs there and
+  how often it slept, and whoever is awake afterwards was reached.
+
+Windows may give the number of the command to another process once the command has ended, and the exit code of that one would then
+have been taken for the command's. We could not provoke it with 400 short processes, but only the first end counts now.
+
+600 random runs on Linux gave the same reports as 0.3.9, with 8,043 findings. 16 projects from `tests/healthy.sh` ran there: 0
+mismatches, 5 notes, 2,330,212 requests, 526,986 of them inside the projects. flask, cobra, cakephp and python-dotenv stopped with an
+error of their own. On GitHub's Windows machine express, i18next, pdm, python-dotenv, tenacity and jc ran for up to 45 seconds each:
+0 mismatches, 695 notes, 176,773 requests, 102,033 of them inside. pdm and python-dotenv stopped with an error of their own there.
+
+We did not repeat the seven known bugs, because this version changes nothing about files that are opened under a wrong name on Linux.
+
 ## What the audit for 0.3.9 found
 
 Each of these had a test that failed first, except the last one.
@@ -719,8 +757,8 @@ test), so kernels before 6.6 should gain little. We have not tried one.
   very short visit to the project can escape us.
 - Windows: `os.path.normcase` on a relative path leaves no trace, so opening the result counts as a wrong name.
 - Windows: a program that only asks for the attributes of a link gets those of the link, so a wrong target stays unseen there.
-- Linux: the path of a socket in the file system is not compared, neither for `bind` nor for `connect`. The same goes for the
-  interpreter in the first line of a script, which the kernel opens itself.
+- Linux: the path of a socket is not compared when it is given to `sendto` or `sendmsg`.
+- Linux: a daemon behind a pipe made with `mkfifo` escapes us when it is busy with something else while the program opens the pipe.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.
 - What a process that was running before the watch opens is not seen. "Work given to a running daemon" says when the run
   tells you so and when it cannot.

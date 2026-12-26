@@ -98,6 +98,7 @@ void Recorder::explain(Process& p, const std::string& path) {
 
 std::string Recorder::add(Request r) {
   ++requests_;
+  waits_ = false;
   Process& p = processes_[r.process];
   ++p.requests;
   while (!p.recent.empty() && p.requests - p.recent.front().at > kSearchWindow) p.recent.pop_front();
@@ -110,8 +111,9 @@ std::string Recorder::add(Request r) {
   if (covered) s = disk_.look(r.path, r.creates, r.follows);
   // Windows also finds what a link names in other letters. Linux does not.
   Spelling next = s;
-  for (int links = 0; next.kind == Spelling::Exact && disk_.covers(next.behindLink) && links < 40; ++links) {
-    std::string to = next.behindLink;
+  for (int links = 0; next.kind == Spelling::Exact && !next.behindLink.empty() && links < 40; ++links) {
+    std::string to = disk_.throughRoot(next.behindLink);
+    if (!disk_.covers(to)) break;
     next = disk_.look(to, r.creates, r.follows);
     if (next.kind != Spelling::CaseOnly) continue;
     r.link = r.path;
@@ -181,7 +183,7 @@ std::string Recorder::add(Request r) {
   std::string harmless;
   if (s.rewritten || (!s.changedRoot.empty() && r.given && !r.given(s.changedRoot))) harmless = "the program rewrites whole paths in one case";
   else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
-  else if (commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
+  else if (kOpensAnyCase && commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
   else if (nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";
   else if (r.checkOnly && everyLetterTurned(asked, e.f.real) &&
            std::any_of(made_.begin(), made_.end(), [&](auto& m) { return m.first == e.f.real; }))
@@ -198,6 +200,7 @@ std::string Recorder::add(Request r) {
   }
   p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
                       toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests, kOpensAnyCase && !r.checkOnly});
+  waits_ = true;
   return s.real;
 }
 

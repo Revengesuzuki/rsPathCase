@@ -195,7 +195,6 @@ class Debugger {
   WatchResult result_;
   std::unordered_map<DWORD, Process> processes_;
   std::unordered_map<DWORD, HANDLE> threads_;
-  std::unordered_map<DWORD, std::string> lastPath_;   // per thread, inside the project
   struct FolderOpen { DWORD process; Request q; };
   std::unordered_map<DWORD, FolderOpen> folderOpens_;   // per thread, not reported yet
   struct PipeOpen { ULONG64 result, back; };          // where the handle goes, and the address the call returns to
@@ -318,6 +317,7 @@ void Debugger::remember(Process& p, const Request& q) {
     know(hash, false);
     std::string folded = foldCase(q.path.substr(disk_.root().size()));
     while (!folded.empty() && folded.back() == '/') folded.pop_back();
+    missing_.erase(folded);   // a program that starts later gets this list
     for (auto it = missing_.lower_bound(folded + '/'); it != missing_.end() && it->first.starts_with(folded + '/'); it = missing_.erase(it))
       know(it->second, false);
     made_.emplace_back(now, folded);
@@ -510,16 +510,15 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
     std::string folder = one ? folderOf(p.handle, args[0]) : "";
     auto opened = folderOpens_.find(tid);
     bool same = opened != folderOpens_.end() && foldCase(opened->second.q.path) == foldCase(folder);
+    std::string typed = same ? opened->second.q.path : "";   // the handle no longer knows how the folder was asked for
     reportFolder(p, tid, same ? &w : nullptr);
     if (!one) return;
     if (folder.empty()) return;
     path = folder + "/" + narrow(w);
-    // The handle no longer knows how the folder was asked for. The open just before it does.
-    const std::string& last = lastPath_[tid];
-    if (foldCase(last) == foldCase(folder)) {
-      std::string changed = changedRoot(last, disk_.root());
-      if (wholePathRewritten(last + "/" + narrow(w), disk_.root()) || (!changed.empty() && !given(p, changed)))
-        path = last + "/" + narrow(w);
+    if (same) {
+      std::string changed = changedRoot(typed, disk_.root());
+      if (wholePathRewritten(typed + "/" + narrow(w), disk_.root()) || (!changed.empty() && !given(p, changed)))
+        path = typed + "/" + narrow(w);
     }
   } else {
     ObjectAttributes oa;
@@ -541,8 +540,6 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
     }
   }
   if (path.empty()) return;
-  if (c.attributesArg >= 0 && disk_.covers(path))
-    lastPath_[tid] = path.back() == '/' ? path.substr(0, path.size() - 1) : path;
 
   Request q;
   q.path = path;
@@ -717,7 +714,6 @@ WatchResult Debugger::run() {
       case EXIT_THREAD_DEBUG_EVENT:
         reportFolder(processes_[e.dwProcessId], e.dwThreadId, nullptr);
         threads_.erase(e.dwThreadId);
-        lastPath_.erase(e.dwThreadId);
         pipeOpens_.erase(e.dwThreadId);
         break;
       case EXIT_PROCESS_DEBUG_EVENT:
@@ -727,13 +723,12 @@ WatchResult Debugger::run() {
           ++it;
           if (ours) reportFolder(processes_[e.dwProcessId], tid, nullptr);
         }
-        if (e.dwProcessId == pi.dwProcessId) {
+        if (e.dwProcessId == pi.dwProcessId && !mainGone) {   // Windows soon gives the number to another one
           result_.exitCode = (int)e.u.ExitProcess.dwExitCode;
           mainGone = Clock::now();
           asked = requests();
         }
         threads_.erase(e.dwThreadId);
-        lastPath_.erase(e.dwThreadId);
         pipeOpens_.erase(e.dwThreadId);
         if (FilterPage* page = processes_[e.dwProcessId].page) UnmapViewOfFile(page);
         processes_.erase(e.dwProcessId);
