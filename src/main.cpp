@@ -77,9 +77,10 @@ static int run(const std::vector<std::string>& args) {
 
   Report report = makeReport(o, disk, recorder, result);
   std::fflush(stdout);
-  std::fputs(asText(report).c_str(), stderr);
+  // The program may have left its last line open.
+  std::fputs(("\n" + asText(report)).c_str(), stderr);
   if (o.github) {
-    // The program may have left its last line open, and GitHub only reads commands at the start of one.
+    // GitHub only reads commands at the start of a line.
     std::string marks = asAnnotations(report);
     if (!marks.empty()) std::fputs(("\n" + marks).c_str(), stdout);
     std::fflush(stdout);
