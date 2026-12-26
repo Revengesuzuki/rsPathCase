@@ -12,7 +12,8 @@ Windows support works and moved into 0.1. The first three points of 0.2 are done
 0.3.7 halves the stops of a whole Gradle build on Windows and is fast in large folders.
 0.3.8 sees programs that Windows starts by a whole path, broken links on Linux, and runs npm on Windows.
 0.3.9 sees such links on Windows too, and its slower way for old kernels is tested.
-0.3.10 checks the paths of sockets and the first line of scripts on Linux. 0.3.11 has the fixes of one more audit. Next: audit.
+0.3.10 checks the paths of sockets and the first line of scripts on Linux. 0.3.11 has the fixes of one more audit.
+0.3.12 has those of an audit of the report, the options and the action. Next: audit.
 
 ## The job
 
