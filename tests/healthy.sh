@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Runs the tool on healthy open-source projects. Any mismatch here is a false alarm.
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
-# NAME may also be "first", "picked", "next", "extra", "ruby", "systems" or "games" for one of the lists below.
+# NAME may also be "first", "picked", "next", "extra", "ruby", "systems", "games", "sockets" or
+# "asan" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time, and
 # with the program in OLD if that is set. Each of these runs starts from the folder as the setup left it.
 # LIMIT=240 stops every project after that many seconds, whatever the list says.
 # SETUP_LIMIT=900 gives each setup that long. Compiling gems on Windows needs it.
-# WORKDIR gets table.md and details.txt.
+# WORKDIR gets table.md and details.txt. Running it again with the same WORKDIR starts from the setup, because a build that is
+# there already would have nothing left to ask for.
 # Needs git, cmake, ninja, python, node, cargo, go, ruby, dotnet and maven for the full list, and for "systems" also php,
 # composer, a JDK, autoconf, automake, libtool and make. "games" needs python, LÖVE 11.5, a JDK and a screen with OpenGL, for
 # which Xvfb is enough. http-foundation needs PHP 8.4.
@@ -17,10 +19,11 @@ export PIP_BREAK_SYSTEM_PACKAGES=1 PIP_DISABLE_PIP_VERSION_CHECK=1 SDL_VIDEODRIV
 export CI=1 GIT_TERMINAL_PROMPT=0 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 shell=$BASH
 if command -v cygpath > /dev/null; then shell=$(cygpath -w "$BASH"); fi   # plain "bash" would start WSL
-names=() repos=() versions=() setups=() commands=() limits=()
+names=() repos=() versions=() setups=() commands=() limits=() known=" "
 
 # project NAME REPO VERSION SETUP COMMAND [LIMIT]
 project() {
+  known+="$list $1 "
   if [ "$wanted" != "  " ] && [[ "$wanted" != *" $1 "* && "$wanted" != *" $list "* ]]; then return; fi
   names+=("$1") repos+=("$2") versions+=("$3") setups+=("$4") commands+=("$5") limits+=("${LIMIT:-${6:-150}}")
 }
@@ -36,8 +39,7 @@ start_again() {
 
 prepare() {
   local dir="$work/${names[$1]}"
-  if [ -e "$dir.ready" ]; then return; fi
-  rm -rf "$dir"
+  rm -rf "$dir" "$dir".{fresh,ready,row,why,json}   # an old result must not pass for a new one
   # Submodules with a relative address need the remote, and Composer reads the version from the name of the branch.
   { git init -q "$dir" && cd "$dir" && git remote add origin "https://github.com/${repos[$1]}" &&
       timeout 200 git fetch -q --depth 1 origin "${versions[$1]}" &&
@@ -314,6 +316,48 @@ pick gradle quartz-scheduler/quartz 25e4884408db5b862a86e202f0a526abb0f696aa
 pick gradle PBH-BTN/PeerBanHelper c3464654628a78e9ddc3ce488cbb9f5cc4df5778
 pick gradle hibernate/hibernate-orm e83f757b370b4666827ef7a1659d6907e0784b71
 
+# Programs that talk through Unix sockets, and C and C++ projects built with AddressSanitizer, picked on 26 December 2026 for the
+# rules that 0.3.11 has on Linux. Here the tests run and not only the build. docs/NOTES.md has the rule. It was fixed before the
+# first run. Needs redis-server, dbus-daemon, and on Ubuntu libacl1-dev, libboost-dev, libexpat1-dev, libdbus-1-dev, bindgen,
+# openjdk-17-jdk-headless and openjdk-25-jdk-headless.
+list=sockets
+project reactor-netty reactor/reactor-netty 5965e15ebbd8b698ea16ca85d4be61ab99761529 './gradlew --no-daemon :reactor-netty-core:testClasses' \
+  './gradlew --no-daemon :reactor-netty-core:test' 120
+project iceoryx2 eclipse-iceoryx/iceoryx2 7c84394296474018eb425ccdaaaced7e0264a422 'cargo test --no-run -p iceoryx2-cal' \
+  'cargo test --offline -p iceoryx2-cal' 120
+project iceoryx eclipse-iceoryx/iceoryx 9f9fb0d359f1805cdd38006c8aba6af6dbc2209e \
+  'cmake -S iceoryx_meta -B out -DBUILD_TEST=ON -DCCACHE=OFF && cmake --build out --parallel 4' \
+  'cd out && for t in hoofs/test/*_moduletests hoofs/test/*_integrationtests posh/test/*_moduletests; do "$t"; done' 120
+project broadcast-channel pubkey/broadcast-channel 2d9efe6a74058cb0875a0a2054b4a5ac8020650b 'npm install --legacy-peer-deps --no-audit --no-fund' \
+  'npm run test:node' 120
+project agoo ohler55/agoo b747882d15847711233f209cb9b03da3efe178bd \
+  'gem install oj minitest rack && cd ext/agoo && ruby extconf.rb && make -j4' 'cd test && sh ./tests.sh' 120
+project immortal immortal/immortal 4e917a0ed22d3ba3f398e65b5d967e30da874b02 'go mod download' 'go test ./...' 120
+project dbus-broker bus1/dbus-broker 2956b5d381deeea709c53d02f10e799e50e44f4b \
+  'meson setup out -Dlauncher=false -Dreference-test=true && ninja -C out' 'meson test -C out' 120
+project socket-proxy wollomatic/socket-proxy 09e1d8513bb02cb7ba62128199512e8a0bfad43a 'go mod download' 'go test ./...' 120
+project junixsocket kohlschutter/junixsocket 5046afe59c9ae21a55cab70f314e3fafe12ce31a \
+  'mvn -B -q install -DskipTests -Dretrolambda=false -pl junixsocket-core -am' 'mvn -B test -Dretrolambda=false -Dmaven.test.failure.ignore=true -pl junixsocket-core -am' 120
+
+list=asan
+checked() {
+  project "${1#*/}" "$1" "$2" "cmake -S . -B out -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS=-fsanitize=address -DCMAKE_CXX_FLAGS=-fsanitize=address ${3:-} &&
+    cmake --build out --parallel 4" 'ctest --test-dir out --output-on-failure' 120
+}
+checked OpenMathLib/OpenBLAS 9ccac2dc6eaa8459723463ec5e495ca34db91a60 -DNOFORTRAN=1
+checked espeak-ng/espeak-ng a3fe2e259d8d3b47441454a11dae2a531ff60018
+checked uber/h3 41ee4ef6497b65bc670002cfd3b2fafdf3427a16
+checked redis/hiredis 19a4db2a35f566e1d3f515b11d031020e090bd2f
+checked nanomsg/nanomsg 73e89d2ca28d11cbd39bb15e8d2e1edeb7eec68a
+checked lballabio/QuantLib 9e995ba5dd561efac84c52935e3418df62ce23b4
+checked libcpr/cpr 6687de938c4334bb7c9442a2c3c8931ce0d59d38 -DCPR_BUILD_TESTS=ON
+checked bblanchon/ArduinoJson 7d842ebd45cabd908f0ea5575a590e44a8b05700
+checked uxlfoundation/oneTBB ad6a3a59dc385370a9a648b5e78fbb47c759e26c
+checked microsoft/GSL 34fc1fbabd64fa702013ec34322a1dca4923232f
+
+for n in $wanted; do
+  if [[ "$known" != *" $n "* ]]; then echo "no project or list is called $n" >&2; exit 2; fi
+done
 in_turn 4 prepare
 in_turn "${JOBS:-1}" measure
 {

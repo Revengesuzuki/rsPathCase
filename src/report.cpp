@@ -152,7 +152,7 @@ std::string asAnnotations(const Report& r) {
   size_t shown = 0, bad = 0;
   for (auto& f : r.findings) bad += f.note.empty();
   for (auto& f : r.findings) {
-    if (!f.note.empty() || shown == 10) break;   // GitHub shows ten per step
+    if (!f.note.empty() || (bad > 10 && shown == 9)) break;   // GitHub shows ten per step, and the last one says how many are left
     ++shown;
     s += "::error title=Wrong letter case::" + escaped(f.program) + " asked for " + escaped(f.asked) +
          (f.link.empty() ? "" : " through the link " + escaped(f.link)) + ", on disk it is " + escaped(f.real) + "\n";
@@ -164,11 +164,11 @@ std::string asAnnotations(const Report& r) {
 }
 
 // Code spans keep file names from turning into Markdown or HTML.
-static std::string cell(const std::string& s) {
+static std::string code(const std::string& s, bool inTable) {
   std::string out;
   size_t run = 0, longest = 0;
   for (char c : printable(s)) {
-    if (c == '|') out += '\\';
+    if (c == '|' && inTable) out += '\\';
     run = c == '`' ? run + 1 : 0;
     longest = std::max(longest, run);
     out += c;
@@ -186,14 +186,15 @@ std::string asSummary(const Report& r) {
     size_t row = 0;
     for (auto& f : r.findings) {
       if (!f.note.empty() || row++ == 100) break;
-      s += "| " + cell(f.asked) + " | " + cell(f.real) + " | " + cell(f.program) + " |\n";
+      s += "| " + code(f.asked, true) + (f.link.empty() ? "" : " through the link " + code(f.link, true)) + " | " +
+           code(f.real, true) + " | " + code(f.program, true) + " |\n";
     }
     if (bad > 100) s += "\n" + std::to_string(bad - 100) + " more in the log.\n";
   } else {
     s += "No mismatch in the files this run asked for (" + plural(r.inRoot, "request", "requests") + ").\n";
   }
   if (r.timedOut) s += "\nThe program was stopped after " + plural(r.timeLimit, "second", "seconds") + ".\n";
-  for (auto& why : r.incomplete) s += "\nIncomplete run: " + cell(why) + "\n";
-  for (auto& hint : r.hints) s += "\nNot checked: " + cell(hint) + "\n";
+  for (auto& why : r.incomplete) s += "\nIncomplete run: " + code(why, false) + "\n";
+  for (auto& hint : r.hints) s += "\nNot checked: " + code(hint, false) + "\n";
   return s + "\n";
 }

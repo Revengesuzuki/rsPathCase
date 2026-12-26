@@ -499,6 +499,49 @@ wanted to know whether that makes false alarms.
   GitHub's machine. It used 0.3.8, so that it checks the new rule for started programs too. 4 hit the time limit of 60 seconds
   and 3 stopped with an error of their own. PeerBanHelper did not end with the message about its daemon.
 
+## Unix sockets and AddressSanitizer, 0.3.11: what we will measure
+
+Written on 26 December 2026, before anything in this list ran. The setups were repaired later, see the next section. 0.3.10 and 0.3.11 gave Linux many new rules: paths of sockets, paths
+below `/proc/self` and open folders, the first line of scripts, links that are followed only sometimes, and programs built with
+AddressSanitizer. None of the lists so far was chosen for them, and most C and C++ projects there were only built. Here the tests
+run. The names and commits are in `tests/healthy.sh`, lists `sockets` and `asan`. None of them is in an earlier list.
+
+- `sockets`: GitHub's search results by stars for the topics `unix-socket`, `unix-domain-socket` and `ipc`, with at least 200 stars, a
+  push since June 2026, at least a year old, not archived, not above 100 MB, and with code of their own that opens a Unix socket. The
+  first nine. Left out: what needs a browser, a desktop, hardware, ptrace or bpf, the running server of another project, or a
+  library that Ubuntu 24.04 does not have.
+- `asan`: the search from the list `picked` (3,000 to 9,000 stars), the first five in C and the first five in C++ that have a
+  `CMakeLists.txt` with tests for CTest and are not above 100 MB. Left out: emulators, desktop programs, hardware, drivers, AI models and
+  projects that need large libraries of their own. The setup builds them with `-fsanitize=address`, and only the tests are watched.
+- The program is built from the source of 0.3.11. Every project gets 120 seconds, and its setup 15 minutes.
+- A project counts when at least 100 requests were inside its folder. The others are named, but not counted.
+- We look at every mismatch by hand, as before, and at every "incomplete" that is not the project's own exit code. A failing test is
+  run again without the tool.
+- The goal is the one from the plan: a false alarm in at most 1 of 20 projects that count.
+
+## Unix sockets and AddressSanitizer, 0.3.11: what came out
+
+| Linux | Projects that count | Requests | Inside the projects | False alarms |
+|---|--:|--:|--:|--:|
+| `sockets` | 8 | 864,326 | 272,013 | 0 |
+| `asan` | 6 | 744,544 | 607,319 | 0 |
+
+No false alarm, so the goal is met. The only note was right: espeak-ng checks for a voice `annie`, and the file is `Annie`.
+
+- iceoryx made 42 requests inside its folder and hiredis 68, so they do not count. OpenBLAS cannot be compiled with AddressSanitizer on
+  our machine. QuantLib and oneTBB were not built after 15 minutes.
+- Five setups failed at first, and that was ours: missing packages, two missing versions of Java, an npm that is stricter than the project
+  expects, and Maven's server, which turned us away again. iceoryx only needed more time. We repaired the setups, not the list. The
+  commands of reactor-netty and junixsocket had to change as well, because they fetch things for the tests.
+- espeak-ng, immortal, cpr and dbus-broker ended with an error of their own, and end with it without the tool too. One test of espeak-ng,
+  two of immortal and one of cpr fail here. dbus-broker passes its 23 tests, and then Meson stops. h3 and reactor-netty hit the time limit.
+- No run was called incomplete because of a daemon.
+- strace counted `bind` and `connect` calls with the path of a socket: about 3,000 each in nanomsg and broadcast-channel, 367 in iceoryx,
+  262 in iceoryx2, 100 in immortal, 22 in hiredis, 18 in agoo and 15 in socket-proxy. Only nanomsg has its sockets in its own
+  folder. The others use `/tmp`, so for them this says that the rules for daemons stay quiet, and nothing about the names.
+- junixsocket skipped 172 of its 280 tests, because its native part was not built for our machine. dbus-broker made no such call at all.
+- No program built with AddressSanitizer failed because of the tool.
+
 ## Kernels without notifications, 0.3.9
 
 Before Linux 5.19 the tool stops the program with ptrace at every call. No test had ever used that way, because our kernels are
@@ -520,6 +563,28 @@ The tool then falls back by itself, so nothing in it knows about the test. It ru
 | the same inside | 0.04 | 1.2 | 7.2 |
 
 This is our Linux 6.18 with the notifications refused. We have still not seen an old kernel.
+
+## What the audit for 0.3.12 found
+
+This one was about the report, the options, the action and `tests/healthy.sh`. Each point was shown by a test or a run that failed
+first, except where it says otherwise.
+
+- GitHub shows ten marks for a step. With eleven mismatches or more we printed ten and then "n more in the log" as the eleventh, which
+  nobody ever saw. Now the tenth says it.
+- The table on the run page named the file behind a link and not the link. The report in the log always named both.
+- On the run page a `|` got a backslash outside of tables too, where it is shown. We gave 18,000 random texts to cmark-gfm,
+  GitHub's own Markdown program. 4,236 came out changed before, none after.
+- `?` in `--ignore` took one byte, so `?.png` did not match `é.png`.
+- When a daemon was started with the project's name in its command, the report mentions it. That did not work when the name went the
+  other way to the project, through a link. And `/home/me/game(2)` counted as `/home/me/game`.
+- The action built the tool with the flags the job had set for its own project. With `CXXFLAGS=-m32` or a toolchain for another
+  system that cannot work, and with `DESTDIR` the finished program went somewhere else. The last one ended with code 127.
+- The action took `keep-going: yes` for false without a word. Now it is an error. An empty `root` is the default.
+- `tests/healthy.sh` with a folder of an earlier run measured builds that were done already: 351 requests inside a small project instead
+  of 970. With `PLAIN` it deleted the project and measured nothing. When the tool could not start, it could have shown the numbers
+  of the run before. A name with a typing mistake was left out silently. We do not know whether an earlier number in this file
+  came from such a second run.
+- Building for 32 bits stops with one clear line now. We have no machine to show the old one.
 
 ## What the audit for 0.3.11 found
 

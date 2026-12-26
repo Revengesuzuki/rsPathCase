@@ -296,6 +296,15 @@ int main(int argc, char** argv) {
   const std::string link = (work.parent_path() / "link").string();
   o = ask("open " + link + "/Assets/Hero.png open Assets/tree.png", "--root ../link");
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  // a server that was started with the project's name, by either way to it
+  fs::current_path(work.parent_path());
+  outside("serve \"port5=" + work.string() + "\"");
+  outside("serve \"port6=" + link + "\"");
+  fs::current_path(work);
+  for (const char* port : {"../port5", "../port6"}) {
+    o = ask("open Assets/hero.png tell n:" + std::string(port) + " tell q:" + port, "--root ../link");
+    SEE(o, o.code == 0 && has(o.text, "already running in this project"));
+  }
   fs::current_path(link);
   setenv("PWD", link.c_str(), 1);   // as a shell does
   o = ask("open " + link + "/Assets/Hero.png open " + link + "/Assets/tree.png open " + work.string() + "/assets/hero.png");

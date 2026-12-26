@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
 #include "check.hpp"
+#include "outside.hpp"
 #include "report.hpp"
 
 namespace fs = std::filesystem;
@@ -22,6 +24,9 @@ static void globs() {
   CHECK(!globMatch("", "a"));
   CHECK(globMatch(".git/*", ".git/CoNfIg"));
   CHECK(!globMatch("*.PNG", "a.png"));
+  // a letter outside A to Z takes two bytes or more, but it is one letter
+  CHECK(globMatch("a/?.png", "a/\xc3\xa9.png") && globMatch("*?", "\xe2\x82\xac"));
+  CHECK(!globMatch("??.png", "\xc3\xa9.png") && !globMatch("*??", "\xc3\xa9"));
 }
 
 static void otherWay() {
@@ -29,6 +34,12 @@ static void otherWay() {
   CHECK(d.throughRoot("/way/link/Assets/Hero.png") == at("Assets/Hero.png"));
   CHECK(d.throughRoot("/way/x/../link//Assets/Hero.png") == at("Assets/Hero.png"));
   CHECK(d.throughRoot("/way/link2/Assets") == "/way/link2/Assets" && d.throughRoot("/way/link/../x") == at("../x"));
+}
+
+static void commandLines() {
+  CHECK(names("java -Dx=/a/game", "/a/game") && names("sh -c 'cd /a/game;ls'", "/a/game") && names(std::string("x\0/a/game\0y", 11), "/a/game"));
+  CHECK(!names("java /a/game2", "/a/game") && !names("java /a/game(2)/x", "/a/game") && !names("x /a/game+old", "/a/game"));
+  CHECK(!names("x /a/game\xc3\xa9", "/a/game") && names("x /a/game2 /a/game", "/a/game"));
 }
 
 static void spelling() {
@@ -308,16 +319,24 @@ static void github() {
   std::string s = asAnnotations(r);
   CHECK(s == "::error title=Wrong letter case::p asked for a%250A::x\\x0a|`b, on disk it is A\n");
   CHECK(asSummary(r).find("| `` a%0A::x\\x0a\\|`b `` | ` A ` | ` p ` |") != std::string::npos);
-  for (int i = 0; i < 11; ++i) r.findings.push_back({"n", "N", "openat", "p", 1, ""});
-  s = asAnnotations(r);
-  CHECK(s.find("::2 more in the log") != std::string::npos);
+  auto marks = [&] {
+    std::string s = asAnnotations(r);
+    return std::count(s.begin(), s.end(), '\n');
+  };
+  for (int i = 0; i < 9; ++i) r.findings.push_back({"n", "N", "openat", "p", 1, ""});
+  CHECK(marks() == 10 && asAnnotations(r).find("more in the log") == std::string::npos);
+  for (int i = 0; i < 2; ++i) r.findings.push_back({"n", "N", "openat", "p", 1, ""});
+  CHECK(marks() == 10 && asAnnotations(r).find("::3 more in the log") != std::string::npos);   // GitHub drops an eleventh
   r.findings.clear();
   r.findings.push_back({"a/Hero.png", "a/hero.png", "openat", "p", 1, "", "a/link.png"});
   CHECK(asAnnotations(r) == "::error title=Wrong letter case::p asked for a/Hero.png through the link a/link.png, on disk it is a/hero.png\n");
+  CHECK(asSummary(r).find("| ` a/Hero.png ` through the link ` a/link.png ` | ` a/hero.png ` |") != std::string::npos);
   r.findings.clear();
   CHECK(asAnnotations(r).empty());
   r.incomplete.push_back("why");
   CHECK(asAnnotations(r) == "::error title=Incomplete run::why\n");
+  r.incomplete[0] = "a|b is a 32-bit program";
+  CHECK(asSummary(r).find("Incomplete run: ` a|b is") != std::string::npos);   // only a table needs a backslash there
   r.timedOut = true;
   r.timeLimit = 5;
   CHECK(asSummary(r).find("stopped after 5 seconds") != std::string::npos);
@@ -350,6 +369,7 @@ int main() {
   touch("Foo.js");
   globs();
   otherWay();
+  commandLines();
   spelling();
   freshFiles();
   rewritten();

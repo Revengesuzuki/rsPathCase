@@ -29,11 +29,19 @@ static bool extended(const std::string& path, const std::string& asked) {
 }
 
 bool globMatch(const std::string& p, const std::string& t) {
+  // One letter may take several bytes. A name that is no UTF-8 goes byte by byte.
+  auto next = [&](size_t at) {
+    size_t n = 1;
+    if ((unsigned char)t[at] >= 0xc0)
+      while (n < 4 && at + n < t.size() && ((unsigned char)t[at + n] & 0xc0) == 0x80) ++n;
+    return at + n;
+  };
   size_t i = 0, j = 0, star = std::string::npos, mark = 0;
   while (j < t.size()) {
     if (i < p.size() && p[i] == '*') { star = i++; mark = j; }
-    else if (i < p.size() && (p[i] == '?' || p[i] == t[j])) { ++i; ++j; }
-    else if (star != std::string::npos) { i = star + 1; j = ++mark; }
+    else if (i < p.size() && p[i] == '?') { ++i; j = next(j); }
+    else if (i < p.size() && p[i] == t[j]) { ++i; ++j; }
+    else if (star != std::string::npos) { i = star + 1; j = mark = next(mark); }
     else return false;
   }
   while (i < p.size() && p[i] == '*') ++i;
