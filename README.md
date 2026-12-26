@@ -73,7 +73,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.9
+- uses: Revengesuzuki/rsPathCase@v0.3.10
   with:
     run: python3 game.py
 ```
