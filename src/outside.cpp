@@ -7,7 +7,8 @@ bool names(const std::string& text, const std::string& folder) {
   if (folder.size() < 2) return false;
   for (size_t i = text.find(folder); i != std::string::npos; i = text.find(folder, i + 1)) {
     size_t end = i + folder.size();
-    if (end == text.size() || !std::strchr("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.", text[end]) || !text[end]) return true;
+    // What may follow in a command line. Anything else belongs to the name of another folder, such as "game(2)". A NUL counts too.
+    if (end == text.size() || std::strchr("/\\ \t\n:;,\"'`=)]}&|<>", text[end])) return true;
   }
   return false;
 }
@@ -24,7 +25,8 @@ void Outside::reached(int pid) {
   known(pid);
   std::string name = nameOf(pid);
   if (name.empty()) return;   // gone already
-  peers_[pid] = {name, born, !before_[pid].ties.empty() || startedWith(pid, disk_.root())};
+  peers_[pid] = {name, born, !before_[pid].ties.empty() || startedWith(pid, disk_.root()) ||
+                                 (disk_.hasOtherWay() && startedWith(pid, disk_.theOtherWay(disk_.root())))};
   open_.insert(pid);
 }
 
