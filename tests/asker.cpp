@@ -272,6 +272,17 @@ static bool tell(char what, const std::string& note) {
   return ok;
 }
 
+#ifndef _WIN32
+// Waits, and then one process after the other until the end: each starts the next one and ends. Whoever kills them one by one
+// comes too late. Both times in milliseconds.
+static void hop(int wait, int end) {
+  signal(SIGTERM, SIG_IGN);
+  usleep(wait * 1000);
+  for (auto begin = std::chrono::steady_clock::now(); std::chrono::steady_clock::now() - begin < std::chrono::milliseconds(end - wait);)
+    if (fork()) _exit(0);
+}
+#endif
+
 static void act(const std::string& verb, const std::string& arg) {
   bool ok = true;
   if (verb == "open") ok = can(arg, "rb");
@@ -299,7 +310,18 @@ static void act(const std::string& verb, const std::string& arg) {
     t.join();
   }
   else if (verb == "exit") { std::fflush(stdout); std::exit(std::atoi(arg.c_str())); }
-  else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
+  else if (verb == "fill") {   // folder:count
+    size_t c = arg.find(':');
+    for (int i = std::atoi(arg.c_str() + c + 1); i > 0; --i) ok = can(arg.substr(0, c) + "/f" + std::to_string(i), "wb");
+  } else if (verb == "await") {   // asked:made, asks for the one until a thread has made the other
+    size_t c = arg.find(':');
+    std::atomic<bool> there = false;
+    std::thread maker([&] { std::this_thread::sleep_for(std::chrono::milliseconds(200)); can(arg.substr(c + 1), "wb"); there = true; });
+    std::error_code ec;
+    while (!there) ok |= std::filesystem::exists(arg.substr(0, c), ec);
+    maker.join();
+    ok = std::filesystem::exists(arg.substr(0, c), ec);
+  } else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
 #ifdef _WIN32
   else if (verb == "load") ok = LoadLibraryW(std::filesystem::absolute(arg).make_preferred().c_str());
   else if (verb == "below") ok = openBelow(currentFolder(), std::filesystem::path(arg).wstring());
@@ -347,6 +369,7 @@ static void act(const std::string& verb, const std::string& arg) {
     ok = ask(std::filesystem::path(arg).c_str(), 3, info, sizeof info);
   }
 #else
+  else if (verb == "hop") hop(std::atoi(arg.c_str()), std::atoi(arg.c_str() + arg.find(':') + 1));
   else if (verb == "notify") { int fd = inotify_init1(IN_CLOEXEC); ok = inotify_add_watch(fd, arg.c_str(), IN_CREATE) >= 0; close(fd); }
   else if (verb == "literal") ok = can("Assets/Hero.png", "rb");   // the string is in read-only memory
   else if (verb == "fork") {
