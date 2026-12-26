@@ -10,6 +10,7 @@ rsPathCase runs your program, watches every file it asks for, and tells you whic
 ```console
 $ python3 game.py
 $ rspathcase -- python3 game.py
+
 mismatch  asked for  assets/Tree.png
           on disk    assets/tree.png
           openat by python3, 1 time
@@ -28,6 +29,7 @@ Windows and ends up with two files on Linux.
 
 ```console
 $ rspathcase -- python3 save.py
+
 mismatch  asked for  Save.dat
           on disk    save.dat
           openat by python3, 1 time
@@ -62,6 +64,8 @@ rspathcase --time-limit 30 --keep-going -- ./mygame
 a program that quits at the first missing file still shows you the rest. Leave it off for compilers, because a header
 search would then stop in the wrong folder. It works on Linux only; Windows does not need it.
 
+On Linux it also finds a link whose target is spelled wrong, and names the link in the report.
+
 By default only files under the current folder count. `--root DIR` picks another folder, `--ignore "old/*"` skips paths,
 `--json FILE` writes the report for other programs, and `--help` lists everything.
 
@@ -69,7 +73,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.7
+- uses: Revengesuzuki/rsPathCase@v0.3.8
   with:
     run: python3 game.py
 ```
@@ -110,6 +114,8 @@ requests. Read the notes once.
 - 32-bit programs, and anything inside a container or chroot. The report says so and the exit code is 3.
 - Letters outside A to Z. `É.png` and `é.png` count as different files.
 - Searches with a pattern, such as `*.PNG` on Windows. A search for one name is checked.
+- On Windows, a link whose target is spelled wrong.
+- On Windows, the name of the command you give to rsPathCase itself. The programs that it starts are checked.
 - On Windows, the folder part of a path that leaves the current folder and comes straight back in.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there.
 
@@ -152,7 +158,7 @@ not show: Python's `pkg_resources` in a virtual environment on Windows.
 The games only showed their first screen or their demo, because nobody played them. In one more program, which is not in the
 table, the tool found a real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.7 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.8 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects, and
 [docs/NOTES.md](docs/NOTES.md) has the details.
 
