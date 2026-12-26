@@ -425,6 +425,17 @@ bool Debugger::onBreakpoint(Process& p, DWORD tid, ULONG64 at) {
   return false;
 }
 
+// Closing a bad or protected handle only returns an error. When the program is debugged, ntdll raises an exception as well,
+// and programs that do not expect it die: Java did, in every Gradle daemon. The program's own exceptions come from elsewhere.
+bool onlyForDebuggers(const EXCEPTION_RECORD& x) {
+  constexpr DWORD kNotClosable = 0xc0000235;
+  if (x.ExceptionCode != (DWORD)EXCEPTION_INVALID_HANDLE && x.ExceptionCode != kNotClosable) return false;
+  static const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");   // at the same address in every process
+  HMODULE from = nullptr;
+  return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)x.ExceptionAddress, &from) && from == ntdll;
+}
+
 BOOL WINAPI ignoreCtrl(DWORD type) { return type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT; }
 
 WatchResult Debugger::run() {
@@ -538,6 +549,8 @@ WatchResult Debugger::run() {
           else if (!p.started) { p.started = true; answer = DBG_CONTINUE; }
         } else if (x.ExceptionCode == EXCEPTION_SINGLE_STEP) {
           if (onReturn(p, e.dwThreadId, (ULONG64)x.ExceptionAddress)) answer = DBG_CONTINUE;
+        } else if (onlyForDebuggers(x)) {
+          answer = DBG_CONTINUE;
         } else if (x.ExceptionCode == 0x4000001f) {   // the same for 32-bit programs
           answer = DBG_CONTINUE;
         }
