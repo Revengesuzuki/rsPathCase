@@ -512,6 +512,19 @@ address. Each of these could make a false alarm.
 - A project counts when at least 100 requests were inside its folder. We look at every mismatch by hand.
 - The goal is the one from the plan: a false alarm in at most 1 of 20 projects that count.
 
+## Sockets inside the project, and the slower way, 0.3.12: what we will measure
+
+Written on 26 December 2026, before the tool saw any of the four new projects. Of the projects with sockets that we have measured, only
+nanomsg puts them into its own folder. In the others the rules for the path of a socket had nothing to look at.
+
+- A new list `inside` in `tests/healthy.sh`, chosen by hand, because no search on GitHub finds such projects: valkey, curl, ovs and
+  rsyslog. We read their test scripts and saw that each makes its sockets below its own folder. We first ran the tests without the tool, to get
+  the setups right.
+- The lists `sockets` and `asan` again with the way for kernels without notifications, which only ran on 17 other projects so far. OpenBLAS,
+  QuantLib and oneTBB are left out, because they did not get ready last time. The new list runs both ways.
+- 120 seconds for each project, and at least 100 requests inside its folder to count. strace counts the calls with the path of a socket.
+- We look at every mismatch and every "incomplete" by hand. The goal is the one from the plan.
+
 ## Unix sockets and AddressSanitizer, 0.3.11: what we will measure
 
 Written on 26 December 2026, before anything in this list ran. The setups were repaired later, see the next section. 0.3.10 and 0.3.11 gave Linux many new rules: paths of sockets, paths
