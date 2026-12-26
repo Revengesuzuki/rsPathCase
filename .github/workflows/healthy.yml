@@ -69,7 +69,7 @@ jobs:
           mkdir -p /d/a/php
           for e in curl exif fileinfo gd intl mbstring openssl pdo_sqlite sodium sqlite3 xsl zip; do echo "extension=$e"; done > /d/a/php/more.ini
           { echo 'PHP_INI_SCAN_DIR=D:\a\php'; echo "JAVA_HOME=$JAVA_HOME_21_X64"; } >> "$GITHUB_ENV"
-          mkdir -p ~/.gradle; echo "org.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_25_X64" >> ~/.gradle/gradle.properties
+          mkdir -p ~/.gradle; echo "org.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64,JAVA_HOME_25_X64" >> ~/.gradle/gradle.properties
           PHP_INI_SCAN_DIR='D:\a\php' php -m | tr '\r\n' '  '; php --version
       - name: Prepare LÖVE
         if: inputs.love
