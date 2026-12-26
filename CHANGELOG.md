@@ -2,6 +2,18 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.11, 26 December
+
+- Linux: a run is no longer called incomplete when a process is killed while it asks for a file. Test runners and `timeout` do that.
+- Linux: with `--keep-going` the tool could hang for good when a process was killed at the wrong moment.
+- Linux: paths such as `/proc/self/cwd/Assets/Hero.png` and `/proc/self/fd/3/Hero.png` are checked.
+- Linux: with `--root` and the real folder, paths through the link that the shell stands in are recognized.
+- Linux: `ln -L` follows links, and `openat2` can treat a folder as "/". The tool knows both now.
+- Linux: `sendto` with the path of a socket is checked, and a daemon that takes single messages is noticed.
+- A daemon that ends during the run is no longer mixed up with a later process that got its number.
+- Linux: programs built with AddressSanitizer no longer end with an error. Their leak check is switched off, because it cannot work in
+  a watched program.
+
 ## 0.3.10, 26 December
 
 - Windows: a name that was missing at first is checked again in programs that start later. Before, a file made under another case in
