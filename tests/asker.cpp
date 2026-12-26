@@ -244,7 +244,7 @@ static bool serve(const std::string& note, const std::string& project, bool name
 static bool tell(char what, const std::string& note) {
   std::string address;
   for (int i = 0; i < 1000 && address.empty(); ++i) {
-    std::ifstream(note) >> address;
+    { std::ifstream f(note); std::getline(f, address); }   // a folder may have a space in its name
     if (address.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 #ifdef _WIN32
@@ -386,6 +386,14 @@ static void act(const std::string& verb, const std::string& arg) {
   else if (verb == "statfs") { struct statfs f; ok = !statfs(arg.c_str(), &f); }
   else if (verb == "xattr") ok = listxattr(arg.c_str(), nullptr, 0) >= 0 || errno != ENOENT;
   else if (verb == "label") ok = !setxattr(arg.c_str(), "user.x", "1", 1, 0) || errno != ENOENT;
+  // Only numbers, because older headers do not know the last two. Where the kernel does not know them either, the name still counts.
+  else if (verb == "handle") {
+    alignas(8) unsigned room[34] = {128};
+    int mount;
+    ok = !syscall(SYS_name_to_handle_at, AT_FDCWD, arg.c_str(), room, &mount, 0) || errno != ENOENT;
+  }
+  else if (verb == "tree") ok = syscall(428, AT_FDCWD, arg.c_str(), 0) >= 0 || errno != ENOENT;
+  else if (verb == "attr") { long room[8]; ok = !syscall(468, AT_FDCWD, arg.c_str(), room, 24, 0) || errno != ENOENT; }
   else if (verb == "literal") ok = can("Assets/Hero.png", "rb");   // the string is in read-only memory
   else if (verb == "fork") {
     std::fflush(stdout);

@@ -4,12 +4,21 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 #include "check.hpp"
 #ifndef _WIN32
 #include <stdlib.h>
 #include <sys/wait.h>
+#ifdef __linux__
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <cerrno>
+#include <cstddef>
+#endif
 #else
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -83,7 +92,30 @@ static std::string foldedPath(std::string s) {
 #define SEE(o, x) do { bool ok = (x); CHECK(ok && #x); \
   if (!ok) std::printf("%s\nexit %d\n%s%s%s\n", #x, (o).code, (o).program.c_str(), (o).text.c_str(), (o).json.c_str()); } while (0)
 
+#ifdef __linux__
+// From here on seccomp hands out no notifications, as on a kernel before 5.5. Every program we start inherits that.
+static bool pretendOldKernel() {
+  sock_filter f[] = {
+      BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)),
+      BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_seccomp, 0, 3),
+      BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, args[1])),
+      BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, SECCOMP_FILTER_FLAG_NEW_LISTENER, 0, 1),
+      BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EINVAL),
+      BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+  };
+  sock_fprog p{std::size(f), f};
+  if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p)) return false;
+  return syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_NEW_LISTENER, nullptr) && errno == EINVAL;
+}
+#endif
+
 int main(int argc, char** argv) {
+#ifdef __linux__
+  if (argc == 5 && std::string(argv[4]) == "old") {
+    if (!pretendOldKernel()) return 2;
+    --argc;
+  }
+#endif
   if (argc != 4) return 2;
   gTool = fs::absolute(argv[1]).string();
   gAsker = fs::absolute(argv[2]).string();
@@ -145,6 +177,8 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1);
 
   o = ask("open Assets/Hero.png", "--ignore \"Assets/*\"");
+  SEE(o, o.code == 0 && has(o.json, "\"requests_ignored\": 1"));
+  o = ask("open Assets/Hero.png", "--ignore \"./Assets/*\"");
   SEE(o, o.code == 0 && has(o.json, "\"requests_ignored\": 1"));
 #ifdef _WIN32
   o = ask("open Assets/Hero.png", "--ignore \"Assets\\*\"");   // the way people write it there
@@ -269,6 +303,25 @@ int main(int argc, char** argv) {
   o = ask("start tools/Helper.exe");
   SEE(o, o.code == 1 && has(o.program, "Helper.exe yes") && count(o.json, kBad) == 1);
   SEE(o, has(o.json, "\"asked\": \"tools/Helper.exe\", \"on_disk\": \"tools/helper.exe\"") && has(o.json, "\"program\": \"asker.exe\""));
+  // a link that names its target wrongly works here and not on Linux
+  std::error_code no;
+  fs::create_symlink("Hero.png", "Assets/link.png", no);
+  if (no) {
+    std::puts("no links here, their tests are left out");   // Wine
+  } else {
+    fs::create_symlink("tree.png", "Assets/good.png");
+    fs::create_directory_symlink("assets", "art");
+    fs::create_symlink(work / "Assets" / "TREE.png", "Assets/whole.png");
+    o = ask("open Assets/link.png open Assets/link.png");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\", \"on_disk\": \"Assets/hero.png\""));
+    SEE(o, has(o.program, "link.png yes") && has(o.json, "\"link\": \"Assets/link.png\"") && has(o.json, "\"times\": 2"));
+    o = ask("open Assets/whole.png");
+    SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/TREE.png\""));
+    o = ask("stat art/tree.png find art/tree.png");
+    SEE(o, o.code == 1 && has(o.json, "\"asked\": \"assets/tree.png\", \"on_disk\": \"Assets/tree.png\""));
+    o = ask("open Assets/good.png open Assets/good.png remove Assets/link.png remove art");   // removing a link does not follow it
+    SEE(o, o.code == 0 && count(o.json, kNote) == 0 && has(o.program, "remove art yes"));
+  }
   // a command that is a script, such as npm
   fs::create_directories("my tools");
   std::ofstream("my tools/greet.cmd") << "@echo hello %*\r\n@exit /b 5\r\n";
@@ -414,6 +467,10 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets/tree.png\", \"on_disk\": \"Assets/tree.png\""));
   o = ask("open Assets/link.png", "--keep-going");   // no letter in the asked name would help
   SEE(o, o.code == 1 && has(o.program, "link.png no"));
+  o = ask("tree Assets/link.png attr Assets/link.png");   // both follow links
+  SEE(o, o.code == 1 && has(o.json, "\"times\": 2"));
+  o = ask("open Assets/hero.png handle Assets/link.png");   // this one does not
+  SEE(o, o.code == 0);
   o = ask("open Assets/broken.png open Assets/hero.png");
   SEE(o, o.code == 0 && count(o.json, kNote) == 0);
   o = run("", "sh -c 'ls -l Assets art; readlink Assets/link.png; rm Assets/link.png art Assets/broken.png'");   // about the links themselves
@@ -426,6 +483,9 @@ int main(int argc, char** argv) {
   SEE(o, has(o.program, "literal x yes"));
   o = ask("thread .//Assets/./Hero.png at ./Assets/:.//Hero.png", "--keep-going");
   SEE(o, has(o.program, "at ./Assets/:.//Hero.png yes"));
+
+  o = run("--keep-going", "sh -c 'mkdir -p ../elsewhere; cd ../elsewhere && exec \"$0\" open ../project/Assets/Hero.png' \"" + gAsker + "\"");   // back in from outside
+  SEE(o, o.code == 1 && has(o.program, "Hero.png yes"));
 
   // the right name in one place does not excuse the wrong one in another
   o = ask("open Assets/Hero.png open Assets/hero.png", "--keep-going");
@@ -483,6 +543,12 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0 && number(o.json, "requests_under_root") >= 4);
   o = ask("statfs Assets/Hero.png xattr Assets/TREE.png label Assets/HERO.png", "--keep-going");
   SEE(o, o.code == 1 && count(o.program, " yes") == 3);
+  o = ask("handle Assets/Hero.png tree Assets/TREE.png attr assets");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 3);
+  o = ask("handle Assets/hero.png tree Assets/tree.png attr Assets handle Assets/none.png");
+  SEE(o, o.code == 0 && number(o.json, "requests_under_root") >= 4);
+  o = ask("handle Assets/Hero.png tree Assets/TREE.png attr Assets/HERO.png", "--keep-going");
+  SEE(o, o.code == 1 && count(o.program, " yes") == 3);
   o = ask("open Assets/hero.png crash x");
   SEE(o, o.code == 3 && has(o.text, "signal 11"));
   o = ask("open Assets/hero.png daemon busy");
@@ -495,6 +561,24 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 3);
   o = ask("open Assets/hero.png tell n:../socket tell q:../socket");   // it still watches the folder
   SEE(o, o.code == 0 && has(o.text, "already running in this project"));
+
+  // the client's way to the socket need not be the server's, and folders have spaces
+  fs::create_directory("../a daemon");
+  fs::create_directory_symlink("a daemon", "../var");
+  fs::current_path(work.parent_path());
+  outside("named \"a daemon/socket=project\"");
+  fs::current_path(work);
+  o = ask("open Assets/hero.png tell \"w:../a daemon/socket\"");
+  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  for (const char* way : {"../a daemon/socket.s", "../var/socket.s"}) {
+    std::ofstream("../way") << fs::absolute(way).lexically_normal().string();
+    o = ask("open Assets/hero.png tell w:../way");
+    SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+    std::ofstream("../way") << way;
+    o = ask("open Assets/hero.png tell w:../way");
+    SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  }
+  ask("tell q:../way");
 
   // a process that starts while the others are stopped has to go as well
   for (int i = 0; i < 4; ++i) {
