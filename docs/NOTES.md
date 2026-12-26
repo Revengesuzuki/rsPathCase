@@ -499,6 +499,19 @@ wanted to know whether that makes false alarms.
   GitHub's machine. It used 0.3.8, so that it checks the new rule for started programs too. 4 hit the time limit of 60 seconds
   and 3 stopped with an error of their own. PeerBanHelper did not end with the message about its daemon.
 
+## Windows with 0.3.12: what we will measure
+
+Written on 26 December 2026, before the run. Windows was last measured with 0.3.8. Since then it follows links with a wrong target, checks
+missing names again in programs that start later, no longer excuses some folder searches, and looks for daemons at the machine's own
+address. Each of these could make a false alarm.
+
+- 14 projects from the lists in `tests/healthy.sh`, at the same commits: flask, commander.js, googletest, ripgrep, cobra, rake, node-glob,
+  jsoncpp, gorush, dlss-swapper, alertmanager, CAP, php-code-coverage and traccar. None of them was in the run with 0.3.8. We took at
+  least one for each language and build system that has got ready on that machine before, and looked at nothing else.
+- One run of "Healthy projects on Windows" with the program from the release files of 0.3.12 and 60 seconds for each project.
+- A project counts when at least 100 requests were inside its folder. We look at every mismatch by hand.
+- The goal is the one from the plan: a false alarm in at most 1 of 20 projects that count.
+
 ## Unix sockets and AddressSanitizer, 0.3.11: what we will measure
 
 Written on 26 December 2026, before anything in this list ran. The setups were repaired later, see the next section. 0.3.10 and 0.3.11 gave Linux many new rules: paths of sockets, paths
