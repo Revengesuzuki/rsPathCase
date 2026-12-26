@@ -2,6 +2,14 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.8, 26 December
+
+- Windows: a program that is started under a wrong name is reported. When its whole path was given, nobody saw it before.
+- Windows: scripts such as `npm` can be the command. Before, `rspathcase -- npm test` could not start.
+- Linux: a link that names its target in the wrong case is reported. Before, the run could end with "no mismatch".
+- Linux: `statfs` and the calls for extended attributes are watched.
+- The report starts on a line of its own when the program left its last line open.
+
 ## 0.3.7, 26 December
 
 - Many new files in one folder no longer slow the tool down: 20,000 of them on Linux took 89 seconds and take 0.4 now.
