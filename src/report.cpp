@@ -63,6 +63,7 @@ std::string asText(const Report& r) {
     s += "asked for  " + printable(f.asked) + "\n";
     s += "          on disk    " + printable(f.real) + "\n";
     s += "          " + f.call + " by " + printable(f.program) + ", " + plural(f.times, "time", "times") + "\n";
+    if (!f.link.empty()) s += "          through a link, as " + printable(f.link) + "\n";
     if (!f.note.empty()) s += "          " + f.note + "\n";
     if (f.second) s += "          on Linux this makes a second file\n";
   }
@@ -128,6 +129,7 @@ std::string asJson(const Report& r) {
          ", \"on_disk\": " + quote(f.real) + ", \"call\": " + quote(f.call) + ", \"program\": " + quote(f.program) +
          ", \"times\": " + std::to_string(f.times);
     if (!f.note.empty()) s += ", \"why\": " + quote(f.note);
+    if (!f.link.empty()) s += ", \"link\": " + quote(f.link);
     if (f.second) s += ", \"second_file\": true";
     s += "}";
   }

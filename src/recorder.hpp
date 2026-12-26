@@ -21,6 +21,7 @@ struct Request {
   bool creates = false;     // would make the file if its folder were there
   bool loads = false;       // Windows itself opens a library for the program
   bool starts = false;      // Windows itself opens a program to run it, so a right name here explains nothing
+  std::string link;         // what the program asked for, when a link led from there to path
   std::string from;         // the old name when this is the new name of a rename
   bool found = false;       // the system found something under that name
   std::function<bool(const std::string&)> given;   // did the program get this spelling of a folder from outside
@@ -31,6 +32,7 @@ struct Finding {
   std::string call, program;
   std::uint64_t times = 0;
   std::string note;         // empty for a mismatch, otherwise why it is harmless
+  std::string link;         // the path that led there through a link
   bool second = false;      // made a new file next to one that differs only in case
 };
 

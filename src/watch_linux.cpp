@@ -420,8 +420,13 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
     q.call = c.name;
     q.checkOnly = c.does == Check;
     q.found = exists(q.path, follow);
-    if (!q.found)
-      if (std::string to = behindLinks(q.path); to != q.path && disk_.covers(to)) q.path = to;
+    if (!q.found) {
+      std::string to = behindLinks(q.path);
+      if (to != q.path && disk_.covers(to)) {
+        q.link = q.path;
+        q.path = to;
+      }
+    }
     std::string real = recorder_.add(q);
 
     // After an exec there is no memory left to put the name back into, and deleting is not ours to help with.
