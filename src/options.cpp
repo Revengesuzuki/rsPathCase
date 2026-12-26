@@ -52,7 +52,12 @@ Options parseOptions(const std::vector<std::string>& args) {
     if (value.empty()) { o.error = a + " needs a value"; return o; }
     if (a == "--root") o.root = value;
     else if (a == "--json") o.json = value;
-    else if (a == "--ignore") o.ignore.push_back(value);
+    else if (a == "--ignore") {
+#ifdef _WIN32
+      for (char& c : value) if (c == '\\') c = '/';   // the report has slashes, people type both
+#endif
+      o.ignore.push_back(value);
+    }
     else {
       int n = 0;
       auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), n);

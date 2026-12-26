@@ -608,6 +608,7 @@ WatchResult Tracer::run() {
       onExit(tid);
       continue;
     }
+    if (killed) kill(tid, SIGKILL);   // it started while we stopped the others
 
     if (calls_ >= 0) onReturn(tid);
     int sig = WSTOPSIG(st), event = st >> 16;

@@ -107,15 +107,16 @@ std::string Recorder::add(const Request& r) {
   Spelling s;
 #ifdef _WIN32
   // Windows finds the file either way, so the listing has the last word.
-  if (covered) s = disk_.look(r.path);
+  if (covered) s = disk_.look(r.path, r.creates);
   bool good = s.kind == Spelling::Exact;
 #else
   // On a case-sensitive disk a path that was found is spelled right.
-  if (covered && !r.found) s = disk_.look(r.path);
+  if (covered && !r.found) s = disk_.look(r.path, r.creates);
   bool good = r.found;
 #endif
 
   right_ = good;
+  missing_ = covered && !good && s.kind == Spelling::Missing;
   while (!made_.empty() && requests_ - made_.front().second > kProbeWindow) made_.pop_front();
   if (covered && r.creates && s.kind != Spelling::CaseOnly) made_.push_back({disk_.shorten(r.path), requests_});
 

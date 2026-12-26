@@ -14,6 +14,8 @@
 #include <bit>
 #include <chrono>
 #include <cstring>
+#include <deque>
+#include <map>
 #include <optional>
 
 #ifndef FILE_DIRECTORY_FILE
@@ -52,16 +54,18 @@ struct FilterPage {
   volatile ULONG outside, inside;    // requests that went by without a stop
   ULONG rootBytes, listen;
   volatile ULONG64 current;          // the current folder's handle, when its text can be trusted
-  unsigned char unused[0x28];
+  volatile ULONG sockets;            // how many the program opened
+  unsigned char unused[0x24];
   unsigned char pending[256];        // per thread slot, not zero when we want its next call
   ULONG64 opened[256], folded[256], exact[256];
   wchar_t root[(0x2000 - 0x1940) / sizeof(wchar_t)];
-  ULONG64 known[4096];               // right names
+  ULONG64 known[1 << 15];            // names that need no look
 };
 static_assert(offsetof(FilterPage, rootBytes) == 8 && offsetof(FilterPage, listen) == 12 && offsetof(FilterPage, current) == 16 &&
+              offsetof(FilterPage, sockets) == 0x18 &&
               offsetof(FilterPage, pending) == 0x40 &&
               offsetof(FilterPage, opened) == 0x140 && offsetof(FilterPage, folded) == 0x940 && offsetof(FilterPage, exact) == 0x1140 &&
-              offsetof(FilterPage, root) == 0x1940 && offsetof(FilterPage, known) == 0x2000 && sizeof(FilterPage) == 0xa000);
+              offsetof(FilterPage, root) == 0x1940 && offsetof(FilterPage, known) == 0x2000 && sizeof(FilterPage) == 0x42000);
 
 // The two hashes of a name below the project folder, as filter_windows.s makes them.
 struct NameHash {
@@ -73,7 +77,7 @@ struct NameHash {
     }
   }
   static void add(ULONG64& h, ULONG64 c) { h = std::rotl(h ^ c, 23) * 0x5bd1e995; }
-  size_t place() const { return folded >> 52; }
+  size_t place() const { return folded >> 49; }
 };
 
 std::wstring wide(const std::string& s) {
@@ -128,6 +132,8 @@ std::string plainPath(std::wstring w) {
   return slashed(w);
 }
 
+using Clock = std::chrono::steady_clock;
+
 class Debugger {
  public:
   Debugger(const WatchOptions& o, const Disk& d, Recorder& r) : options_(o), disk_(d), recorder_(r), outside_(d) {}
@@ -143,6 +149,7 @@ class Debugger {
     ULONG64 code = 0;        // where the filter is in the program
     FilterPage* page = nullptr;
     ULONG outside = 0, inside = 0;   // how much of the page's numbers the recorder knows
+    ULONG sockets = 0;
     std::string start;       // command line, program and environment, read when first needed
   };
 
@@ -157,7 +164,9 @@ class Debugger {
   void arm(Process& p);
   bool addFilter(Process& p);
   void catchUp(Process& p);
+  void know(const NameHash& hash, bool harmless);
   void remember(Process& p, const Request& q);
+  void lookAround(Clock::time_point now);
   std::uint64_t requests();
   void expectNext(Process& p, DWORD tid, int by) { if (p.page) p.page->pending[(tid >> 2) & 255] += (unsigned char)by; }
   void onRename(Process& p, const CONTEXT& ctx);
@@ -187,6 +196,9 @@ class Debugger {
   std::unordered_map<DWORD, FolderOpen> folderOpens_;   // per thread, not reported yet
   struct PipeOpen { ULONG64 result, back; };          // where the handle goes, and the address the call returns to
   std::unordered_map<DWORD, PipeOpen> pipeOpens_;     // per thread
+  std::map<std::string, NameHash> missing_;           // in small letters, only those that the pages know
+  std::deque<std::pair<Clock::time_point, std::string>> made_;   // files and folders of the last moments, in small letters
+  Clock::time_point renamed_{}, socket_{}, nextLook_{};
   int nextId_ = 0;
 };
 
@@ -236,6 +248,7 @@ bool Debugger::addFilter(Process& p) {
   std::replace(root.begin(), root.end(), L'/', L'\\');
   std::copy(root.begin(), root.end(), p.page->root);
   // With two ways to the project the filter cannot tell what lies outside. Zero makes it stop every time.
+  for (auto& [name, hash] : missing_) p.page->known[hash.place()] = hash.exact;
   p.page->rootBytes = disk_.hasOtherWay() ? 0 : (ULONG)(root.size() * sizeof(wchar_t));
 
   // A jump reaches two gigabytes.
@@ -256,28 +269,64 @@ void Debugger::catchUp(Process& p) {
   recorder_.pass(p.id, outside - p.outside, inside - p.inside);
   p.outside = outside;
   p.inside = inside;
+  if (p.sockets != p.page->sockets) {
+    p.sockets = p.page->sockets;
+    socket_ = Clock::now();
+    nextLook_ = std::min(nextLook_, socket_);
+  }
 }
 
-// A name that was right needs no second look, until a file appears that differs from it in case.
+// Asking Windows for all connections takes milliseconds. A program connects soon after it made the socket, so that is when we
+// ask often.
+void Debugger::lookAround(Clock::time_point now) {
+  if (now < nextLook_) return;
+  findPeers(outside_, [this](int pid) { return processes_.count((DWORD)pid) > 0; });
+  auto after = Clock::now();
+  Clock::duration pause = now - socket_ < std::chrono::seconds(2) ? std::chrono::milliseconds(20) : std::chrono::milliseconds(1000);
+  nextLook_ = after + std::max(pause, (after - now) * 10);
+}
+
+void Debugger::know(const NameHash& hash, bool harmless) {
+  for (auto& [pid, p] : processes_)
+    if (p.page) p.page->known[hash.place()] = harmless ? hash.exact : 0;
+}
+
+// A name that was right needs no second look, and neither does one that is missing under every spelling. That ends when a file
+// appears that differs from it in case, or a folder above it.
 void Debugger::remember(Process& p, const Request& q) {
   if (p.page) p.page->listen = recorder_.waiting(p.id);
+  auto now = Clock::now();
+  constexpr auto kCallTakes = std::chrono::seconds(2);   // we see a call before it runs, and the file is there only after it
   bool right = recorder_.wasRight();
   if (right && q.creates) return;
   if (!q.from.empty()) {   // a folder may have a new name now, and everything in it
     for (auto& [pid, other] : processes_)
       if (other.page) std::memset(other.page->known, 0, sizeof other.page->known);
+    missing_.clear();
+    renamed_ = now;
     return;
   }
-  if (!right && !q.creates) return;
   std::wstring name = wide(q.path.substr(disk_.root().size()));
   std::replace(name.begin(), name.end(), L'/', L'\\');
   while (!name.empty() && name.back() == L'\\') name.pop_back();
   NameHash hash(name);
-  if (right) {
+  if (q.creates) {
+    know(hash, false);
+    std::string folded = foldCase(q.path.substr(disk_.root().size()));
+    while (!folded.empty() && folded.back() == '/') folded.pop_back();
+    for (auto it = missing_.lower_bound(folded + '/'); it != missing_.end() && it->first.starts_with(folded + '/'); it = missing_.erase(it))
+      know(it->second, false);
+    made_.emplace_back(now, folded);
+    while (now - made_.front().first > kCallTakes) made_.pop_front();
+  } else if (right) {   // only this process: the recorder wants to know who used the real name
     if (p.page) p.page->known[hash.place()] = hash.exact;
-  } else {
-    for (auto& [pid, other] : processes_)
-      if (other.page) other.page->known[hash.place()] = 0;
+  } else if (recorder_.wasMissing() && now - renamed_ > kCallTakes) {
+    std::string folded = foldCase(q.path.substr(disk_.root().size()));
+    while (!made_.empty() && now - made_.front().first > kCallTakes) made_.pop_front();
+    for (auto& [when, made] : made_)
+      if (folded.starts_with(made) && (folded.size() == made.size() || folded[made.size()] == '/')) return;
+    know(hash, true);
+    missing_.insert_or_assign(folded, hash);
   }
 }
 
@@ -461,6 +510,7 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
         trustCurrent(p, oa.root, folder);
       }
     } else {
+      if (foldCase(narrow(w.substr(0, 11))) == "\\device\\afd") socket_ = nextLook_ = Clock::now();
       path = disk_.throughRoot(plainPath(w));
       ULONG64 back = 0;
       if (c.accessArg >= 0 && w.size() > 9 && foldCase(narrow(w.substr(0, 9))) == "\\??\\pipe\\" &&
@@ -560,7 +610,6 @@ WatchResult Debugger::run() {
   CloseHandle(pi.hProcess);
   SetConsoleCtrlHandler(ignoreCtrl, TRUE);
 
-  using Clock = std::chrono::steady_clock;
   auto begin = Clock::now(), checked = begin;
   std::optional<Clock::time_point> mainGone;
   std::uint64_t asked = 0;   // requests when the main program ended
@@ -579,7 +628,8 @@ WatchResult Debugger::run() {
     }
 
     if (now - checked >= std::chrono::milliseconds(20)) {
-      findPeers(outside_, [this](int pid) { return processes_.count((DWORD)pid) > 0; });
+      for (auto& [pid, p] : processes_) catchUp(p);
+      lookAround(now);
       outside_.check();
       checked = now;
     }
@@ -603,6 +653,11 @@ WatchResult Debugger::run() {
         DWORD n = 2048;
         if (QueryFullProcessImageNameW(p.handle, 0, buf, &n)) p.program = toUtf8(std::filesystem::path(buf).filename());
         if (e.u.CreateProcessInfo.hFile) CloseHandle(e.u.CreateProcessInfo.hFile);
+        if (stopped) {   // it started while we stopped the others
+          p.armed = true;
+          TerminateProcess(p.handle, 1);
+          break;
+        }
         BOOL is32 = FALSE;
         if (IsWow64Process(p.handle, &is32) && is32) {
           p.armed = true;

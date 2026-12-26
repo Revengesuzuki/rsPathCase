@@ -1,5 +1,6 @@
 // Finds out how a path is really spelled on disk.
 #pragma once
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -54,7 +55,8 @@ class Disk {
   bool covers(const std::string& path) const;
   // Path relative to the root, "." and ".." folded away.
   std::string shorten(const std::string& path) const;
-  Spelling look(const std::string& path);
+  // Say so when the program is about to make this file, so the listing of its folder can go on without being read again.
+  Spelling look(const std::string& path, bool creates = false);
 
   // Some disks open Hero.png and hero.png as the same file.
   // Returns false when the answer could not be worked out.
@@ -63,12 +65,14 @@ class Disk {
  private:
   struct Listing {
     std::int64_t stamp;   // when it last changed, in the units of the system
+    bool settled;         // and that was long enough ago
+    std::chrono::steady_clock::time_point until;   // a large one may be used this long, whatever changed
     std::unordered_set<std::string> names;
     std::unordered_map<std::string, std::string> folded;
   };
   enum Match { None, Same, OtherCase };
   // Looks for one name in a folder. Sets real for OtherCase.
-  Match find(const std::string& dir, const std::string& name, std::string& real);
+  Match find(const std::string& dir, const std::string& name, std::string& real, bool creates);
 
   std::string root_, foldedRoot_, otherWay_;
   std::unordered_map<std::string, Listing> cache_;

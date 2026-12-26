@@ -51,7 +51,9 @@ class Recorder {
     inRoot_ += inside;
     processes_[process].requests += outside + inside;
   }
-  bool wasRight() const { return right_; }   // the last request that add() saw
+  // About the last request that add() saw. Missing means that no letter case would have helped.
+  bool wasRight() const { return right_; }
+  bool wasMissing() const { return missing_; }
   bool waiting(int process) const {
     auto it = processes_.find(process);
     return it != processes_.end() && !it->second.recent.empty();
@@ -92,7 +94,7 @@ class Recorder {
   std::unordered_map<int, Process> processes_;
   std::deque<std::pair<std::string, std::uint64_t>> made_;   // files the run made lately, and at which request
   std::uint64_t requests_ = 0, inRoot_ = 0, ignored_ = 0;
-  bool right_ = false;
+  bool right_ = false, missing_ = false;
 };
 
 bool globMatch(const std::string& pattern, const std::string& text);   // * and ?

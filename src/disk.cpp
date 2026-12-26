@@ -162,7 +162,10 @@ std::string Disk::throughRoot(const std::string& path) const {
 #else
   bool there = under(path, otherWay_);
 #endif
-  return there ? root_ + path.substr(otherWay_.size()) : path;
+  if (there) return root_ + path.substr(otherWay_.size());
+  if (isNormal(path)) return path;
+  std::string clean = normal(path);   // "/way/x/../link"
+  return isNormal(clean) && throughRoot(clean) != clean ? throughRoot(clean) : path;
 }
 
 bool Disk::covers(const std::string& path) const {
@@ -226,46 +229,81 @@ static bool eachName(const fs::path& dir, F&& found) {
 }
 #endif
 
-Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real) {
-  fs::path native = forSystem(dir);
-  std::int64_t stamp = 0;
-  // A folder changed moments ago can change again within one clock tick, so it is read but not kept.
-  bool keep = false;
-  if (!changedAt(native, stamp, keep)) return None;
-  auto it = cache_.find(dir);
-  std::string wanted = foldCase(name);
-
-  if (it == cache_.end() || it->second.stamp != stamp) {
-    Listing fresh;
-    fresh.stamp = stamp;
-    Match match = None;
-    bool read = eachName(native, [&](std::string found) {
-      if (!keep) {
-        if (found == name) { match = Same; return false; }
-        // With several candidates the first in byte order wins, so reports are stable.
-        if (found.size() == name.size() && foldCase(found) == wanted && (match == None || found < real)) {
-          match = OtherCase;
-          real = found;
-        }
-        return true;
-      }
-      auto [f, first] = fresh.folded.try_emplace(foldCase(found), found);
-      if (!first && found < f->second) f->second = found;
-      fresh.names.insert(std::move(found));
-      return true;
-    });
-    if (!read) return None;
-    if (!keep) return match;
-    it = cache_.insert_or_assign(dir, std::move(fresh)).first;
-  }
-  if (it->second.names.count(name)) return Same;
-  auto hit = it->second.folded.find(wanted);
-  if (hit == it->second.folded.end()) return None;
-  real = hit->second;
-  return OtherCase;
+// Asks the system for this one name. A folder can hold thousands, and a build that fills it changes it all the time.
+static bool there(const fs::path& dir, const std::string& name, std::string& real) {
+#ifdef _WIN32
+  if (name.find_first_of("*?<>\"") != std::string::npos) return false;
+  WIN32_FIND_DATAW d;
+  HANDLE h = FindFirstFileExW((dir / toNative(name)).c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr, 0);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  FindClose(h);
+  real = toUtf8(fs::path(d.cFileName));   // the way it is on the disk, or the long form of "HEROPI~1.PNG"
+  return true;
+#else
+  std::error_code ec;
+  real = name;
+  return fs::exists(fs::symlink_status(dir / name, ec));
+#endif
 }
 
-Spelling Disk::look(const std::string& path) {
+Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real, bool creates) {
+  using Clock = std::chrono::steady_clock;
+  fs::path native = forSystem(dir);
+  bool exists = there(native, name, real);
+  if (exists && real == name) return Same;
+  std::string wanted = foldCase(name);
+#ifdef _WIN32   // a folder can be set to tell letters apart, and then the listing may still have the exact name
+  if (!exists || foldCase(real) != wanted) return None;
+#endif
+  std::int64_t stamp = 0;
+  // A folder changed moments ago can change again within one clock tick.
+  bool settled = false;
+  if (!changedAt(native, stamp, settled)) return None;
+  auto it = cache_.find(dir);
+  for (bool again = false;; again = true) {
+    bool current = it != cache_.end() && !again && it->second.settled && it->second.stamp == stamp;
+    // Reading a large folder for every new file would take longer than the build. An old listing knows the names that the run
+    // added since, and it is never older than twenty times what reading it cost.
+    bool enough = it != cache_.end() && !again && it->second.names.size() >= 256 && Clock::now() < it->second.until;
+    if (!current && !enough) {
+      Listing fresh;
+      fresh.stamp = stamp;
+      fresh.settled = settled;
+      auto begin = Clock::now();
+      if (!eachName(native, [&](std::string found) {
+            // With several candidates the first in byte order wins, so reports are stable.
+            auto [f, first] = fresh.folded.try_emplace(foldCase(found), found);
+            if (!first && found < f->second) f->second = found;
+            fresh.names.insert(std::move(found));
+            return true;
+          }))
+        return None;
+      fresh.until = Clock::now() + (Clock::now() - begin) * 20;
+      it = cache_.insert_or_assign(dir, std::move(fresh)).first;
+    }
+    auto hit = it->second.folded.find(wanted);
+    Match match = None;
+#ifdef _WIN32
+    match = it->second.names.count(name) ? Same : OtherCase;
+#else
+    if (hit != it->second.folded.end() && hit->second != name) {
+      // The listing may be old, or have a name that the program never managed to make.
+      if (!there(native, hit->second, real)) {
+        if (again) return None;
+        continue;
+      }
+      match = OtherCase;
+    }
+#endif
+    if (creates) {
+      it->second.names.insert(name);
+      if (hit == it->second.folded.end()) it->second.folded.emplace(wanted, name);
+    }
+    return match;
+  }
+}
+
+Spelling Disk::look(const std::string& path, bool creates) {
   Spelling out;
   std::string cur;
   size_t rootParts = split(root_).size();
@@ -291,7 +329,7 @@ Spelling Disk::look(const std::string& path) {
     if (part == ".") continue;
     if (part == "..") { cur += "/.."; continue; }
     std::string real;
-    Match m = find(cur.empty() ? "/" : cur, part, real);
+    Match m = find(cur.empty() ? "/" : cur, part, real, creates && i + 1 == asked.size());
     if (m == None) return out;
     if (m == Same) { cur += "/" + part; continue; }
     if (firstWrong == std::string::npos) firstWrong = i;
