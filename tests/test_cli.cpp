@@ -1,11 +1,13 @@
 // Runs the real tool on a small program: test_cli TOOL ASKER WORKDIR
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <thread>
 
 #include "check.hpp"
 #ifndef _WIN32
@@ -30,6 +32,7 @@
 
 namespace fs = std::filesystem;
 static std::string gTool, gAsker;
+[[maybe_unused]] static bool gOld = false;   // the kernel gives us no notifications
 
 struct Out { int code; std::string text, json, program; };
 
@@ -114,6 +117,7 @@ int main(int argc, char** argv) {
 #ifdef __linux__
   if (argc == 5 && std::string(argv[4]) == "old") {
     if (!pretendOldKernel()) return 2;
+    gOld = true;
     --argc;
   }
 #endif
@@ -164,6 +168,34 @@ int main(int argc, char** argv) {
   o = ask("open Assets/Hero.png", "--github");
   SEE(o, o.code == 1 && has(o.program, "\n::error title=Wrong letter case::"));
 
+  // the page of the run, where an earlier step has written already
+  std::ofstream("../page.md", std::ios::binary) << "before\n";
+#ifdef _WIN32
+  _putenv("GITHUB_STEP_SUMMARY=../page.md");
+#else
+  setenv("GITHUB_STEP_SUMMARY", "../page.md", 1);
+#endif
+  o = ask("open Assets/Hero.png", "--github");
+  SEE(o, slurp("../page.md").rfind("before\n### rsPathCase\n\n1 file is asked for", 0) == 0);
+#ifdef _WIN32
+  _putenv("GITHUB_STEP_SUMMARY=");
+#else
+  unsetenv("GITHUB_STEP_SUMMARY");
+#endif
+
+  // the report names the call and the program, and an open says more than a check
+  o = ask("open Assets/Hero.png");
+#ifdef _WIN32
+  const std::string kOpen = "\"call\": \"NtCreateFile\", \"program\": \"asker.exe\"";
+#else
+  const std::string kOpen = "\"call\": \"openat\", \"program\": \"" + fs::path(gAsker).filename().string() + "\"";
+#endif
+  SEE(o, has(o.json, kOpen));
+  o = ask("stat Assets/Hero.png");
+  SEE(o, !has(o.json, kOpen));
+  o = ask("stat Assets/Hero.png open Assets/Hero.png");
+  SEE(o, has(o.json, kOpen) && has(o.json, "\"times\": 2"));
+
   // the program left its last line open
   o = ask("open Assets/Hero.png half begun");
   SEE(o, o.code == 1 && has(o.text, "begun\nmismatch  asked for  Assets/Hero.png"));
@@ -197,6 +229,16 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 2 && has(o.text, "cannot start"));
   o = ask("open x", "--root nowhere");
   SEE(o, o.code == 2);
+  o = ask("open x", "--root Foo.js");
+  SEE(o, o.code == 2 && has(o.text, "not a folder"));
+  o = ask("open x", "--nope");
+  SEE(o, o.code == 2 && has(o.text, "unknown option --nope") && has(o.text, "usage"));
+  o = ask("open Assets/hero.png", "--json nowhere/x.json");   // said before the program runs
+  SEE(o, o.code == 2 && has(o.text, "cannot write nowhere/x.json") && o.program.empty());
+#ifdef __linux__
+  o = ask("open Assets/hero.png", "--json /dev/full");
+  SEE(o, o.code == 2 && has(o.text, "cannot write /dev/full"));
+#endif
 
   // MSBuild would hand the work to a process left from an earlier build, where nobody watches
   o = ask("open Assets/hero.png env MSBUILDDISABLENODEREUSE env UseSharedCompilation");
@@ -240,6 +282,19 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0 && has(o.program, "../port4 yes"));
   o = ask("open Assets/hero.png tell w:../port4 tell q:../port4");
   SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  // and with IPv6
+  fs::current_path(work.parent_path());
+  outside("six port7=project");
+  fs::current_path(work);
+  for (int i = 0; i < 200 && !fs::exists("../port7"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  if (fs::exists("../port7")) {
+    o = ask("open Assets/hero.png tell n:../port7");
+    SEE(o, o.code == 0 && has(o.program, "../port7 yes") && has(o.json, "\"hints\": []"));
+    o = ask("open Assets/hero.png tell w:../port7 tell q:../port7");
+    SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  } else {
+    std::puts("no IPv6 here, its test is left out");
+  }
 #ifdef _WIN32
   o = ask("close bad open Assets/hero.png");   // Java did this in a Gradle daemon, and died
   SEE(o, o.code == 0 && has(o.program, "bad yes") && has(o.program, "Assets/hero.png yes"));
@@ -294,7 +349,8 @@ int main(int argc, char** argv) {
 #else
   fs::create_directory_symlink("project", "../link");
   const std::string link = (work.parent_path() / "link").string();
-  o = ask("open " + link + "/Assets/Hero.png open Assets/tree.png", "--root ../link");
+  auto whole = [](const std::string& folder, const std::string& rest) { return "\"" + folder + "/" + rest + "\" "; };
+  o = ask("open " + whole(link, "Assets/Hero.png") + "open Assets/tree.png", "--root ../link");
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
   // a server that was started with the project's name, by either way to it
   fs::current_path(work.parent_path());
@@ -307,9 +363,9 @@ int main(int argc, char** argv) {
   }
   fs::current_path(link);
   setenv("PWD", link.c_str(), 1);   // as a shell does
-  o = ask("open " + link + "/Assets/Hero.png open " + link + "/Assets/tree.png open " + work.string() + "/assets/hero.png");
+  o = ask("open " + whole(link, "Assets/Hero.png") + "open " + whole(link, "Assets/tree.png") + "open " + whole(work.string(), "assets/hero.png"));
   SEE(o, o.code == 1 && count(o.json, kBad) == 2);
-  o = ask("open " + link + "/Assets/Hero.png", "--keep-going");
+  o = ask("open " + whole(link, "Assets/Hero.png"), "--keep-going");
   SEE(o, o.code == 1 && has(o.program, "Hero.png yes"));
   fs::current_path(work);
   fs::create_symlink(link + "/Assets/Hero.png", "whole.png");   // a link that goes that way
@@ -318,7 +374,7 @@ int main(int argc, char** argv) {
   fs::remove("whole.png");
   setenv("PWD", (link + "/Assets").c_str(), 1);   // --root has the real folder, and only the shell knows the other way
   fs::current_path(link + "/Assets");
-  o = ask("open " + link + "/Assets/Hero.png", "--root " + work.string());
+  o = ask("open " + whole(link, "Assets/Hero.png"), "--root \"" + work.string() + "\"");
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
   fs::current_path(work);
   unsetenv("PWD");
@@ -412,7 +468,12 @@ int main(int argc, char** argv) {
   // Windows gives the number of a process that ended to a new one. The end of that one says nothing about the command.
   std::ofstream("linger.cmd") << "@for /L %%i in (1,1,400) do @\"" << gAsker << "\" exit 7\r\n";
   o = run("", "cmd /c start /b linger.cmd");
-  SEE(o, has(o.text, "background were stopped") && !has(o.text, "exit code"));
+  SEE(o, has(o.text, "in the background were stopped: ") && has(o.text, "cmd.exe") && !has(o.text, "exit code"));
+  // One stays and does nothing. The other one works, and comes to its end by itself.
+  std::ofstream("brief.cmd") << "@start /b \"\" \"" << gAsker << "\" sleep 9000\r\n@\"" << gAsker << "\" sleep 500\r\n@start /b \"\" \""
+                             << gAsker << "\" sleep 500 open Assets/hero.png\r\n";
+  o = run("", "brief.cmd");
+  SEE(o, o.code == 0 && has(o.program, "hero.png yes"));
 
   // A search opens the folder first. When the file is missing under any name, the folder's name does not matter.
   o = ask("find assets/none.png");
@@ -543,6 +604,12 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
   o = ask("second Assets/link.png:Assets/other.png");   // as "ln -L" does
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  o = ask("open Assets/hero.png nofollow Assets/link.png");   // it wants the link or nothing
+  SEE(o, o.code == 0 && has(o.program, "link.png no"));
+  fs::create_symlink("link.png", "Assets/first.png");   // one link after the other
+  o = ask("open Assets/first.png");
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\"") && has(o.json, "\"link\": \"Assets/first.png\""));
+  fs::remove("Assets/first.png");
   o = ask("open Assets/broken.png open Assets/hero.png");
   SEE(o, o.code == 0 && count(o.json, kNote) == 0);
   o = run("", "sh -c 'ls -l Assets art; readlink Assets/link.png; rm Assets/link.png art Assets/broken.png'");   // about the links themselves
@@ -555,16 +622,75 @@ int main(int argc, char** argv) {
   SEE(o, has(o.program, "literal x yes"));
   o = ask("thread .//Assets/./Hero.png at ./Assets/:.//Hero.png", "--keep-going");
   SEE(o, has(o.program, "at ./Assets/:.//Hero.png yes"));
+  o = ask("open assets/./Hero.png open foo/../assets/Hero.png", "--keep-going");
+  SEE(o, count(o.program, " yes") == 2 && !has(o.text, "--keep-going shows more"));
 
   // folders by the names that /proc has for them, and a folder that stands in for "/"
   o = ask("open /proc/self/cwd/Assets/Hero.png");
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
-  o = ask("open /proc/self/cwd/assets/Hero.png descriptor Assets:Tree.png inside Assets:/HERO.png open /proc/self/root" + work.string() +
-              "/Assets/TREE.png", "--keep-going");
+  o = ask("descriptor Assets:Tree.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Tree.png\"") && has(o.json, "\"times\": 4"));
+  o = ask("open /proc/self/cwd/assets/Hero.png descriptor Assets:Tree.png inside Assets:/HERO.png open " +
+              whole("/proc/self/root" + work.string(), "Assets/TREE.png"), "--keep-going");
   SEE(o, o.code == 1 && count(o.json, kBad) == 4 && count(o.program, " yes") == 4);
 
   o = run("--keep-going", "sh -c 'mkdir -p ../elsewhere; cd ../elsewhere && exec \"$0\" open ../project/Assets/Hero.png' \"" + gAsker + "\"");   // back in from outside
   SEE(o, o.code == 1 && has(o.program, "Hero.png yes"));
+
+  // which way we watch: the kernel's notifications, or ptrace for every call
+  o = ask("notified x");
+  SEE(o, has(o.program, gOld ? "notified x no" : "notified x yes"));
+
+  // a path longer than what we read at once
+  std::string dots;
+  for (int i = 0; i < 700; ++i) dots += "./";
+  o = ask("open Assets/" + dots + "Hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+
+  // threads look for a file together, and a program is known by what it is now
+  o = ask("thread Foo open Foo.js");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  o = run("", "sh -c 'exec cat Assets/Hero.png'");
+  SEE(o, o.code == 1 && has(o.json, "\"program\": \"cat\""));
+  o = ask("threadexec Assets/Hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
+  // what we cannot see, we say
+  o = ask("open Assets/hero.png elsewhere Assets/Hero.png");
+  if (has(o.program, "elsewhere Assets/Hero.png yes")) {
+    SEE(o, o.code == 3 && has(o.text, "ran in its own file tree") && count(o.json, kBad) == 0);
+  } else {
+    std::puts("no file tree of its own for a program here, that test is left out");
+  }
+  o = ask("open Assets/hero.png secret x open Assets/Hero.png");
+  SEE(o, geteuid() ? o.code == 3 && has(o.text, "could not be read") : o.code == 1);
+  o = ask("open Assets/hero.png nofolder x");   // its own mistake
+  SEE(o, o.code == 0);
+  {
+    // a 32-bit program that only ends: exit(0) by int 0x80
+    std::string elf(84, '\0'), run32 = "\x31\xdb\x31\xc0\x40\xcd\x80";
+    auto put = [&elf](size_t at, std::uint32_t v, int bytes) { for (int i = 0; i < bytes; ++i) elf[at + i] = (char)(v >> 8 * i); };
+    elf.replace(0, 7, "\x7f" "ELF\1\1\1");
+    put(16, 2, 2), put(18, 3, 2), put(20, 1, 4), put(24, 0x8048054, 4), put(28, 52, 4), put(40, 52, 2), put(42, 32, 2), put(44, 1, 2);
+    put(52, 1, 4), put(60, 0x8048000, 4), put(64, 0x8048000, 4), put(68, 91, 4), put(72, 91, 4), put(76, 5, 4), put(80, 4096, 4);
+    std::ofstream("small", std::ios::binary) << elf << run32;
+    fs::permissions("small", fs::perms::owner_all);
+  }
+  o = run("", "sh -c './small && cat Assets/hero.png'");
+  if (o.program.empty()) std::puts("no 32-bit programs here, that test is left out");
+  else SEE(o, o.code == 3 && has(o.text, "small is a 32-bit program"));
+  o = run("", "\"" + gTool + "\" -- \"" + gAsker + "\" open Assets/hero.png");   // only one can watch
+  SEE(o, has(o.text, "this system does not allow watching a program") && has(o.text, "exit code 2"));
+
+  // signals: Ctrl+C is for the program, and whoever stops us still gets the report
+  o = ask("parent 2 parent 3 open Assets/Hero.png");
+  SEE(o, o.code == 1 && has(o.program, "Hero.png no"));
+  o = ask("open Assets/hero.png parent 15 sleep 20000");
+  SEE(o, o.code == 3 && has(o.text, "killed by signal 15") && has(o.json, "\"time_limit_reached\": false"));
+  o = run("--time-limit 1", "sh -c 'trap \"echo bye; exit 0\" TERM; cat Assets/hero.png; sleep 20 & wait'");   // time to clean up
+  SEE(o, o.code == 0 && has(o.program, "bye"));
+  o = ask("open Assets/hero.png pause x");
+  SEE(o, o.code == 0 && has(o.program, "pause x yes"));
 
   // the right name in one place does not excuse the wrong one in another
   o = ask("open Assets/Hero.png open Assets/hero.png", "--keep-going");
@@ -634,6 +760,11 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0 && count(o.program, " yes") == 2 && number(o.json, "requests_under_root") == 2);
   o = ask("connect Assets/S connect assets/s bind assets/t");
   SEE(o, o.code == 1 && count(o.json, kBad) == 3 && count(o.program, " no") == 3);
+  SEE(o, count(o.json, "\"call\": \"connect\"") == 2 && count(o.json, "\"call\": \"bind\"") == 1);
+  fs::create_symlink("S", "Assets/way.s");
+  o = ask("connect Assets/way.s");
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/S\"") && has(o.json, "\"link\": \"Assets/way.s\""));
+  fs::remove("Assets/way.s");
   o = ask("bind Assets/S");
   SEE(o, o.code == 1 && has(o.json, kSecond));
   fs::remove("Assets/S");
@@ -647,13 +778,27 @@ int main(int argc, char** argv) {
   while (!fs::exists("project/Assets/box")) usleep(1000);
   fs::current_path(work);
   o = ask("send Assets/Box");
-  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Box\"") && !has(o.text, "already running"));
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Box\"") && has(o.json, "\"call\": \"sendto\"") && !has(o.text, "already running"));
   o = ask("send Assets/box send Assets/box sleep 300");
   SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
   o = ask("connect Assets/Box send Assets/Box sleep 300", "--keep-going");   // the daemon is behind the corrected name
   SEE(o, o.code == 1 && has(o.text, "already running and did part of the work"));
-  if (std::system("pkill -f 'mail project/Assets/bo[x]'")) std::puts("cannot stop the server");
+  if (std::system(("\"" + gAsker + "\" stop Assets/box >/dev/null").c_str())) std::puts("cannot stop the server");
   fs::remove("Assets/box");
+
+  // a daemon at work while we look for the one behind another socket, on a machine with many open files
+  fs::current_path(work.parent_path());
+  outside("mail box=project");
+  outside("named socket5=/tmp");
+  outside("crowd crowd");
+  while (!fs::exists("box") || !fs::exists("socket5") || !fs::exists("crowd.up")) usleep(1000);
+  fs::current_path(work);
+  for (int i = 0; i < 3; ++i) {
+    o = ask("open Assets/hero.png send ../box tell n:../socket5");
+    SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  }
+  fs::remove("../crowd");
+  ask("stop ../box tell q:../socket5");
 
   // the first line of a script, which only the kernel reads
   fs::create_directories("tools");
@@ -662,16 +807,19 @@ int main(int argc, char** argv) {
     std::ofstream(name) << first << "\nexit 0\n";
     fs::permissions(name, fs::perms::owner_all);
   };
-  script("tools/right", "#!" + work.string() + "/tools/shell -e");
-  script("tools/wrong", "#! " + work.string() + "/tools/Shell -e");
+  const std::string front = has(work.string(), " ") ? "" : work.string() + "/";   // that line ends at a space
+  script("tools/right", "#!" + front + "tools/shell -e");
+  script("tools/wrong", "#! " + front + "tools/Shell -e");
   script("tools/near", "#!tools/Shell");
   script("tools/twice", "#!tools/wrong");
   script("tools/none", "#!tools/nothing");
+  fs::create_symlink("Shell", "tools/by");
+  script("tools/linked", "#!tools/by");
   o = run("", "tools/right");
   SEE(o, o.code == 0 && number(o.json, "requests_under_root") >= 2);
-  for (const char* name : {"wrong", "near", "twice"}) {
+  for (const char* name : {"wrong", "near", "twice", "linked"}) {
     o = run("", "sh -c 'tools/" + std::string(name) + "; true'");
-    SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"tools/Shell\", \"on_disk\": \"tools/shell\""));
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"tools/Shell\", \"on_disk\": \"tools/shell\", \"call\": \"execve\""));
   }
   o = run("", "sh -c 'cat tools/wrong; tools/none; true'");
   SEE(o, o.code == 0 && count(o.json, kNote) == 0);
@@ -679,15 +827,40 @@ int main(int argc, char** argv) {
   o = ask("open Assets/hero.png crash x");
   SEE(o, o.code == 3 && has(o.text, "signal 11"));
   o = ask("open Assets/hero.png daemon busy");
-  SEE(o, o.code == 3 && has(o.text, "background"));
+  SEE(o, o.code == 3 && has(o.text, "in the background were stopped: asker"));
   o = ask("open Assets/hero.png daemon idle");
+  SEE(o, o.code == 0);
+  o = ask("open Assets/hero.png daemon early sleep 300");   // it worked before, not now
+  SEE(o, o.code == 0);
+  o = ask("open Assets/hero.png daemon idle daemon brief");   // the one that worked came to its end
   SEE(o, o.code == 0);
   o = ask("open Assets/hero.png tell d:../socket");   // "tmux ls" does this
   SEE(o, o.code == 0 && has(o.program, "../socket yes") && !has(o.text, "already running"));
+  o = ask("open Assets/hero.png tell o:../socket");
+  SEE(o, o.code == 0 && has(o.program, "../socket yes") && !has(o.text, "already running"));
+  o = ask("open Assets/hero.png tell c:../socket sleep 300");
+  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
   o = ask("open Assets/hero.png tell i:../socket");
   SEE(o, o.code == 3);
   o = ask("open Assets/hero.png tell n:../socket tell q:../socket");   // it still watches the folder
   SEE(o, o.code == 0 && has(o.text, "already running in this project"));
+
+  // a file that it keeps open, a socket that has no file, and a neighbor that nobody asked
+  outside("named ../socket4=.");
+  while (!fs::exists("../socket4")) usleep(1000);
+  fs::current_path(work.parent_path());
+  outside("named @hidden=project");
+  fs::current_path(work);
+  o = ask("open Assets/hero.png tell n:../@hidden");
+  SEE(o, o.code == 0 && has(o.program, "../@hidden yes") && has(o.json, "\"hints\": []"));
+  o = ask("open Assets/hero.png tell f:../@hidden sleep 300 tell q:../@hidden");
+  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  ask("tell q:../socket4");
+  outside("serve ../port8=.");
+  while (!fs::exists("../port8")) usleep(1000);
+  o = ask("open Assets/hero.png faraway ../port8");   // the same number, but on another machine
+  SEE(o, o.code == 0 && has(o.json, "\"hints\": []"));
+  ask("tell q:../port8");
 
   // the client's way to the socket need not be the server's, and folders have spaces
   fs::create_directory("../a daemon");
@@ -730,10 +903,26 @@ int main(int argc, char** argv) {
     o = ask("open Assets/hero.png tell w:../pipe");
     SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
   }
+  o = ask("open Assets/hero.png drop w:../pipe.in sleep 400");   // no second pipe that could give it away
+  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  if (std::system("cat ../pipe.out >/dev/null")) std::puts("no answer from the server");
   ask("tell q:../pipe");
+  // one that never closes its end
+  fs::current_path(work.parent_path());
+  outside("keptfifo pipe2=project");
+  fs::current_path(work);
+  while (!fs::exists("../pipe2")) usleep(1000);
+  o = ask("open Assets/hero.png drop w:../pipe2.in sleep 400");
+  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  if (std::system("cat ../pipe2.out >/dev/null")) std::puts("no answer from the server");
+  ask("tell q:../pipe2");
   // but not to those that wait for us, such as make with its jobs
   CHECK(!std::system("mkfifo ../jobs"));
   o = run("", "sh -c 'cat Assets/hero.png; (sleep 0.2; echo x > ../jobs) & cat ../jobs; wait'");
+  SEE(o, o.code == 0 && has(o.json, "\"hints\": []"));
+  // nor to the one that started us with such a pipe in its hand, as make does
+  int began = std::system(("exec 5<>../jobs; \"" + gTool + "\" --json ../out.json -- sh -c 'cat Assets/hero.png; echo x > ../jobs' >../out.txt 2>../err.txt").c_str());
+  o = {WEXITSTATUS(began), slurp("../err.txt"), slurp("../out.json"), slurp("../out.txt")};
   SEE(o, o.code == 0 && has(o.json, "\"hints\": []"));
 
   // a process that starts while the others are stopped has to go as well

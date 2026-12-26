@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the tool on healthy open-source projects. Any mismatch here is a false alarm.
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
-# NAME may also be "first", "picked", "next", "extra", "ruby", "systems", "games", "sockets" or
-# "asan" for one of the lists below.
+# NAME may also be "first", "picked", "next", "extra", "ruby", "systems", "games", "sockets",
+# "asan" or "inside" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time, and
 # with the program in OLD if that is set. Each of these runs starts from the folder as the setup left it.
 # LIMIT=240 stops every project after that many seconds, whatever the list says.
@@ -319,7 +319,7 @@ pick gradle hibernate/hibernate-orm e83f757b370b4666827ef7a1659d6907e0784b71
 # Programs that talk through Unix sockets, and C and C++ projects built with AddressSanitizer, picked on 26 December 2026 for the
 # rules that 0.3.11 has on Linux. Here the tests run and not only the build. docs/NOTES.md has the rule. It was fixed before the
 # first run. Needs redis-server, dbus-daemon, and on Ubuntu libacl1-dev, libboost-dev, libexpat1-dev, libdbus-1-dev, bindgen,
-# openjdk-17-jdk-headless and openjdk-25-jdk-headless.
+# openjdk-8-jdk-headless, openjdk-17-jdk-headless and openjdk-25-jdk-headless.
 list=sockets
 project reactor-netty reactor/reactor-netty 5965e15ebbd8b698ea16ca85d4be61ab99761529 './gradlew --no-daemon :reactor-netty-core:testClasses' \
   './gradlew --no-daemon :reactor-netty-core:test' 120
@@ -354,6 +354,21 @@ checked libcpr/cpr 6687de938c4334bb7c9442a2c3c8931ce0d59d38 -DCPR_BUILD_TESTS=ON
 checked bblanchon/ArduinoJson 7d842ebd45cabd908f0ea5575a590e44a8b05700
 checked uxlfoundation/oneTBB ad6a3a59dc385370a9a648b5e78fbb47c759e26c
 checked microsoft/GSL 34fc1fbabd64fa702013ec34322a1dca4923232f
+
+# Programs whose tests put their sockets into the project itself, chosen by hand on 26 December 2026. We read their test scripts
+# for that, and ran them without the tool to get the setups right. Needs tcl, and on Ubuntu libpsl-dev, libestr-dev,
+# libfastjson-dev, libprotobuf-c-dev, protobuf-c-compiler, libsnappy-dev, uuid-dev and libcurl4-openssl-dev.
+list=inside
+project valkey valkey-io/valkey 23212cc2b1d79de9a9ddf832ae823bd75b3c5448 'make -j4 MALLOC=libc' \
+  './runtest --clients 3 --single integration/valkey-cli --single unit/introspection --single integration/valkey-benchmark --single unit/other' 120
+project curl curl/curl e31d22f8650c2d7673f1db78aa1f404f8bdbd133 \
+  'autoreconf -fi && ./configure --with-openssl --disable-ldap && make -j4 && make -j4 -C tests' \
+  'cd tests && perl runtests.pl -a -n 1467 1468 1470 1 to 120' 120
+project ovs openvswitch/ovs 64638dac3fc5d122e01a1236fb8a2d959b9e82e4 './boot.sh && ./configure && make -j4' \
+  "make check TESTSUITEFLAGS='-j3 1-1200'" 120
+project rsyslog rsyslog/rsyslog 67acf33febaa5651af4418ee6738f18c8703fcb6 './autogen.sh --enable-testbench --enable-imdiag --enable-omstdout \
+  --disable-generate-man-pages --disable-klog --disable-libgcrypt && make -j4' "cd tests && make check TESTS='$(
+  printf 'imuxsock_%s.sh ' logger legacy traillf ccmiddle scm_rights logger_ruleset annotate_large)'" 120
 
 for n in $wanted; do
   if [[ "$known" != *" $n "* ]]; then echo "no project or list is called $n" >&2; exit 2; fi
