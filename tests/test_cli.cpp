@@ -368,7 +368,7 @@ int main(int argc, char** argv) {
   fs::remove_all("moved");
   // and that holds for a program that starts later
   std::ofstream("later.cmd") << "@\"" << gAsker << "\" stat Assets/New.dat stat Assets/New.dat\r\n@\"" << gAsker
-                             << "\" make Assets/new.dat\r\n@\"" << gAsker << "\" stat Assets/New.dat\r\n";
+                             << "\" make Assets/new.dat\r\n@\"" << gAsker << "\" stat Assets/hero.png stat Assets/New.dat\r\n";
   o = run("", "later.cmd");
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/New.dat\""));
   fs::remove("Assets/new.dat");
