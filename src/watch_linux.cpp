@@ -54,7 +54,8 @@ struct Call {
   int pathArg;
   Does does;
   int flagsArg = -1;   // open flags, -1 when there are none
-  int follows = kAlways;   // a link at the end of the path, or where the flag is that says so
+  int follows = kAlways;   // a link at the end of the path, or where the flag is that says no
+  int followsIf = -1;      // or where the flag is that says yes
 };
 
 // A call with two paths has two lines, the old name first.
@@ -68,7 +69,7 @@ constexpr Call kCalls[] = {
     {"chdir", SYS_chdir, -1, 0, Open},
     {"inotify_add_watch", SYS_inotify_add_watch, -1, 1, Open},
     {"truncate", SYS_truncate, -1, 0, Open},
-    {"name_to_handle_at", SYS_name_to_handle_at, 0, 1, Open, -1, kNever},
+    {"name_to_handle_at", SYS_name_to_handle_at, 0, 1, Open, -1, kNever, 4},
     {"open_tree", 428, 0, 1, Open, -1, 2},
     {"stat", SYS_stat, -1, 0, Check},
     {"lstat", SYS_lstat, -1, 0, Check, -1, kNever},
@@ -97,7 +98,7 @@ constexpr Call kCalls[] = {
     {"renameat2", SYS_renameat2, 2, 3, Rename, -1, kNever},
     {"link", SYS_link, -1, 0, Open, -1, kNever},
     {"link", SYS_link, -1, 1, Make, -1, kNever},
-    {"linkat", SYS_linkat, 0, 1, Open, -1, kNever},
+    {"linkat", SYS_linkat, 0, 1, Open, -1, kNever, 4},
     {"linkat", SYS_linkat, 2, 3, Make, -1, kNever},
     {"symlink", SYS_symlink, -1, 1, Make, -1, kNever},
     {"symlinkat", SYS_symlinkat, 1, 2, Make, -1, kNever},
@@ -141,6 +142,12 @@ int installFilter(bool notify) {
   };
   hold(SYS_connect);
   hold(SYS_bind);
+  // Every send() is a sendto without an address. Those go by. The low half of a pointer is never zero alone.
+  f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_sendto, 0, 4));
+  f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, args[4])));
+  f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 1));
+  f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+  f.push_back(BPF_STMT(BPF_RET | BPF_K, notify ? SECCOMP_RET_USER_NOTIF : SECCOMP_RET_TRACE));
   long last = -1;
   for (auto& c : kCalls) {
     if (c.nr != last) hold(c.nr);
@@ -250,6 +257,28 @@ std::string behindLinks(std::string path) {
 
 std::string proc(pid_t pid, const char* what) { return "/proc/" + std::to_string(pid) + "/" + what; }
 
+// "/proc/self/cwd/Assets/Hero.png", or "/proc/self/fd/3/Hero.png". For us "self" would be somebody else. Puts the folder into base
+// and returns where the name below it starts, or 0 for any other path.
+size_t belowProc(pid_t tid, const std::string& raw, std::string& base) {
+  constexpr std::string_view kSelf = "/proc/self/", kThread = "/proc/thread-self/", kDescriptor = "/dev/fd/", kProc = "/proc/";
+  size_t start = 0;
+  std::string who = std::to_string(tid);
+  if (raw.starts_with(kSelf)) start = kSelf.size();
+  else if (raw.starts_with(kThread)) start = kThread.size();
+  else if (raw.starts_with(kDescriptor)) start = kDescriptor.size() - 3;   // on "fd/"
+  else if (raw.starts_with(kProc) && (start = raw.find('/', kProc.size()) + 1)) who = raw.substr(kProc.size(), start - 1 - kProc.size());
+  if (!start) return 0;
+  size_t end = std::string::npos;
+  if (raw.compare(start, 4, "cwd/") == 0) end = start + 3;
+  else if (raw.compare(start, 5, "root/") == 0) end = start + 4;
+  else if (raw.compare(start, 3, "fd/") == 0) end = raw.find('/', start + 3);
+  if (end == std::string::npos) return 0;
+  base = readLink("/proc/" + who + "/" + raw.substr(start, end - start));
+  if (base.empty() || base[0] != '/') return 0;
+  if (base == "/") base.clear();
+  return end;
+}
+
 // Puts the on-disk case into the string the program passed. Only letters change,
 // so the length stays the same. Empty when the two do not line up.
 std::string respell(const std::string& raw, const std::string& real) {
@@ -307,7 +336,8 @@ class Tracer {
   void look(pid_t tid, long nr, const unsigned long* args);
   void ask(pid_t tid, const Group& g, Request& q, int dir, const std::string& raw, bool follow, unsigned long at);
   void askInterpreter(pid_t tid, const Group& g, std::string script);
-  void onSocket(pid_t tid, const Group& g, bool binds, unsigned long at, unsigned long length);
+  void onSocket(pid_t tid, const Group& g, long nr, unsigned long at, unsigned long length);
+  void unread(pid_t tid, const Group& g);
   void onPipe(const struct stat& pipe);
   void lookAtPipes();
   void onCall(pid_t tid);
@@ -333,6 +363,7 @@ class Tracer {
   std::unordered_map<pid_t, Task> tasks_;
   std::unordered_map<pid_t, Group> groups_;
   int calls_ = -1;            // notifications arrive here
+  std::uint64_t current_ = 0;   // the one we look at
   std::mutex mutex_;          // guards everything above while answerCalls runs
   std::atomic<bool> over_ = false, answered_ = false;
   std::atomic<pid_t> stopAfterCall_ = 0;
@@ -382,12 +413,20 @@ void Tracer::onExec(pid_t tid) {
     result_.gaps.insert(group(tid).program + " is a 32-bit program and was not checked");
 }
 
+// A path that we cannot read is a gap, unless the program was killed while we looked.
+void Tracer::unread(pid_t tid, const Group& g) {
+  user_regs_struct r;
+  bool waits = calls_ >= 0 ? !ioctl(calls_, SECCOMP_IOCTL_NOTIF_ID_VALID, &current_) : !ptrace(PTRACE_GETREGS, tid, 0, &r);
+  if (waits) result_.gaps.insert("some paths of " + g.program + " could not be read");
+}
+
 // Empty when the path cannot matter or cannot be known.
 std::string Tracer::pathOf(pid_t tid, const Group& g, int dir, const std::string& raw) {
+  std::string folder;
+  if (size_t end = belowProc(tid, raw, folder)) return disk_.throughRoot(folder + raw.substr(end));
   if (raw[0] == '/') return disk_.throughRoot(raw);
   std::string base = readLink(dir == AT_FDCWD ? proc(tid, "cwd") : proc(tid, "fd/") + std::to_string(dir));
-  if (base.empty() && !(dir != AT_FDCWD && errno == ENOENT))   // a closed descriptor is the program's own mistake
-    result_.gaps.insert("some paths of " + g.program + " could not be read");
+  if (base.empty() && !(dir != AT_FDCWD && errno == ENOENT)) unread(tid, g);   // a closed descriptor is the program's own mistake
   return base.empty() || base[0] != '/' ? "" : base + (base == "/" ? "" : "/") + raw;
 }
 
@@ -395,7 +434,8 @@ std::string Tracer::pathOf(pid_t tid, const Group& g, int dir, const std::string
 void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
   Group& g = group(tid);
   if (g.foreign) return;
-  if (nr == SYS_connect || nr == SYS_bind) return onSocket(tid, g, nr == SYS_bind, args[1], args[2]);
+  if (nr == SYS_connect || nr == SYS_bind) return onSocket(tid, g, nr, args[1], args[2]);
+  if (nr == SYS_sendto) return onSocket(tid, g, nr, args[4], args[5]);
   bool executes = nr == SYS_execve || nr == SYS_execveat;
   std::string from;
   for (auto& c : kCalls) {
@@ -404,16 +444,26 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
     auto raw = readString(tid, at);
     if (!raw) {
       // A bad pointer, or a name no disk accepts, is the program's own mistake.
-      if (errno != EFAULT && errno != ENAMETOOLONG) result_.gaps.insert("some paths of " + g.program + " could not be read");
+      if (errno != EFAULT && errno != ENAMETOOLONG) unread(tid, g);
       continue;
     }
     if (raw->empty()) continue;    // works on the descriptor itself
     Request q;
     q.creates = c.does == Make || c.does == Rename;
-    bool follow = c.follows == kAlways || (c.follows >= 0 && !(args[c.follows] & AT_SYMLINK_NOFOLLOW));
+    bool follow = c.follows == kAlways || (c.follows >= 0 && !(args[c.follows] & AT_SYMLINK_NOFOLLOW)) ||
+                  (c.followsIf >= 0 && args[c.followsIf] & AT_SYMLINK_FOLLOW);
     if (c.flagsArg >= 0) {
       std::uint64_t flags = args[c.flagsArg];
-      if (nr == SYS_openat2 && !readMemory(tid, args[c.flagsArg], &flags, sizeof flags)) flags = 0;
+      if (nr == SYS_openat2) {
+        std::uint64_t how[3] = {};   // flags, rights, and how to walk the path
+        readMemory(tid, args[c.flagsArg], how, sizeof how);
+        flags = how[0];
+        constexpr std::uint64_t kInRoot = 0x10;   // the folder counts as "/"
+        size_t slashes = how[2] & kInRoot ? std::min(raw->find_first_not_of('/'), raw->size()) : 0;
+        raw->erase(0, slashes);
+        at += slashes;
+        if (raw->empty()) continue;
+      }
       q.creates = flags & O_CREAT;
       follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
     }
@@ -450,11 +500,13 @@ void Tracer::ask(pid_t tid, const Group& g, Request& q, int dir, const std::stri
   }
   std::string real = recorder_.add(q);
   if (real.empty() || !options_.keepGoing || !at) return;
-  if (raw[0] == '/' && q.path != raw) real = disk_.theOtherWay(real);
-  std::string fixed = respell(raw, real);
-  if (fixed.empty() || !writeMemory(tid, at, fixed)) return;
+  std::string folder;
+  size_t start = belowProc(tid, raw, folder);   // "/proc/self/cwd" is not in the real name
+  if (!start && raw[0] == '/' && q.path != raw) real = disk_.theOtherWay(real);
+  std::string old = raw.substr(start), fixed = respell(old, real);
+  if (fixed.empty() || !writeMemory(tid, at + start, fixed)) return;
   if (!q.checkOnly) recorder_.served(q.process);
-  task(tid).patches.push_back({at, raw});
+  task(tid).patches.push_back({at + start, old});
 }
 
 // The kernel itself opens the program that the first line of a script names. That may be a script again.
@@ -479,17 +531,23 @@ void Tracer::askInterpreter(pid_t tid, const Group& g, std::string script) {
 }
 
 // A server that the watched program started itself is one of ours. Any other works where we cannot look.
-void Tracer::onSocket(pid_t tid, const Group& g, bool binds, unsigned long at, unsigned long length) {
+void Tracer::onSocket(pid_t tid, const Group& g, long nr, unsigned long at, unsigned long length) {
   sockaddr_storage to{};
   if (length < sizeof to.ss_family || length > sizeof to || !readMemory(tid, at, &to, length)) return;
   constexpr size_t kName = offsetof(sockaddr_un, sun_path);
-  if (auto& u = (const sockaddr_un&)to; to.ss_family == AF_UNIX && length > kName && length <= sizeof u && u.sun_path[0]) {
+  auto& u = (const sockaddr_un&)to;
+  bool named = to.ss_family == AF_UNIX && length > kName && length <= sizeof u;
+  if (named && u.sun_path[0]) {
     Request q;
-    q.call = binds ? "bind" : "connect";
-    q.creates = binds;
-    ask(tid, g, q, AT_FDCWD, std::string(u.sun_path, strnlen(u.sun_path, length - kName)), !binds, at + kName);
+    q.call = nr == SYS_bind ? "bind" : nr == SYS_sendto ? "sendto" : "connect";
+    q.creates = nr == SYS_bind;
+    std::string raw(u.sun_path, strnlen(u.sun_path, length - kName));
+    ask(tid, g, q, AT_FDCWD, raw, nr != SYS_bind, at + kName);
+    if (!task(tid).patches.empty()) readMemory(tid, at, &to, length);   // it goes to the corrected name
   }
-  if (binds) return;
+  if (nr == SYS_bind) return;
+  // A program may send thousands of messages, so each name is looked up once.
+  if (nr == SYS_sendto && (!named || !sockets_.insert("to " + std::string(u.sun_path, length - kName)).second)) return;
   for (auto& inode : listeners(tid, to, length)) {
     if (!sockets_.insert(inode).second) continue;
     if (std::any_of(groups_.begin(), groups_.end(), [&](auto& g) { return holds(g.first, inode); })) continue;
@@ -528,7 +586,7 @@ void Tracer::lookAtPipes() {
 void Tracer::onCall(pid_t tid) {
   user_regs_struct r;
   if (ptrace(PTRACE_GETREGS, tid, 0, &r)) return;
-  const unsigned long args[] = {r.rdi, r.rsi, r.rdx, r.r10, r.r8};
+  const unsigned long args[] = {r.rdi, r.rsi, r.rdx, r.r10, r.r8, r.r9};
   look(tid, (long)r.orig_rax, args);
 }
 
@@ -548,16 +606,19 @@ void Tracer::answerCalls() {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));   // the asker died, or nobody is left
       continue;
     }
-    if (n.pid) {
-      const unsigned long args[] = {n.data.args[0], n.data.args[1], n.data.args[2], n.data.args[3], n.data.args[4]};
-      std::unique_lock lock(mutex_);
+    std::unique_lock lock(mutex_);
+    // Whoever was killed in the meantime is gone from our lists, and its number may belong to somebody else soon.
+    if (n.pid && !ioctl(calls_, SECCOMP_IOCTL_NOTIF_ID_VALID, &n.id)) {
+      unsigned long args[6];
+      std::copy(std::begin(n.data.args), std::end(n.data.args), args);
+      current_ = n.id;
       look((pid_t)n.pid, n.data.nr, args);
       bool patched = !task((pid_t)n.pid).patches.empty();
       lock.unlock();
       // The old name has to go back as soon as the call returns. Only the main thread may ask for that stop.
       if (patched) {
         stopAfterCall_ = (pid_t)n.pid;
-        while (stopAfterCall_) {
+        while (stopAfterCall_ && !over_) {
           pthread_kill(mainThread_, SIGALRM);
           std::this_thread::sleep_for(std::chrono::microseconds(200));
         }

@@ -79,6 +79,15 @@ std::set<std::string> tiesOf(int pid, const Disk& disk, bool quick) {
   return out;
 }
 
+std::uint64_t bornAt(int pid) {
+  std::ifstream f(proc(pid, "stat"));
+  std::string line, word;
+  std::getline(f, line);
+  std::istringstream s(line.substr(std::min(line.rfind(')'), line.size())));   // the name before it may have spaces
+  for (int i = 0; i < 21 && s >> word; ++i) {}
+  return s ? std::strtoull(word.c_str(), nullptr, 10) : 0;
+}
+
 std::string nameOf(int pid) {
   std::ifstream f(proc(pid, "comm"));
   std::string name;
@@ -127,7 +136,7 @@ std::vector<std::string> listeners(int pid, const sockaddr_storage& to, size_t l
     auto file = at(name[0] == '/' ? name : proc(pid, "cwd/") + name);
     std::ifstream f(proc(pid, "net/unix"));
     while (std::getline(f, line)) {
-      if (field(3) != "00010000") continue;             // not listening
+      if (field(3) != "00010000" && field(4) != "0002") continue;   // neither listening nor one for single messages
       std::string inode = field(6);
       size_t start = line.find(' ' + inode + ' ');
       std::string bound = start == std::string::npos ? "" : line.substr(start + inode.size() + 2);   // may have spaces

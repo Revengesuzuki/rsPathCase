@@ -181,6 +181,36 @@ static bool tellPipe(char what, const std::string& name) {
   CloseHandle(p);
   return ok;
 }
+
+// Ends the daemon behind a named pipe and starts processes until one of them gets its number.
+static bool inherit(const std::string& note) {
+  std::string name;
+  std::getline(std::ifstream(note), name);
+  HANDLE p = INVALID_HANDLE_VALUE;
+  for (int i = 0; i < 300 && p == INVALID_HANDLE_VALUE; ++i, Sleep(10))
+    p = CreateFileA(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+  ULONG pid = 0;
+  DWORD n = 0;
+  char c = 'q';
+  if (!GetNamedPipeServerProcessId(p, &pid) || !WriteFile(p, &c, 1, &n, nullptr) || !ReadFile(p, &c, 1, &n, nullptr)) return false;
+  CloseHandle(p);
+  Sleep(300);
+  wchar_t self[MAX_PATH], line[] = L"asker sleep 300";
+  GetModuleFileNameW(nullptr, self, MAX_PATH);
+  bool got = false;
+  for (int i = 0; i < 300 && !got; ++i) {
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(self, line, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
+    got = pi.dwProcessId == pid;
+    if (got) WaitForSingleObject(pi.hProcess, INFINITE);
+    else TerminateProcess(pi.hProcess, 0);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+  }
+  return got;
+}
 #endif
 
 // This machine's own address in its network, or 127.0.0.1 when it has none. Nothing is sent to find out.
@@ -238,6 +268,56 @@ static bool tellFifo(char what, const std::string& name) {
   ok = ok && read(f, &back, 1) == 1 && back == what;
   close(f);
   return ok;
+}
+
+static bool sendTo(const std::string& name, char what) {
+  int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+  sockaddr_un a{};
+  a.sun_family = AF_UNIX;
+  std::snprintf(a.sun_path, sizeof a.sun_path, "%s", name.c_str());
+  bool ok = sendto(s, &what, 1, 0, (sockaddr*)&a, sizeof a) == 1;
+  close(s);
+  return ok;
+}
+
+// A daemon that takes single messages and answers none. It works in the project for each.
+static bool serveMail(const std::string& name, const std::string& project) {
+  namespace fs = std::filesystem;
+  fs::path work = fs::absolute(project), home = fs::current_path();
+  int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+  sockaddr_un a{};
+  a.sun_family = AF_UNIX;
+  std::snprintf(a.sun_path, sizeof a.sun_path, "%s", name.c_str());
+  if (bind(s, (sockaddr*)&a, sizeof a)) return false;
+  for (char c = 0; c != 'q' && recv(s, &c, 1, 0) == 1;) {
+    fs::current_path(work);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    fs::current_path(home);
+  }
+  return true;
+}
+
+// Ends the daemon behind a socket and gives its number to a child of ours. Only root can choose a number.
+static bool inherit(const std::string& name) {
+  int s = socket(AF_UNIX, SOCK_STREAM, 0);
+  sockaddr_un a{};
+  a.sun_family = AF_UNIX;
+  std::snprintf(a.sun_path, sizeof a.sun_path, "%s", name.c_str());
+  struct { pid_t pid; uid_t uid; gid_t gid; } peer{};
+  socklen_t n = sizeof peer;
+  if (connect(s, (sockaddr*)&a, sizeof a) || getsockopt(s, SOL_SOCKET, SO_PEERCRED, &peer, &n) || send(s, "q", 1, 0) != 1) return false;
+  for (int i = 0; i < 100 && !kill(peer.pid, 0); ++i) usleep(10000);
+  for (int i = 0; i < 100; ++i) {
+    std::ofstream("/proc/sys/kernel/ns_last_pid") << peer.pid - 1;
+    pid_t child = fork();
+    if (!child) {
+      if (getpid() == peer.pid) usleep(300000);
+      _exit(0);
+    }
+    waitpid(child, nullptr, 0);
+    if (child == peer.pid) return true;
+  }
+  return false;
 }
 
 static int unixSocket(const std::string& name, bool listens) {
@@ -399,6 +479,7 @@ static void act(const std::string& verb, const std::string& arg) {
     ok = std::filesystem::exists(arg.substr(0, c), ec);
   } else if (verb == "sleep") std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(arg.c_str())));
 #ifdef _WIN32
+  else if (verb == "inherit") ok = inherit(arg);
   else if (verb == "load") ok = LoadLibraryW(std::filesystem::absolute(arg).make_preferred().c_str());
   else if (verb == "start") {   // a program by its whole path, which Windows does not look for first
     STARTUPINFOW si{};
@@ -461,6 +542,30 @@ static void act(const std::string& verb, const std::string& arg) {
   else if (verb == "fifo") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::Fifo);
   else if (verb == "bind") ok = unixSocket(arg, true) >= 0;   // stays open
   else if (verb == "connect") ok = unixSocket(arg, false) >= 0;
+  else if (verb == "send") ok = sendTo(arg, 'w');
+  else if (verb == "mail") ok = serveMail(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1));
+  else if (verb == "inherit") ok = inherit(arg);
+  else if (verb == "mortal") {   // children that are killed while they ask
+    for (int i = 0; i < 300; ++i) {
+      pid_t p = fork();
+      while (!p) close(open(arg.c_str(), O_RDONLY));
+      usleep(500 + i % 7 * 100);
+      kill(p, SIGKILL);
+      waitpid(p, nullptr, 0);
+    }
+  } else if (verb == "descriptor") {   // folder:file, by the name that /proc has for a folder handle
+    size_t c = arg.find(':');
+    int d = open(arg.substr(0, c).c_str(), O_RDONLY | O_DIRECTORY);
+    ok = can("/proc/self/fd/" + std::to_string(d) + "/" + arg.substr(c + 1), "rb");
+  } else if (verb == "inside") {   // folder:/file, where the folder stands in for "/"
+    size_t c = arg.find(':');
+    int d = open(arg.substr(0, c).c_str(), O_RDONLY | O_DIRECTORY);
+    unsigned long how[3] = {0, 0, 0x10};
+    ok = syscall(SYS_openat2, d, arg.c_str() + c + 1, how, sizeof how) >= 0;
+  } else if (verb == "second") {   // link:name, a second name for what the link leads to
+    size_t c = arg.find(':');
+    ok = !linkat(AT_FDCWD, arg.substr(0, c).c_str(), AT_FDCWD, arg.c_str() + c + 1, AT_SYMLINK_FOLLOW);
+  }
   else if (verb == "hop") hop(std::atoi(arg.c_str()), std::atoi(arg.c_str() + arg.find(':') + 1));
   else if (verb == "notify") { int fd = inotify_init1(IN_CLOEXEC); ok = inotify_add_watch(fd, arg.c_str(), IN_CREATE) >= 0; close(fd); }
   else if (verb == "statfs") { struct statfs f; ok = !statfs(arg.c_str(), &f); }

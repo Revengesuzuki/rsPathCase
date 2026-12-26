@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <utility>
 
@@ -38,8 +39,20 @@ static std::pair<std::filesystem::path, std::filesystem::path> projectFolder(con
   // Linux itself always answers with the real folder, but a shell keeps the way it came.
   const char* shell = std::getenv("PWD");
   fs::path here = shell && *shell == '/' && fs::equivalent(shell, ".", ec) ? fs::path(shell) : fs::current_path(ec);
-  fs::path typed = (here / asked).lexically_normal();
-  return {real, fs::equivalent(typed, real, ec) ? typed : fs::path()};
+  auto join = [](const fs::path& a, const fs::path& b) {
+    fs::path p = (a / b).lexically_normal();
+    return p.has_filename() ? p : p.parent_path();   // "/link/."
+  };
+  fs::path typed = join(here, asked);
+  if (fs::equivalent(typed, real, ec) && typed != real) return {real, typed};
+  // With --root /real/project in a shell that stands in /link/project the second way shows in the shell's path.
+  for (fs::path cwd = fs::current_path(ec); cwd.has_relative_path(); cwd = cwd.parent_path(), here = here.parent_path()) {
+    fs::path rest = real.lexically_relative(cwd);
+    if (rest.empty() || *rest.begin() == "..") continue;
+    typed = join(here, rest);
+    return {real, fs::equivalent(typed, real, ec) && typed != real ? typed : fs::path()};
+  }
+  return {real, fs::path()};
 #endif
 }
 
@@ -70,6 +83,12 @@ static int run(const std::vector<std::string>& args) {
   // so nobody would watch it. With these two every build starts its own.
   setDefault("MSBUILDDISABLENODEREUSE", "1");
   setDefault("UseSharedCompilation", "false");
+
+#ifdef __linux__
+  // LeakSanitizer cannot work in a watched program, and ends it with an error.
+  const char* leaks = std::getenv("LSAN_OPTIONS");
+  if (!leaks || !std::strstr(leaks, "detect_leaks")) setenv("LSAN_OPTIONS", ("detect_leaks=0:" + std::string(leaks ? leaks : "")).c_str(), 1);
+#endif
 
   Recorder recorder(disk, o.ignore, o.strict);
   WatchResult result = watch(o.watch, disk, recorder);

@@ -73,7 +73,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.10
+- uses: Revengesuzuki/rsPathCase@v0.3.11
   with:
     run: python3 game.py
 ```
@@ -130,7 +130,8 @@ slower method. We have no such machine, but with that method switched on here th
 usual one and 1.4 without the tool.
 
 While a program is watched on Linux it cannot gain extra rights through `sudo`, and io_uring is switched off for it.
-Programs that filter system calls for others with seccomp notifications fail under it.
+Programs that filter system calls for others with seccomp notifications fail under it, and so do gdb and strace.
+LeakSanitizer cannot work there either, so its leak check is switched off. Run that one without rsPathCase.
 Processes left in the background are stopped two seconds after the main program ends.
 
 ## How often is it wrong
@@ -158,7 +159,7 @@ not show: Python's `pkg_resources` in a virtual environment on Windows.
 The games only showed their first screen or their demo, because nobody played them. In one more program, which is not in the
 table, the tool found a real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.9 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.11 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects, and
 [docs/NOTES.md](docs/NOTES.md) has the details.
 

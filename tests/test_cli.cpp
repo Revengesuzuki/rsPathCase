@@ -11,6 +11,7 @@
 #ifndef _WIN32
 #include <stdlib.h>
 #include <sys/wait.h>
+#include <unistd.h>
 #ifdef __linux__
 #include <linux/filter.h>
 #include <linux/seccomp.h>
@@ -60,7 +61,7 @@ static void outside(const std::string& acts) {
 #ifdef _WIN32
   std::string line = "start \"\" /b \"" + gAsker + "\" " + acts + " >nul 2>&1";
 #else
-  std::string line = "\"" + gAsker + "\" " + acts + " >/dev/null 2>&1 &";
+  std::string line = "(\"" + gAsker + "\" " + acts + "; true) >/dev/null 2>&1 &";   // the shell waits, so the number is free in the end
 #endif
   if (std::system(line.c_str())) std::puts("cannot start the server");
 }
@@ -247,6 +248,14 @@ int main(int argc, char** argv) {
 
   o = ask("open Assets/hero.png tell q:../socket");
   SEE(o, o.code == 0 && has(o.program, "../socket yes"));
+  // the daemon ends, and one of our own processes gets its number
+  fs::current_path(work.parent_path());
+  outside("named socket3=project");
+  while (!fs::exists("socket3")) Sleep(1);
+  fs::current_path(work);
+  o = ask("open Assets/hero.png inherit ../socket3");
+  SEE(o, !has(o.text, "already running"));
+  if (has(o.program, "inherit ../socket3 no")) std::puts("no process got the number, that test says nothing");
   outside("named ../socket2=.");
   o = ask("open Assets/hero.png tell n:../socket2 tell q:../socket2");
   SEE(o, o.code == 0 && has(o.program, "q:../socket2 yes") && has(o.text, "already running in this project"));
@@ -298,7 +307,20 @@ int main(int argc, char** argv) {
   o = ask("open whole.png");
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
   fs::remove("whole.png");
+  setenv("PWD", (link + "/Assets").c_str(), 1);   // --root has the real folder, and only the shell knows the other way
+  fs::current_path(link + "/Assets");
+  o = ask("open " + link + "/Assets/Hero.png", "--root " + work.string());
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  fs::current_path(work);
   unsetenv("PWD");
+
+  // LeakSanitizer ends a program that is watched
+  o = ask("env LSAN_OPTIONS");
+  SEE(o, has(o.program, "LSAN_OPTIONS=detect_leaks=0"));
+  setenv("LSAN_OPTIONS", "suppressions=x", 1);
+  o = ask("env LSAN_OPTIONS");
+  SEE(o, has(o.program, "LSAN_OPTIONS=detect_leaks=0:suppressions=x"));
+  unsetenv("LSAN_OPTIONS");
 #endif
 
   o = ask("open Assets/hero.png sleep 20000", "--time-limit 1");
@@ -510,6 +532,8 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0);
   o = ask("owner Assets/link.png");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  o = ask("second Assets/link.png:Assets/other.png");   // as "ln -L" does
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
   o = ask("open Assets/broken.png open Assets/hero.png");
   SEE(o, o.code == 0 && count(o.json, kNote) == 0);
   o = run("", "sh -c 'ls -l Assets art; readlink Assets/link.png; rm Assets/link.png art Assets/broken.png'");   // about the links themselves
@@ -522,6 +546,13 @@ int main(int argc, char** argv) {
   SEE(o, has(o.program, "literal x yes"));
   o = ask("thread .//Assets/./Hero.png at ./Assets/:.//Hero.png", "--keep-going");
   SEE(o, has(o.program, "at ./Assets/:.//Hero.png yes"));
+
+  // folders by the names that /proc has for them, and a folder that stands in for "/"
+  o = ask("open /proc/self/cwd/Assets/Hero.png");
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\""));
+  o = ask("open /proc/self/cwd/assets/Hero.png descriptor Assets:Tree.png inside Assets:/HERO.png open /proc/self/root" + work.string() +
+              "/Assets/TREE.png", "--keep-going");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 4 && count(o.program, " yes") == 4);
 
   o = run("--keep-going", "sh -c 'mkdir -p ../elsewhere; cd ../elsewhere && exec \"$0\" open ../project/Assets/Hero.png' \"" + gAsker + "\"");   // back in from outside
   SEE(o, o.code == 1 && has(o.program, "Hero.png yes"));
@@ -601,6 +632,19 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && count(o.json, kBad) == 2 && count(o.program, " yes") == 2);
   fs::remove("Assets/s");
   fs::remove("Assets/t");
+  // and single messages
+  fs::current_path(work.parent_path());
+  outside("mail project/Assets/box=project");
+  while (!fs::exists("project/Assets/box")) usleep(1000);
+  fs::current_path(work);
+  o = ask("send Assets/Box");
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Box\"") && !has(o.text, "already running"));
+  o = ask("send Assets/box send Assets/box sleep 300");
+  SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
+  o = ask("connect Assets/Box send Assets/Box sleep 300", "--keep-going");   // the daemon is behind the corrected name
+  SEE(o, o.code == 1 && has(o.text, "already running and did part of the work"));
+  if (std::system("pkill -f 'mail project/Assets/bo[x]'")) std::puts("cannot stop the server");
+  fs::remove("Assets/box");
 
   // the first line of a script, which only the kernel reads
   fs::create_directories("tools");
@@ -653,6 +697,19 @@ int main(int argc, char** argv) {
     SEE(o, o.code == 3 && has(o.text, "already running and did part of the work"));
   }
   ask("tell q:../way");
+
+  // the daemon ends, and one of our own processes gets its number
+  fs::current_path(work.parent_path());
+  outside("named socket3=project");
+  while (!fs::exists("socket3")) usleep(1000);
+  fs::current_path(work);
+  o = ask("open Assets/hero.png inherit ../socket3.s");
+  SEE(o, !has(o.text, "already running"));
+  if (has(o.program, "inherit ../socket3.s no")) std::puts("only root can choose the number of a process, that test is left out");
+
+  // a process that is killed while it asks is no gap
+  o = ask("mortal Assets/hero.png");
+  SEE(o, o.code == 0 && number(o.json, "requests_under_root") > 300);
 
   // a pipe made with mkfifo leads to a daemon as well
   fs::current_path(work.parent_path());

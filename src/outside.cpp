@@ -12,12 +12,19 @@ bool names(const std::string& text, const std::string& folder) {
   return false;
 }
 
+void Outside::known(int pid) {
+  std::uint64_t born = bornAt(pid);
+  if (auto it = before_.find(pid); it != before_.end() && it->second.born == born) return;
+  before_[pid] = {born, tiesOf(pid, disk_, false)};
+}
+
 void Outside::reached(int pid) {
-  if (peers_.count(pid)) return;
+  std::uint64_t born = bornAt(pid);
+  if (auto it = peers_.find(pid); it != peers_.end() && (it->second.worked || it->second.born == born)) return;
   known(pid);
   std::string name = nameOf(pid);
   if (name.empty()) return;   // gone already
-  peers_[pid] = {name, !before_[pid].empty() || startedWith(pid, disk_.root())};
+  peers_[pid] = {name, born, !before_[pid].ties.empty() || startedWith(pid, disk_.root())};
   open_.insert(pid);
 }
 
@@ -25,10 +32,12 @@ void Outside::check() {
   bool quick = round_++ % 5;   // a daemon with nothing to do is back in its own folder within a tenth of a second
   for (auto it = open_.begin(); it != open_.end();) {
     auto now = tiesOf(*it, disk_, quick);
-    auto& before = before_[*it];
-    bool worked = std::any_of(now.begin(), now.end(), [&](auto& tie) { return !before.count(tie); });
-    if (worked) peers_[*it].worked = true;
-    it = worked ? open_.erase(it) : std::next(it);
+    auto& before = before_[*it].ties;
+    auto& peer = peers_[*it];
+    // It may have ended, and then its number goes to another process, maybe one of ours.
+    bool gone = bornAt(*it) != peer.born;
+    if (!gone) peer.worked = std::any_of(now.begin(), now.end(), [&](auto& tie) { return !before.count(tie); });
+    it = gone || peer.worked ? open_.erase(it) : std::next(it);
   }
 }
 
