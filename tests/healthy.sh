@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Runs the tool on healthy open-source projects. Any mismatch here is a false alarm.
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
-# NAME may also be "first", "picked", "next", "extra", "ruby" or "systems" for one of the lists below.
+# NAME may also be "first", "picked", "next", "extra", "ruby", "systems" or "games" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time.
 # LIMIT=240 stops every project after that many seconds, whatever the list says.
 # SETUP_LIMIT=900 gives each setup that long. Compiling gems on Windows needs it.
 # WORKDIR gets table.md and details.txt.
 # Needs git, cmake, ninja, python, node, cargo, go, ruby, dotnet and maven for the full list, and for "systems" also php,
-# composer, a JDK, autoconf, automake, libtool and make.
+# composer, a JDK, autoconf, automake, libtool and make. "games" needs python, LÖVE 11.5, a JDK and a screen with OpenGL, for
+# which Xvfb is enough. http-foundation needs PHP 8.4.
 set -u
 tool=$(realpath "$1"); mkdir -p "$2"; work=$(realpath "$2"); shift 2
 wanted=" $* "
-export PIP_BREAK_SYSTEM_PACKAGES=1 PIP_DISABLE_PIP_VERSION_CHECK=1 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
+export PIP_BREAK_SYSTEM_PACKAGES=1 PIP_DISABLE_PIP_VERSION_CHECK=1 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null
 export CI=1 GIT_TERMINAL_PROMPT=0 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 shell=$BASH
 if command -v cygpath > /dev/null; then shell=$(cygpath -w "$BASH"); fi   # plain "bash" would start WSL
@@ -125,8 +126,14 @@ pick() {
     go)     setup='go mod download' command='go test ./...' ;;
     ruby)   setup='export BUNDLE_USER_HOME=$PWD/.bundle/home; bundle config set --local path .bundle/gems; bundle install' command='bundle exec rake' ;;
     dotnet) setup='dotnet restore' command='dotnet build --no-restore' ;;
-    php)    setup='composer install --no-interaction --no-progress --prefer-dist; [ -e vendor/bin/phpunit ]' command='php vendor/bin/phpunit' ;;
-    gradle) setup='./gradlew --no-daemon testClasses && ./gradlew --no-daemon clean' command='./gradlew --no-daemon --offline testClasses' ;;
+    php)    setup='composer install --no-interaction --no-progress --prefer-dist
+                   [ -e vendor/bin/phpunit ] || composer require --dev phpunit/phpunit --no-interaction --no-progress; [ -e vendor/bin/phpunit ]' command='php vendor/bin/phpunit' ;;
+    pygame) setup='python -m venv .venv; . .venv/bin/activate 2> /dev/null || . .venv/Scripts/activate
+                   if [ -e requirements.txt ]; then python -m pip install -q -r requirements.txt; else python -m pip install -q pygame; fi'
+            command='. .venv/bin/activate 2> /dev/null || . .venv/Scripts/activate; python main.py' ;;
+    love)   setup=true command='env -u SDL_VIDEODRIVER love .' ;;
+    gradle) setup='for f in */package-lock.json; do [ ! -e "$f" ] || (cd "${f%/*}" && npm ci --no-audit --no-fund); done
+                   ./gradlew --no-daemon testClasses && ./gradlew --no-daemon clean' command='./gradlew --no-daemon --offline testClasses' ;;
     autotools) setup='[ -x configure ] || NOCONFIGURE=1 ./autogen.sh || autoreconf -fi; [ -x configure ]' command='./configure && make -j4' ;;
     meson)  setup='python -m pip install -q meson' command='meson setup out && ninja -C out' ;;
     make)   setup=true command='make -j4' ;;
@@ -251,6 +258,40 @@ pick make phoboslab/qoi ffb2d2cb74a1de60819b21b939f7209aa53e91c1
 pick make haproxy/haproxy 322d49792958f9bbd15cb8b1cca36e2160df635c
 pick make littlefs-project/littlefs 6cb4e86540eca0d9ba62500a298385c9d863c8be
 pick make sysown/proxysql 4e4764d394214854b1511d0e59fa834f1763c756
+
+# Programs that open pictures and sounds while they run, and more of Gradle, picked on 26 December 2026. docs/NOTES.md has the
+# rule. It was fixed before the first run. There were ten for LÖVE; one was taken off afterwards, because the tool was right
+# about it: it asks for a picture whose name has capital letters on the disk.
+list=games
+pick pygame DanDDXuanX/TRPG-Replay-Generator 89e65b63c97a74ebff665be038e6dea2a700ec14
+pick pygame remance/Masendor 5ecdc3f38319fdc54d643be7e27574f1e7a8cd8c
+pick pygame educ8s/Python-Tetris-Game-Pygame b5f58d3991524ef7dcd61b357af4a7fcb3b75b7a
+pick pygame Kernal77/TerraCraft cf663f97692625abd182a6de71bfe1c987223500
+pick pygame MZaFaRM/TheLifeOfPy ffa00b9c787dd77256767f20d774321271b86653
+pick pygame Dave-YP/cosmic-heat-pygame ae1248200401e1b1e3d14dc18fe8d59723023523
+pick pygame SamirPaulb/PyShooter 06cc0e49b3fb2958b652f04ee948aecf52faea64
+pick pygame jeremycryan/Pack fa2d1821e06ec58ab0c79490c70e9d37e1b33160
+pick pygame vonderklaas/chess-engine 48cfc401ed9a19b4606ce6850a4107af5ef272d1
+pick pygame marcpinet/neat-cars c21b6f8baec2429e17652440dafd89a8a08796e0
+pick love DarkEnergyProcessor/livesim2_async ce37078cce729fb9d5252fc517f7294ef76cf8f7
+pick love Foppygames/max-downforce 29c73b4602ca4a06313c5e2da622854962925712
+pick love egordorichev/CurseOfTheArrow 6f5d4d3355cc529459d1ca6e39dd08e0dd6bcd47
+pick love zzxzzk115/GoldMiner-Rebirth 519e63682eb5c3c8f5e07f4201bdf901fd6c9c36
+pick love rollerozxa/boxsmasher 671f60017d8dbe261bdd430d3ee42f6f72b2c698
+pick love sacemakesgame/Tiny-Boatball 7db3ab30d5e49166de7d751989c08c880ce46dfc
+pick love 2bt/ik 27488f0ef92ac2fac98973fe3b4777a60fc6f244
+pick love nhartland/golflike 55f718801f0a18fa6036e87e399d83da8f00f1a5
+pick love gustavostuff/susse 6a6eff7aa4d6ce3ff7b07818a8a0f2d949f9c3b6
+pick gradle Col-E/Recaf 7e47acc724a750b76dd68958d5d9677487951dd9
+pick gradle wiremock/wiremock 750a4e3d66ef9afbf0cdcf8f8675e9f75b602738
+pick gradle gocd/gocd 7742d7b8698cf38bf1b12599ebb3f825960d4b49
+pick gradle detekt/detekt d8ea649f0970a2b0b2ecdfd5e95d17a700220550
+pick gradle junit-team/junit-framework d33f47993d543c6e7c40e1e87fcc49a5e34d2fe2
+pick gradle gotson/komga 83356fe962fa6f238ffd1291a963471cfb823ee9
+pick gradle ktlint/ktlint e2f8794fdc5f0c411fada03111c15268e1019b61
+pick gradle quartz-scheduler/quartz 25e4884408db5b862a86e202f0a526abb0f696aa
+pick gradle PBH-BTN/PeerBanHelper c3464654628a78e9ddc3ce488cbb9f5cc4df5778
+pick gradle hibernate/hibernate-orm e83f757b370b4666827ef7a1659d6907e0784b71
 
 in_turn 4 prepare
 in_turn "${JOBS:-1}" measure
