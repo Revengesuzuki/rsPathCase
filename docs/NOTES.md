@@ -5,7 +5,7 @@ Measured on 25 and 26 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.9 gave the same counts on Linux, 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.11 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -521,6 +521,36 @@ The tool then falls back by itself, so nothing in it knows about the test. It ru
 
 This is our Linux 6.18 with the notifications refused. We have still not seen an old kernel.
 
+## What the audit for 0.3.11 found
+
+Each of these had a test that failed first, except where it says otherwise.
+
+- Linux: a process that is killed in the middle of a call leaves us with a path we cannot read. The report called that a gap and the
+  run ended with code 3. 400 children that opened a file until they were killed did it every time. Now we ask the
+  kernel whether the call still waits for an answer.
+- Linux: with `--keep-going` one thread asks the other to stop the program behind a corrected call. When the program was killed right
+  then, nobody was left to answer and the tool waited for ever. The moment is very short. We only saw it after we had made it 0.3 seconds
+  longer in a copy of the source, so no test covers it.
+- Linux: `/proc/self/cwd/Assets/Hero.png` and names below `/proc/self/fd/3` or `/dev/fd/3` went by. For us "self" is somebody else.
+  `--keep-going` corrects them too.
+- Linux: `--root /real/game` in a shell that stands in `/link/game` did not know the second way, so `$PWD/Assets/Hero.png` counted as
+  outside.
+- Linux: `linkat` and `name_to_handle_at` follow a link when they are told to, as `ln -L` does. `openat2` can treat a folder as
+  "/", and then `/Hero.png` lies in it.
+- Linux: `sendto` with the path of a socket was not compared. The kernel's filter lets every `send` without an address go by, so
+  those cost nothing. 200,000 messages with an address took 0.8 to 1.1 seconds instead of 0.2 to 0.3.
+- Linux: a daemon that takes single messages (`SOCK_DGRAM`) does not listen, and we looked only for sockets that do. A daemon behind
+  a socket that was asked for under a wrong name was missed with `--keep-going`.
+- When a daemon ended during the run and one of the program's own processes got its number, the report said that the daemon had worked in
+  the project, with code 3. Now the start time has to be the same as well. The test needs root, because only root can choose a number. On
+  Windows we changed the same, but no process got the number there under Wine.
+- Linux: LeakSanitizer uses ptrace, as we do. A healthy program built with AddressSanitizer ended with code 1 under the tool. We
+  put `detect_leaks=0` into `LSAN_OPTIONS`, unless the user wrote something about it there.
+
+1,500 random runs with 40 calls each gave the same reports as 0.3.10, half of them with `--keep-going` and half with the slower method,
+with 12,936 findings. 14 projects from `tests/healthy.sh` ran on Linux for up to 60 seconds each: 0 mismatches, 5 notes, 2,355,766
+requests, 1,566,826 of them inside the projects. cobra, python-dotenv and cakephp stopped with an error of their own.
+
 ## What the audit for 0.3.10 found
 
 Each of these had a test that failed first.
@@ -557,7 +587,7 @@ mismatches, 5 notes, 2,330,212 requests, 526,986 of them inside the projects. fl
 error of their own. On GitHub's Windows machine express, i18next, pdm, python-dotenv, tenacity and jc ran for up to 45 seconds each:
 0 mismatches, 695 notes, 176,773 requests, 102,033 of them inside. pdm and python-dotenv stopped with an error of their own there.
 
-We did not repeat the seven known bugs, because this version changes nothing about files that are opened under a wrong name on Linux.
+The seven known bugs ran with it after the release, both ways, and gave the same counts.
 
 ## What the audit for 0.3.9 found
 
@@ -757,8 +787,10 @@ test), so kernels before 6.6 should gain little. We have not tried one.
   very short visit to the project can escape us.
 - Windows: `os.path.normcase` on a relative path leaves no trace, so opening the result counts as a wrong name.
 - Windows: a program that only asks for the attributes of a link gets those of the link, so a wrong target stays unseen there.
-- Linux: the path of a socket is not compared when it is given to `sendto` or `sendmsg`.
-- Linux: a daemon behind a pipe made with `mkfifo` escapes us when it is busy with something else while the program opens the pipe.
+- Linux: the path of a socket is not compared when it is given to `sendmsg`. The kernel's filter cannot see whether there is one, so
+  every message of every program would have to stop.
+- Linux: a daemon behind a pipe made with `mkfifo` escapes us when it is busy with something else while the program opens the pipe. We
+  would have to hold the program back until the daemon comes, and meanwhile it could not be woken by a signal.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.
 - What a process that was running before the watch opens is not seen. "Work given to a running daemon" says when the run
   tells you so and when it cannot.
