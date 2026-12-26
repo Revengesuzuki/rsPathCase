@@ -1,0 +1,54 @@
+# Changelog
+
+Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
+
+## 0.3.6, 26 December
+
+- Windows: requests outside the project, and names that were right before, no longer stop the program. 100,000 opens of a file
+  outside take 3.2 seconds instead of 19.9.
+- Windows: opening a file under a wrong name and then under its right name was only a note. It is a mismatch now, because
+  Linux would have failed at the first of the two.
+- A project folder that is reached through a link, a junction or a `subst` drive is recognized. Before, whole paths that went
+  the other way were not checked, and the run could end with "no mismatch".
+- Windows: `--root C:\` and paths of more than 260 letters are checked.
+- Linux: watching a folder for changes under a wrong name counts.
+- A crash on Windows is shown as `0xc0000005` instead of a negative number.
+
+## 0.3.5, 26 December
+
+- Windows: a Gradle build with a daemon of its own runs to the end. Before, the daemon died as soon as it was watched.
+
+## 0.3.4, 26 December
+
+- Windows: a daemon behind a named pipe is noticed like one behind a TCP port.
+- Two false alarms are gone: configure scripts that test the disk with a name in capitals, and searches on Windows for a file
+  that does not exist.
+
+## 0.3.3, 26 December
+
+- The run says when a daemon that was already running did part of the work, and ends with code 3.
+
+## 0.3.2, 25 December
+
+- .NET builds start their own MSBuild and compiler, so nothing escapes to processes from an earlier build.
+- A library that Windows loads under another case is a note.
+
+## 0.3.1, 25 December
+
+- Two false alarms are gone: Python's `pkg_resources` in a virtual environment on Windows, and webpack on Linux.
+- Releases have a ready program for each system.
+
+## 0.3.0, 25 December
+
+- Deleting a file and changing its rights are watched on Linux, renames on Windows.
+- `--keep-going` costs about as much as a plain run.
+
+## 0.2.0, 25 December
+
+- A new file next to one that differs only in case is reported.
+- Searches for one file on Windows are checked.
+- Less slowdown on Linux.
+
+## 0.1.0, 25 December
+
+- First version, for Linux and Windows.

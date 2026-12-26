@@ -69,7 +69,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.5
+- uses: Revengesuzuki/rsPathCase@v0.3.6
   with:
     run: python3 game.py
 ```
@@ -118,7 +118,8 @@ Alpine 3.25.
 
 Watching costs time. With Linux 6.18 the flask tests went from 1.5 to 1.7 seconds and a googletest build from 5.5 to
 5.9. `--keep-going` costs about the same. On GitHub's Windows machine the build took 21 seconds instead of 18, and the
-tests 3 seconds either way. Kernels before 5.19 need a slower method, which we have not timed on such a machine.
+tests 3 seconds either way. Since 0.3.6 requests outside the project cost next to nothing on Windows: 100,000 opens took 3.2
+seconds instead of 3.1. Inside the project, with relative paths, they took 21.7 seconds instead of 2.7. Kernels before 5.19 need a slower method, which we have not timed on such a machine.
 
 While a program is watched on Linux it cannot gain extra rights through `sudo`, and io_uring is switched off for it.
 Programs that filter system calls for others with seccomp notifications fail under it.
@@ -141,7 +142,7 @@ healthy open-source projects. Some of them stopped at a missing library or a tes
 | Linux, PHP, Gradle, autotools, Meson and Makefiles | 27 | 1,418,718 | 1 |
 | Windows, PHP and Gradle | 7 | 241,392 | 1 |
 | Linux, games and more Gradle | 21 | 890,339 | 0 |
-| Windows, games and more Gradle | 17 | 7,090 | 0 |
+| Windows, games and more Gradle | 20 | 44,570 | 0 |
 
 We changed the rules for those eight, and all eight are quiet now. Version 0.3.1 also fixed a false alarm that these runs did
 not show: Python's `pkg_resources` in a virtual environment on Windows.
