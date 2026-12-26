@@ -5,8 +5,7 @@ Measured on 25 and 26 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.4 gave the same counts. 0.3.5 was run again on
-Linux and gave them too. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.7 gave the same counts on Linux. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -411,6 +410,76 @@ shortcut. The reports were the same, 541 findings in all.
 The number of stops in that Gradle build went from 26,900 to 2,000. On Linux nothing changed: 100,000 checks of a missing file cost
 half a second more, and the tests of http-foundation take 19.2 seconds instead of 18.6.
 
+## What still cost time on Windows, 0.3.7
+
+We counted every reason for a stop in whole builds of PeerBanHelper on GitHub's Windows machine, with a program made for that.
+
+| Reason | Stops in one build |
+|---|--:|
+| a name in the project | about 19,000 |
+| a name that is no file, such as a drive or a socket | about 5,800 |
+| libraries, threads and processes that start or end | about 1,750 |
+| exceptions, 62 of them Java's own | about 200 |
+
+One stop takes a thread 28 microseconds when nothing else runs in the program, and 44 with 120 other threads. Java's exceptions
+and the libraries do not matter. With the debugger alone, without our filter, two of three builds took 76 and 79 seconds. Without
+the tool it was 74, 74 and 75.
+
+We had not expected the largest single item. Every 20 milliseconds we asked Windows for all TCP connections, to notice a daemon.
+That takes 3.6 milliseconds there, 8 to 9 seconds in a build of 80. Now:
+
+- We ask often only in the two seconds after the program made a socket, and once a second otherwise. 2.2 to 2.8 seconds remain.
+- The filter lets names go by that are no files. A pipe still stops.
+- A name that is missing under every spelling is remembered like a right one. It is forgotten when something appears that differs
+  from it in case, or a folder above it, and it is not remembered in the two seconds after that.
+- The table of remembered names has 32,768 places instead of 4,096.
+
+That left about 13,600 stops for names instead of 24,800. The time of whole builds does not show it. In the second run the machine was slower:
+
+| Whole build, in the order of the runs | Seconds |
+|---|--:|
+| Without the tool | 87, 97 |
+| 0.3.6 | 106, 96, 99 |
+| 0.3.7 before its last change | 158, 113, 109, 102 |
+
+In both runs the builds of the first minutes after the setup were the slowest, with 136 and 158 seconds, whichever program ran. So the
+77 to 104 seconds measured for 0.3.6 were mostly the machine. The tool costs a few seconds, and this machine is not quiet enough to say
+how many. In that second run the new version looked up a name more slowly than the old one, because it asked for each folder on the
+way. The last change ended that:
+
+| A check for a new name, four folders down among 300 files, middle of twelve | 0.3.6 | 0.3.7 |
+|---|--:|--:|
+| Nothing else changes in the folder | 141 µs | 132 µs |
+| Another program makes and deletes a file there all the time | 351 µs | 150 µs |
+
+A build writes into its folders all the time, so the second row is the one that counts. We have not timed whole builds after this
+last change.
+
+The run ends with code 3 in some of these builds and with 0 in others. When it is 3, a Java process of the build was still there two
+seconds after the end and had asked for 78 names, two of them in the project. That is what the code is for, so it stays.
+
+## Large folders, 0.3.7
+
+When a folder changes, its listing has to be read again. A program that puts many files into one folder made us read it for each of
+them. On Linux 20,000 new files took 88.7 seconds instead of 0.2. Now the tool first asks for the one name, and a listing of 256
+names or more may be used for twenty times as long as it took to read. New names of the run are added to it, and a
+name from it is checked before it is reported. The 20,000 files take 0.4 seconds.
+
+We compared 4,000 random runs with 0.3.6 on Linux and 70 under Wine, each with 70 opens, checks, new files, renames and deletions,
+some with 300 files in one of the folders. The reports were the same, 23,837 and 350 findings. Such runs found three mistakes in the
+first try of this change.
+
+## What the audit for 0.3.7 found
+
+Each of these had a test that failed first, apart from the Windows half of the first.
+
+- Linux: a process that started while the tool stopped the others at the end was missed, and the tool waited for it. A chain
+  of processes that each start the next one kept it for 12 seconds after a limit of one. Windows has the same gap in theory. We could not
+  provoke it there, but new processes are now stopped as well.
+- The large folders above.
+- Windows: `--ignore "old\*"` ignored nothing, because the paths in the report have slashes.
+- A path to the project through a link, with `..` before the link, was not recognized.
+
 ## A Gradle daemon that could not be reached, 0.3.6
 
 In one run on GitHub's machine, before the release, the build of PeerBanHelper ended with "Could not connect to the Gradle
@@ -421,7 +490,8 @@ While looking for the reason we found a mistake in the filter. For a search it r
 the last open put it. That place can lie on the stack of a thread that has ended, and a new thread may have its guard page
 there. Reading it takes the guard away, and that thread crashes when its stack grows. Now the filter reads only from the stack
 of its own thread. The test for this failed before the change. With the change, 12 daemon starts and three whole builds went
-through. We do not know that this was the reason for the failed run.
+through. We do not know that this was the reason for the failed run. It did not come back in the 13 builds with the tool that we
+ran for 0.3.7.
 
 ## What the audit for 0.3.6 found
 
@@ -505,6 +575,8 @@ test), so kernels before 6.6 should gain little. We have not tried one.
 
 ## Decisions
 
+- A name that is missing under every spelling goes by without a look on Windows until something of that name appears. All processes of
+  a run share this. Right names are kept per process, because a note can depend on who used the real name.
 - An exception that Windows raises only because we are watching (0xC0000008 and 0xC0000235 from ntdll) never reaches the program.
 - A check for a name in which every letter is turned, such as `CONFTEST.CIF` for `conftest.cif`, is a note when the run made
   that file within its last 20 requests. Scripts do this to learn how the disk behaves. The maker may be another process, for
@@ -556,6 +628,8 @@ test), so kernels before 6.6 should gain little. We have not tried one.
   spelling of that folder before we see it. The file name is still checked.
 - Windows: if the project folder is all small letters and the program was started with a small drive letter, a tool that
   rewrites paths in small letters cannot be told apart from a wrong name.
+- Windows: a daemon that the program reaches through a socket it made more than two seconds earlier is noticed up to a second later, so a
+  very short visit to the project can escape us.
 - Windows: `os.path.normcase` on a relative path leaves no trace, so opening the result counts as a wrong name.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.
 - What a process that was running before the watch opens is not seen. "Work given to a running daemon" says when the run
