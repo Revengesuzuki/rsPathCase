@@ -121,6 +121,7 @@ std::string Recorder::add(const Request& r) {
   if (covered && r.creates && s.kind != Spelling::CaseOnly) made_.push_back({disk_.shorten(r.path), requests_});
 
   if (good) {
+    if (r.starts) return "";
     if (covered) p.used.insert(disk_.shorten(r.path));
     if (!p.recent.empty()) {
       std::string path = toUtf8(toNative(r.path).lexically_normal());

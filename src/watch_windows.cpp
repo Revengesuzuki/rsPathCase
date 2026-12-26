@@ -179,7 +179,8 @@ class Debugger {
   void onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx);
   bool readName(HANDLE p, ULONG64 at, std::wstring& name);
   std::string folderOf(HANDLE p, ULONG64 handle);
-  bool parameters(HANDLE p, ULONG64& at);
+  bool parameters(HANDLE p, ULONG64& at, DWORD* parent = nullptr);
+  void reportProgram(Process& p);
   void trustCurrent(Process& p, ULONG64 handle, const std::string& folder);
   bool given(Process& p, const std::string& folder);
   void stopAll() { for (auto& [pid, p] : processes_) TerminateProcess(p.handle, 1); }
@@ -398,11 +399,29 @@ std::string Debugger::folderOf(HANDLE p, ULONG64 handle) {
   return n && n < std::size(buf) ? disk_.throughRoot(plainPath(std::wstring(buf, n))) : "";
 }
 
-bool Debugger::parameters(HANDLE p, ULONG64& at) {
+bool Debugger::parameters(HANDLE p, ULONG64& at, DWORD* parent) {
   static const auto ask = (LONG(WINAPI*)(HANDLE, int, PVOID, ULONG, PULONG))(void*)GetProcAddress(
       GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
   struct { ULONG64 exitStatus, peb, rest[4]; } basic{};
-  return ask && !ask(p, 0, &basic, sizeof basic, nullptr) && readMemory(p, basic.peb + 0x20, &at, sizeof at);
+  if (!ask || ask(p, 0, &basic, sizeof basic, nullptr)) return false;
+  if (parent) *parent = (DWORD)basic.rest[3];
+  return readMemory(p, basic.peb + 0x20, &at, sizeof at);
+}
+
+// The program file of a new process. Windows opens it itself, and nobody asks for it first when the program that starts it gives
+// the whole path. The command that the user typed does not count.
+void Debugger::reportProgram(Process& p) {
+  ULONG64 params = 0;
+  DWORD parent = 0;
+  std::wstring w;
+  if (!parameters(p.handle, params, &parent) || !readName(p.handle, params + 0x60, w)) return;
+  auto by = processes_.find(parent);
+  Request q;
+  q.path = disk_.throughRoot(plainPath(w));
+  if (by == processes_.end() || q.path.empty()) return;
+  q.call = "NtCreateUserProcess";
+  q.starts = true;
+  report(by->second, q);
 }
 
 // Windows hands over a relative path as the handle of the current folder and a name. The filter can take the folder's text from
@@ -586,11 +605,26 @@ bool onlyForDebuggers(const EXCEPTION_RECORD& x) {
                             (LPCWSTR)x.ExceptionAddress, &from) && from == ntdll;
 }
 
+// Windows finds a program without its ".exe", but not a script such as npm.cmd. Shells do. Next to it there may be a file without
+// an ending, for other systems.
+std::wstring scriptFor(const std::wstring& command) {
+  for (const wchar_t* ending : {L".bat", L".cmd"}) {
+    std::wstring found(32768, L'\0');
+    DWORD n = SearchPathW(nullptr, (command + ending).c_str(), nullptr, (DWORD)found.size(), found.data(), nullptr);
+    if (n && n < found.size()) return found.substr(0, n);
+  }
+  return L"";
+}
+
 BOOL WINAPI ignoreCtrl(DWORD type) { return type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT; }
 
 WatchResult Debugger::run() {
-  std::wstring line;
-  for (auto& a : options_.command) addArgument(line, wide(a));
+  auto lineFor = [this](const std::wstring& program) {
+    std::wstring line;
+    addArgument(line, program);
+    for (size_t i = 1; i < options_.command.size(); ++i) addArgument(line, wide(options_.command[i]));
+    return line;
+  };
   STARTUPINFOW si{};
   si.cb = sizeof si;
   PROCESS_INFORMATION pi{};
@@ -601,10 +635,18 @@ WatchResult Debugger::run() {
   std::error_code ec;
   auto folder = spelledOnDisk(std::filesystem::current_path(ec));
   rememberListeners(outside_);
-  if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, DEBUG_PROCESS, nullptr,
-                      folder.empty() ? nullptr : folder.c_str(), &si, &pi)) {
-    result_.error = "cannot start " + options_.command[0] + ": " + systemError(GetLastError());
-    return result_;
+  auto start = [&](std::wstring line) {
+    return CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, DEBUG_PROCESS, nullptr, folder.empty() ? nullptr : folder.c_str(),
+                          &si, &pi);
+  };
+  std::wstring program = wide(options_.command[0]);
+  if (!start(lineFor(program))) {
+    DWORD why = GetLastError();
+    std::wstring script = scriptFor(program);
+    if (script.empty() || !start(lineFor(script))) {
+      result_.error = "cannot start " + options_.command[0] + ": " + systemError(why);
+      return result_;
+    }
   }
   CloseHandle(pi.hThread);
   CloseHandle(pi.hProcess);
@@ -694,7 +736,11 @@ WatchResult Debugger::run() {
         break;
       case LOAD_DLL_DEBUG_EVENT:
         // ntdll is always the first library in.
-        if (e.u.LoadDll.lpBaseOfDll == (LPVOID)GetModuleHandleW(L"ntdll.dll")) arm(processes_[e.dwProcessId]);
+        if (e.u.LoadDll.lpBaseOfDll == (LPVOID)GetModuleHandleW(L"ntdll.dll")) {
+          Process& p = processes_[e.dwProcessId];
+          if (!stopped) reportProgram(p);
+          arm(p);
+        }
         if (e.u.LoadDll.hFile) CloseHandle(e.u.LoadDll.hFile);
         break;
       case EXCEPTION_DEBUG_EVENT: {

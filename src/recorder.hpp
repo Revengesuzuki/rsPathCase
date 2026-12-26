@@ -20,6 +20,7 @@ struct Request {
   bool checkOnly = false;   // stat, access and friends
   bool creates = false;     // would make the file if its folder were there
   bool loads = false;       // Windows itself opens a library for the program
+  bool starts = false;      // Windows itself opens a program to run it, so a right name here explains nothing
   std::string from;         // the old name when this is the new name of a rename
   bool found = false;       // the system found something under that name
   std::function<bool(const std::string&)> given;   // did the program get this spelling of a folder from outside

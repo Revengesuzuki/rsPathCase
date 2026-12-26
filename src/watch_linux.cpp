@@ -44,6 +44,7 @@
 namespace {
 
 enum Does { Open, Check, Make, Rename, Remove };   // Make and Rename put a new name on the disk
+constexpr int kAlways = -1, kNever = -2;
 
 struct Call {
   const char* name;
@@ -52,6 +53,7 @@ struct Call {
   int pathArg;
   Does does;
   int flagsArg = -1;   // open flags, -1 when there are none
+  int follows = kAlways;   // a link at the end of the path, or where the flag is that says so
 };
 
 // A call with two paths has two lines, the old name first.
@@ -65,44 +67,61 @@ constexpr Call kCalls[] = {
     {"chdir", SYS_chdir, -1, 0, Open},
     {"inotify_add_watch", SYS_inotify_add_watch, -1, 1, Open},
     {"truncate", SYS_truncate, -1, 0, Open},
+    {"name_to_handle_at", SYS_name_to_handle_at, 0, 1, Open, -1, kNever},
+    {"open_tree", 428, 0, 1, Open, -1, kNever},
     {"stat", SYS_stat, -1, 0, Check},
-    {"lstat", SYS_lstat, -1, 0, Check},
-    {"newfstatat", SYS_newfstatat, 0, 1, Check},
-    {"statx", SYS_statx, 0, 1, Check},
+    {"lstat", SYS_lstat, -1, 0, Check, -1, kNever},
+    {"newfstatat", SYS_newfstatat, 0, 1, Check, -1, 3},
+    {"statx", SYS_statx, 0, 1, Check, -1, 2},
     {"access", SYS_access, -1, 0, Check},
     {"faccessat", SYS_faccessat, 0, 1, Check},
-    {"faccessat2", SYS_faccessat2, 0, 1, Check},
-    {"readlink", SYS_readlink, -1, 0, Check},
-    {"readlinkat", SYS_readlinkat, 0, 1, Check},
-    {"mkdir", SYS_mkdir, -1, 0, Make},
-    {"mkdirat", SYS_mkdirat, 0, 1, Make},
-    {"rename", SYS_rename, -1, 0, Open},
-    {"rename", SYS_rename, -1, 1, Rename},
-    {"renameat", SYS_renameat, 0, 1, Open},
-    {"renameat", SYS_renameat, 2, 3, Rename},
-    {"renameat2", SYS_renameat2, 0, 1, Open},
-    {"renameat2", SYS_renameat2, 2, 3, Rename},
-    {"link", SYS_link, -1, 0, Open},
-    {"link", SYS_link, -1, 1, Make},
-    {"linkat", SYS_linkat, 0, 1, Open},
-    {"linkat", SYS_linkat, 2, 3, Make},
-    {"symlink", SYS_symlink, -1, 1, Make},
-    {"symlinkat", SYS_symlinkat, 1, 2, Make},
-    {"mknod", SYS_mknod, -1, 0, Make},
-    {"mknodat", SYS_mknodat, 0, 1, Make},
-    {"unlink", SYS_unlink, -1, 0, Remove},
-    {"unlinkat", SYS_unlinkat, 0, 1, Remove},
-    {"rmdir", SYS_rmdir, -1, 0, Remove},
+    {"faccessat2", SYS_faccessat2, 0, 1, Check, -1, 3},
+    {"readlink", SYS_readlink, -1, 0, Check, -1, kNever},
+    {"readlinkat", SYS_readlinkat, 0, 1, Check, -1, kNever},
+    {"statfs", SYS_statfs, -1, 0, Check},
+    {"getxattr", SYS_getxattr, -1, 0, Check},
+    {"lgetxattr", SYS_lgetxattr, -1, 0, Check, -1, kNever},
+    {"getxattrat", 464, 0, 1, Check, -1, 2},
+    {"listxattr", SYS_listxattr, -1, 0, Check},
+    {"llistxattr", SYS_llistxattr, -1, 0, Check, -1, kNever},
+    {"listxattrat", 465, 0, 1, Check, -1, 2},
+    {"file_getattr", 468, 0, 1, Check, -1, kNever},
+    {"mkdir", SYS_mkdir, -1, 0, Make, -1, kNever},
+    {"mkdirat", SYS_mkdirat, 0, 1, Make, -1, kNever},
+    {"rename", SYS_rename, -1, 0, Open, -1, kNever},
+    {"rename", SYS_rename, -1, 1, Rename, -1, kNever},
+    {"renameat", SYS_renameat, 0, 1, Open, -1, kNever},
+    {"renameat", SYS_renameat, 2, 3, Rename, -1, kNever},
+    {"renameat2", SYS_renameat2, 0, 1, Open, -1, kNever},
+    {"renameat2", SYS_renameat2, 2, 3, Rename, -1, kNever},
+    {"link", SYS_link, -1, 0, Open, -1, kNever},
+    {"link", SYS_link, -1, 1, Make, -1, kNever},
+    {"linkat", SYS_linkat, 0, 1, Open, -1, kNever},
+    {"linkat", SYS_linkat, 2, 3, Make, -1, kNever},
+    {"symlink", SYS_symlink, -1, 1, Make, -1, kNever},
+    {"symlinkat", SYS_symlinkat, 1, 2, Make, -1, kNever},
+    {"mknod", SYS_mknod, -1, 0, Make, -1, kNever},
+    {"mknodat", SYS_mknodat, 0, 1, Make, -1, kNever},
+    {"unlink", SYS_unlink, -1, 0, Remove, -1, kNever},
+    {"unlinkat", SYS_unlinkat, 0, 1, Remove, -1, kNever},
+    {"rmdir", SYS_rmdir, -1, 0, Remove, -1, kNever},
     {"chmod", SYS_chmod, -1, 0, Open},
     {"fchmodat", SYS_fchmodat, 0, 1, Open},
-    {"fchmodat2", 452, 0, 1, Open},
+    {"fchmodat2", 452, 0, 1, Open, -1, 3},
     {"chown", SYS_chown, -1, 0, Open},
-    {"lchown", SYS_lchown, -1, 0, Open},
-    {"fchownat", SYS_fchownat, 0, 1, Open},
+    {"lchown", SYS_lchown, -1, 0, Open, -1, kNever},
+    {"fchownat", SYS_fchownat, 0, 1, Open, -1, kNever},
+    {"setxattr", SYS_setxattr, -1, 0, Open},
+    {"lsetxattr", SYS_lsetxattr, -1, 0, Open, -1, kNever},
+    {"setxattrat", 463, 0, 1, Open, -1, 2},
+    {"removexattr", SYS_removexattr, -1, 0, Open},
+    {"lremovexattr", SYS_lremovexattr, -1, 0, Open, -1, kNever},
+    {"removexattrat", 466, 0, 1, Open, -1, 2},
+    {"file_setattr", 469, 0, 1, Open, -1, kNever},
     {"utime", SYS_utime, -1, 0, Open},
     {"utimes", SYS_utimes, -1, 0, Open},
     {"futimesat", SYS_futimesat, 0, 1, Open},
-    {"utimensat", SYS_utimensat, 0, 1, Open},
+    {"utimensat", SYS_utimensat, 0, 1, Open, -1, 3},
 };
 
 // Returns the descriptor for notifications, -1 for ptrace stops, -2 on failure.
@@ -205,9 +224,26 @@ std::string readLink(const std::string& p) {
   return n > 0 ? std::string(buf, n) : "";
 }
 
-bool exists(const std::string& path) {
+bool exists(const std::string& path, bool follow) {
   struct stat st;
-  return !stat(path.c_str(), &st) || errno != ENOENT || !lstat(path.c_str(), &st);
+  return !stat(path.c_str(), &st) || errno != ENOENT || (!follow && !lstat(path.c_str(), &st));
+}
+
+// Links that lead nowhere are replaced by what they name, because that is where the letters may be wrong. For a path that was
+// not found.
+std::string behindLinks(std::string path) {
+  struct stat st;
+  for (int links = 0; links < 40;) {
+    size_t end = path.size();
+    while (end && lstat(path.substr(0, end).c_str(), &st)) end = path.rfind('/', end - 1);
+    if (!end || end == std::string::npos || !S_ISLNK(st.st_mode) || !stat(path.substr(0, end).c_str(), &st)) return path;
+    std::string to = readLink(path.substr(0, end));
+    if (to.empty()) return path;
+    if (to[0] != '/') to = path.substr(0, path.rfind('/', end - 1) + 1) + to;
+    path = to + path.substr(end);
+    ++links;
+  }
+  return path;
 }
 
 std::string proc(pid_t pid, const char* what) { return "/proc/" + std::to_string(pid) + "/" + what; }
@@ -370,10 +406,12 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
       continue;
     }
     q.creates = c.does == Make || c.does == Rename;
+    bool follow = c.follows == kAlways || (c.follows >= 0 && !(args[c.follows] & AT_SYMLINK_NOFOLLOW));
     if (c.flagsArg >= 0) {
       std::uint64_t flags = args[c.flagsArg];
       if (nr == SYS_openat2 && !readMemory(tid, args[c.flagsArg], &flags, sizeof flags)) flags = 0;
       q.creates = flags & O_CREAT;
+      follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
     }
     if (c.does == Rename) q.from = from;
     from = q.path;
@@ -381,7 +419,9 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
     q.program = g.program;
     q.call = c.name;
     q.checkOnly = c.does == Check;
-    q.found = exists(q.path);
+    q.found = exists(q.path, follow);
+    if (!q.found)
+      if (std::string to = behindLinks(q.path); to != q.path && disk_.covers(to)) q.path = to;
     std::string real = recorder_.add(q);
 
     // After an exec there is no memory left to put the name back into, and deleting is not ours to help with.
