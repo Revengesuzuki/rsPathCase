@@ -5,7 +5,7 @@ Measured on 25 and 26 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.7 gave the same counts on Linux. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.8 gave the same counts on Linux. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -480,6 +480,46 @@ Each of these had a test that failed first, apart from the Windows half of the f
 - Windows: `--ignore "old\*"` ignored nothing, because the paths in the report have slashes.
 - A path to the project through a link, with `..` before the link, was not recognized.
 
+## The new rules of 0.3.7 on real projects
+
+0.3.7 reads large folders less often, and on Windows it remembers missing names and asks for TCP connections less often. We
+wanted to know whether that makes false alarms.
+
+| | Projects that ran | Requests | Inside the projects | False alarms | Notes |
+|---|--:|--:|--:|--:|--:|
+| Linux, 0.3.7 | 32 | 5,688,506 | 3,250,042 | 0 | 14 |
+| Linux, 0.3.8 | 30 | 4,840,017 | 3,061,953 | 0 | 14 |
+| Windows, 0.3.8 | 10 | 513,596 | 252,870 | 0 | 696 |
+
+- On Linux: 34 projects from the lists in `tests/healthy.sh`, those that need no server and little setup. click and ariakit did not
+  get ready, because of pip and of npm on our machine. 21 ended normally, 3 hit the time limit, 8 stopped with an error of their
+  own. python-dotenv was one of those and stopped at a missing module, so it says little.
+- The second row repeats 30 of them, without python-dotenv and fmt.
+- On Windows: express, zlib, pdm, websocat, jc, i18next, sourcegit, cakephp, http-foundation and PeerBanHelper, in one run on
+  GitHub's machine. It used 0.3.8, so that it checks the new rule for started programs too. 4 hit the time limit of 60 seconds
+  and 3 stopped with an error of their own. PeerBanHelper did not end with the message about its daemon.
+
+## What the audit for 0.3.8 found
+
+Each of these had a test that failed first. For Windows it failed on GitHub's machine.
+
+- Windows opens the file of a new program inside the kernel. `CreateProcess` with a whole path asks for nothing before that, so
+  `tools\Helper.exe` for `helper.exe` went by with "no mismatch". Now the tool reads the path from the new process and counts
+  it as a request of the program that started it. The command the user typed is left out, since no program asked for it.
+- `rspathcase -- npm test` is in the README and could not start on Windows, because npm is `npm.cmd` there and `CreateProcess`
+  only adds `.exe`. Now we look for `.bat` and `.cmd` when the start fails, in the folders where Windows looks for programs.
+- Linux: `Assets/link.png` leads to `Hero.png`, and the file is `hero.png`. The open fails, but the link is there, so the
+  tool took the name for right. Now it follows such a link and judges the name behind it. We compared about 6,000 random trees with
+  links, wrong letters and missing files against a second program that follows the links by itself. It expected 1,056
+  findings, and the tool had them all. In four runs the tool reported one more: the name was wrong, and the link behind it was
+  broken too. 273 trees with both mistakes in one path were left out.
+- Linux: `statfs`, the calls for extended attributes, `name_to_handle_at`, `open_tree` and `file_getattr` were not watched.
+  The last three have no test.
+- A program that ends without a line break had the first line of the report behind its last word. The report now starts
+  with an empty line. We cannot know where the cursor is, so it always does.
+
+200,000 checks of missing files inside the project take 1.5 seconds on Linux, before and after.
+
 ## A Gradle daemon that could not be reached, 0.3.6
 
 In one run on GitHub's machine, before the release, the build of PeerBanHelper ended with "Could not connect to the Gradle
@@ -631,6 +671,9 @@ test), so kernels before 6.6 should gain little. We have not tried one.
 - Windows: a daemon that the program reaches through a socket it made more than two seconds earlier is noticed up to a second later, so a
   very short visit to the project can escape us.
 - Windows: `os.path.normcase` on a relative path leaves no trace, so opening the result counts as a wrong name.
+- Windows: a link whose target is spelled wrong. Windows follows it inside the kernel.
+- Linux: the path of a socket in the file system is not compared, neither for `bind` nor for `connect`. The same goes for the
+  interpreter in the first line of a script, which the kernel opens itself.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.
 - What a process that was running before the watch opens is not seen. "Work given to a running daemon" says when the run
   tells you so and when it cannot.
