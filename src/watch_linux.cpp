@@ -63,6 +63,7 @@ constexpr Call kCalls[] = {
     {"execve", SYS_execve, -1, 0, Open},
     {"execveat", SYS_execveat, 0, 1, Open},
     {"chdir", SYS_chdir, -1, 0, Open},
+    {"inotify_add_watch", SYS_inotify_add_watch, -1, 1, Open},
     {"truncate", SYS_truncate, -1, 0, Open},
     {"stat", SYS_stat, -1, 0, Check},
     {"lstat", SYS_lstat, -1, 0, Check},
@@ -337,7 +338,7 @@ void Tracer::onExec(pid_t tid) {
 
 // Empty when the path cannot matter or cannot be known.
 std::string Tracer::pathOf(pid_t tid, const Group& g, int dir, const std::string& raw) {
-  if (raw[0] == '/') return raw;
+  if (raw[0] == '/') return disk_.throughRoot(raw);
   std::string base = readLink(dir == AT_FDCWD ? proc(tid, "cwd") : proc(tid, "fd/") + std::to_string(dir));
   if (base.empty() && !(dir != AT_FDCWD && errno == ENOENT))   // a closed descriptor is the program's own mistake
     result_.gaps.insert("some paths of " + g.program + " could not be read");
@@ -385,6 +386,7 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
 
     // After an exec there is no memory left to put the name back into, and deleting is not ours to help with.
     if (real.empty() || !options_.keepGoing || nr == SYS_execve || nr == SYS_execveat || c.does == Remove) continue;
+    if ((*raw)[0] == '/' && q.path != *raw) real = disk_.theOtherWay(real);
     std::string fixed = respell(*raw, real);
     if (fixed.empty() || !writeMemory(tid, at, fixed)) continue;
     if (!q.checkOnly) recorder_.served(q.process);

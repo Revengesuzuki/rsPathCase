@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <utility>
 
 #include "report.hpp"
 
@@ -23,6 +24,25 @@ static void setDefault(const char* name, const char* value) {
 #endif
 }
 
+// The folder as the program will name it, and a second way to it if there is one. A project can be reached through a link or a
+// drive letter, and some programs work out where they really are.
+static std::pair<std::filesystem::path, std::filesystem::path> projectFolder(const std::filesystem::path& asked) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::path real = fs::canonical(asked, ec);
+  if (ec || !fs::is_directory(real, ec)) return {};
+#ifdef _WIN32
+  fs::path typed = fs::absolute(asked, ec).lexically_normal();
+  return ec ? std::pair{real, fs::path()} : std::pair{spelledOnDisk(typed), finalPath(typed)};
+#else
+  // Linux itself always answers with the real folder, but a shell keeps the way it came.
+  const char* shell = std::getenv("PWD");
+  fs::path here = shell && *shell == '/' && fs::equivalent(shell, ".", ec) ? fs::path(shell) : fs::current_path(ec);
+  fs::path typed = (here / asked).lexically_normal();
+  return {real, fs::equivalent(typed, real, ec) ? typed : fs::path()};
+#endif
+}
+
 static int run(const std::vector<std::string>& args) {
   Options o = parseOptions(args);
   if (o.help) { std::fputs(kUsage, stdout); return 0; }
@@ -30,12 +50,9 @@ static int run(const std::vector<std::string>& args) {
   if (!o.error.empty()) return fail(o.error + "\n\n" + kUsage);
 
   std::error_code ec;
-  auto root = std::filesystem::canonical(toNative(o.root), ec);
-  if (ec || !std::filesystem::is_directory(root, ec)) return fail("not a folder: " + o.root);
-#ifdef _WIN32
-  root = spelledOnDisk(root);
-#endif
-  Disk disk(toUtf8(root));
+  auto [root, otherWay] = projectFolder(toNative(o.root));
+  if (root.empty()) return fail("not a folder: " + o.root);
+  Disk disk(toUtf8(root), toUtf8(otherWay));
 #ifndef _WIN32
   bool loose = false;
   if (disk.ignoresCase(loose) && loose)

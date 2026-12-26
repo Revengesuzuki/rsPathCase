@@ -1,6 +1,7 @@
 #include "disk.hpp"
 
 #include <chrono>
+#include <cwchar>
 #include <cstdint>
 #include <fstream>
 #include <vector>
@@ -36,17 +37,35 @@ std::string toUtf8(const fs::path& p) {
 #endif
 }
 
+fs::path forSystem(const std::string& s) {
 #ifdef _WIN32
-fs::path spelledOnDisk(const fs::path& p) {
+  if (s.size() == 2 && s[1] == ':') return toNative(s + "/");
+  if (s.size() > 200) {   // the limit is 260, or 248 for a folder
+    fs::path p = toNative(s).make_preferred();
+    return s.rfind("//", 0) == 0 ? fs::path(L"\\\\?\\UNC\\" + p.wstring().substr(2)) : fs::path(L"\\\\?\\" + p.wstring());
+  }
+#endif
+  return toNative(s);
+}
+
+#ifdef _WIN32
+fs::path finalPath(const fs::path& p) {
   HANDLE h = CreateFileW(p.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                          FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-  if (h == INVALID_HANDLE_VALUE) return p;
-  wchar_t real[2048];
-  DWORD n = GetFinalPathNameByHandleW(h, real, 2048, 0);
+  if (h == INVALID_HANDLE_VALUE) return {};
+  std::wstring real(32768, L'\0');
+  DWORD n = GetFinalPathNameByHandleW(h, real.data(), (DWORD)real.size(), 0);
   CloseHandle(h);
-  constexpr size_t mark = 4;   // the name comes with "\\?\" in front
-  if (n <= mark || n >= 2048) return p;
-  return CompareStringOrdinal(real + mark, -1, p.c_str(), -1, TRUE) == CSTR_EQUAL ? fs::path(real + mark) : p;
+  if (!n || n >= real.size()) return {};
+  real.resize(n);
+  if (real.rfind(L"\\\\?\\UNC\\", 0) == 0) return fs::path(L"\\\\" + real.substr(8));
+  return fs::path(real.substr(real.rfind(L"\\\\?\\", 0) == 0 ? 4 : 0));
+}
+
+fs::path spelledOnDisk(const fs::path& p) {
+  fs::path real = finalPath(p);
+  bool same = CompareStringOrdinal(real.c_str(), -1, p.c_str(), -1, TRUE) == CSTR_EQUAL;
+  return same ? real : p;
 }
 #endif
 
@@ -126,7 +145,25 @@ static bool under(const std::string& path, const std::string& root) {
   return path.compare(0, root.size(), root) == 0 && (path.size() == root.size() || path[root.size()] == '/');
 }
 
-Disk::Disk(std::string root) : root_(normal(root)), foldedRoot_(foldCase(root_)) {}
+Disk::Disk(std::string root, std::string otherWay)
+    : root_(normal(root)), foldedRoot_(foldCase(root_)), otherWay_(otherWay.empty() ? "" : normal(otherWay)) {
+#ifdef _WIN32
+  otherWay_ = foldCase(otherWay_);
+  if (otherWay_ == foldedRoot_) otherWay_.clear();
+#else
+  if (otherWay_ == root_) otherWay_.clear();
+#endif
+}
+
+std::string Disk::throughRoot(const std::string& path) const {
+  if (otherWay_.empty()) return path;
+#ifdef _WIN32
+  bool there = under(foldCase(path.substr(0, otherWay_.size() + 1)), otherWay_);
+#else
+  bool there = under(path, otherWay_);
+#endif
+  return there ? root_ + path.substr(otherWay_.size()) : path;
+}
 
 bool Disk::covers(const std::string& path) const {
   if (!isNormal(path)) return under(foldCase(normal(path)), foldedRoot_);
@@ -145,35 +182,79 @@ std::string Disk::shorten(const std::string& path) const {
   return p.size() > cut ? p.substr(cut) : ".";
 }
 
-Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real) {
+#ifdef _WIN32
+// The library's own way fails on long paths with some compilers, and asks about every file in a folder.
+static bool changedAt(const fs::path& dir, std::int64_t& stamp, bool& longAgo) {
+  auto number = [](const FILETIME& t) { return (std::int64_t)t.dwHighDateTime << 32 | t.dwLowDateTime; };
+  WIN32_FILE_ATTRIBUTE_DATA d;
+  if (!GetFileAttributesExW(dir.c_str(), GetFileExInfoStandard, &d) || !(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
+  FILETIME now;
+  GetSystemTimeAsFileTime(&now);
+  stamp = number(d.ftLastWriteTime);
+  longAgo = number(now) - stamp >= 20'000'000;
+  return true;
+}
+
+template <class F>
+static bool eachName(const fs::path& dir, F&& found) {
+  WIN32_FIND_DATAW d;
+  HANDLE h = FindFirstFileExW((dir / L"*").c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+  if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND;   // the top of an empty drive
+  bool more = true;
+  while (more && (!std::wcscmp(d.cFileName, L".") || !std::wcscmp(d.cFileName, L"..") || found(toUtf8(fs::path(d.cFileName)))))
+    more = FindNextFileW(h, &d);
+  bool ok = more || GetLastError() == ERROR_NO_MORE_FILES;
+  FindClose(h);
+  return ok;
+}
+#else
+static bool changedAt(const fs::path& dir, std::int64_t& stamp, bool& longAgo) {
   std::error_code ec;
-  fs::path native = toNative(dir);
-  auto stamp = fs::last_write_time(native, ec);
-  if (ec) return None;
+  auto t = fs::last_write_time(dir, ec);
+  stamp = t.time_since_epoch().count();
+  longAgo = fs::file_time_type::clock::now() - t >= std::chrono::seconds(2);
+  return !ec;
+}
+
+template <class F>
+static bool eachName(const fs::path& dir, F&& found) {
+  std::error_code ec;
+  fs::directory_iterator d(dir, ec), end;
+  for (; !ec && d != end; d.increment(ec))
+    if (!found(d->path().filename().string())) return true;
+  return !ec;
+}
+#endif
+
+Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real) {
+  fs::path native = forSystem(dir);
+  std::int64_t stamp = 0;
+  // A folder changed moments ago can change again within one clock tick, so it is read but not kept.
+  bool keep = false;
+  if (!changedAt(native, stamp, keep)) return None;
   auto it = cache_.find(dir);
   std::string wanted = foldCase(name);
 
   if (it == cache_.end() || it->second.stamp != stamp) {
-    // A folder changed moments ago can change again within one clock tick, so it is read but not kept.
-    bool keep = fs::file_time_type::clock::now() - stamp >= std::chrono::seconds(2);
     Listing fresh;
     fresh.stamp = stamp;
     Match match = None;
-    fs::directory_iterator d(native, ec), end;
-    for (; !ec && d != end; d.increment(ec)) {
-      std::string found = toUtf8(d->path().filename());
+    bool read = eachName(native, [&](std::string found) {
       if (!keep) {
-        if (found.size() != name.size()) continue;
-        if (found == name) return Same;
+        if (found == name) { match = Same; return false; }
         // With several candidates the first in byte order wins, so reports are stable.
-        if (foldCase(found) == wanted && (match == None || found < real)) { match = OtherCase; real = found; }
-        continue;
+        if (found.size() == name.size() && foldCase(found) == wanted && (match == None || found < real)) {
+          match = OtherCase;
+          real = found;
+        }
+        return true;
       }
       auto [f, first] = fresh.folded.try_emplace(foldCase(found), found);
       if (!first && found < f->second) f->second = found;
       fresh.names.insert(std::move(found));
-    }
-    if (ec) return None;
+      return true;
+    });
+    if (!read) return None;
     if (!keep) return match;
     it = cache_.insert_or_assign(dir, std::move(fresh)).first;
   }

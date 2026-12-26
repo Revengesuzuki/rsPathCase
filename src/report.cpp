@@ -1,6 +1,14 @@
 #include "report.hpp"
 
 #include <algorithm>
+#include <cstdio>
+
+// Windows reports a crash as a large number that people only know in this form.
+static std::string codeText(int code) {
+  char hex[16];
+  std::snprintf(hex, sizeof hex, "0x%08x", (unsigned)code);
+  return code < 0 ? hex : std::to_string(code);
+}
 
 Report makeReport(const Options& o, const Disk& disk, const Recorder& rec, const WatchResult& run) {
   Report r;
@@ -16,7 +24,7 @@ Report makeReport(const Options& o, const Disk& disk, const Recorder& rec, const
   if (run.signal && !run.timedOut)
     r.incomplete.push_back("the program was killed by signal " + std::to_string(run.signal));
   else if (run.exitCode && !run.timedOut)
-    r.incomplete.push_back("the program ended with exit code " + std::to_string(run.exitCode));
+    r.incomplete.push_back("the program ended with exit code " + codeText(run.exitCode));
   if (!r.inRoot) r.incomplete.push_back("the program asked for no file under " + r.root);
   r.incomplete.insert(r.incomplete.end(), run.gaps.begin(), run.gaps.end());
   r.hints.assign(run.hints.begin(), run.hints.end());

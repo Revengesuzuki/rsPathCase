@@ -45,7 +45,13 @@ class Recorder {
     if (!recent.empty()) recent.pop_back();
   }
   // Shortcut for requests that cannot matter: outside the root, nothing left to explain.
-  void pass(int process) { ++requests_; ++processes_[process].requests; }
+  // The second number is for requests under the root whose names were found right before.
+  void pass(int process, std::uint64_t outside = 1, std::uint64_t inside = 0) {
+    requests_ += outside + inside;
+    inRoot_ += inside;
+    processes_[process].requests += outside + inside;
+  }
+  bool wasRight() const { return right_; }   // the last request that add() saw
   bool waiting(int process) const {
     auto it = processes_.find(process);
     return it != processes_.end() && !it->second.recent.empty();
@@ -69,6 +75,7 @@ class Recorder {
     Entry* entry;
     std::string asked, real, tail;
     std::uint64_t at;
+    bool got;                 // the program has the file already, so it had no reason to try another name
   };
   struct Process {
     std::uint64_t requests = 0;
@@ -85,6 +92,7 @@ class Recorder {
   std::unordered_map<int, Process> processes_;
   std::deque<std::pair<std::string, std::uint64_t>> made_;   // files the run made lately, and at which request
   std::uint64_t requests_ = 0, inRoot_ = 0, ignored_ = 0;
+  bool right_ = false;
 };
 
 bool globMatch(const std::string& pattern, const std::string& text);   // * and ?

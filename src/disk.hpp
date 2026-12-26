@@ -1,5 +1,6 @@
 // Finds out how a path is really spelled on disk.
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <unordered_map>
@@ -8,10 +9,14 @@
 // All paths inside the tool are UTF-8 with forward slashes.
 std::filesystem::path toNative(const std::string& utf8);
 std::string toUtf8(const std::filesystem::path& p);
+// For calls to the system: Windows needs a mark in front of a long path, and "C:" alone is the current folder of that drive.
+std::filesystem::path forSystem(const std::string& utf8);
 
 #ifdef _WIN32
 // The same path in the letters the disk uses. Stays as it is when a link or a network name leads elsewhere.
 std::filesystem::path spelledOnDisk(const std::filesystem::path& p);
+// Where it leads in the end. Empty when that cannot be found out.
+std::filesystem::path finalPath(const std::filesystem::path& p);
 #endif
 
 // True for a .NET assembly, which Linux opens under the same name. Any other .dll means nothing there.
@@ -36,9 +41,15 @@ struct Spelling {
 
 class Disk {
  public:
-  explicit Disk(std::string root);   // absolute, no trailing slash
+  // Both absolute. The second is another way to the same folder, through a link or a drive letter, or empty.
+  explicit Disk(std::string root, std::string otherWay = "");
 
   const std::string& root() const { return root_; }
+  bool hasOtherWay() const { return !otherWay_.empty(); }
+  // A path that goes the other way, as if it had gone through the root. Any other path stays as it is.
+  std::string throughRoot(const std::string& path) const;
+  // And back again.
+  std::string theOtherWay(const std::string& path) const { return otherWay_ + path.substr(root_.size()); }
   // True when the path is under the root, whatever its case.
   bool covers(const std::string& path) const;
   // Path relative to the root, "." and ".." folded away.
@@ -51,7 +62,7 @@ class Disk {
 
  private:
   struct Listing {
-    std::filesystem::file_time_type stamp;
+    std::int64_t stamp;   // when it last changed, in the units of the system
     std::unordered_set<std::string> names;
     std::unordered_map<std::string, std::string> folded;
   };
@@ -59,6 +70,6 @@ class Disk {
   // Looks for one name in a folder. Sets real for OtherCase.
   Match find(const std::string& dir, const std::string& name, std::string& real);
 
-  std::string root_, foldedRoot_;
+  std::string root_, foldedRoot_, otherWay_;
   std::unordered_map<std::string, Listing> cache_;
 };
