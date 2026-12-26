@@ -1,5 +1,6 @@
 // Runs the real tool on a small program: test_cli TOOL ASKER WORKDIR
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -137,6 +138,10 @@ int main(int argc, char** argv) {
 
   o = ask("open Assets/Hero.png", "--ignore \"Assets/*\"");
   SEE(o, o.code == 0 && has(o.json, "\"requests_ignored\": 1"));
+#ifdef _WIN32
+  o = ask("open Assets/Hero.png", "--ignore \"Assets\\*\"");   // the way people write it there
+  SEE(o, o.code == 0 && number(o.json, "requests_ignored") == 1);
+#endif
   o = ask("open Assets/Hero.png", "--root inc");
   SEE(o, o.code == 3 && has(o.text, "asked for no file under"));
 
@@ -252,6 +257,21 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets\", \"on_disk\": \"Assets\""));
   o = ask("find Assets/hero.png find Assets/*.PNG find Assets/none.png");
   SEE(o, o.code == 0 && count(o.json, kNote) == 0);
+  // A name that is missing and is asked for again, until something of that name comes under another case.
+  o = ask("stat Assets/New.dat stat Assets/New.dat make Assets/new.dat stat Assets/New.dat");
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/New.dat\""));
+  fs::remove("Assets/new.dat");
+  o = ask("stat Late/in/a.txt stat Late/in/a.txt mkdir late mkdir late/in make late/in/a.txt stat Late/in/a.txt");
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Late/in/a.txt\""));
+  o = ask("stat Moved/in/a.txt stat Moved/in/a.txt rename late:moved stat Moved/in/a.txt");
+  SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Moved/in/a.txt\""));
+  fs::remove_all("moved");
+  for (int i = 0; i < 5; ++i) {
+    o = ask("await Assets/Slow.dat:Assets/slow.dat");
+    SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Assets/Slow.dat\""));
+    fs::remove("Assets/slow.dat");
+  }
+
   // A search opens the folder first. When the file is missing under any name, the folder's name does not matter.
   o = ask("find assets/none.png");
   SEE(o, o.code == 0 && count(o.json, kBad) == 0 && count(o.json, kNote) == 0);
@@ -428,6 +448,19 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 3);
   o = ask("open Assets/hero.png tell n:../socket tell q:../socket");   // it still watches the folder
   SEE(o, o.code == 0 && has(o.text, "already running in this project"));
+
+  // a process that starts while the others are stopped has to go as well
+  for (int i = 0; i < 4; ++i) {
+    auto begin = std::chrono::steady_clock::now();
+    o = ask("open Assets/hero.png hop 2900:9000", "--time-limit 1");
+    SEE(o, std::chrono::steady_clock::now() - begin < std::chrono::seconds(6));
+  }
+
+  // reading a folder again for each new file in it took nine seconds here
+  auto filling = std::chrono::steady_clock::now();
+  o = ask("mkdir many fill many:6000 open many/F7");
+  SEE(o, o.code == 1 && std::chrono::steady_clock::now() - filling < std::chrono::seconds(4));
+  fs::remove_all("many");
 
   o = run("", "sh -c 'touch conftest.cif; test -f CONFTEST.CIF; rm conftest.cif'");
   SEE(o, o.code == 0 && count(o.json, kNote) == 1);

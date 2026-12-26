@@ -24,6 +24,13 @@ static void globs() {
   CHECK(!globMatch("*.PNG", "a.png"));
 }
 
+static void otherWay() {
+  Disk d(toUtf8(gRoot), "/way/link");
+  CHECK(d.throughRoot("/way/link/Assets/Hero.png") == at("Assets/Hero.png"));
+  CHECK(d.throughRoot("/way/x/../link//Assets/Hero.png") == at("Assets/Hero.png"));
+  CHECK(d.throughRoot("/way/link2/Assets") == "/way/link2/Assets" && d.throughRoot("/way/link/../x") == at("../x"));
+}
+
 static void spelling() {
   Disk d(toUtf8(gRoot));
   CHECK(d.look(at("Assets/hero.png")).kind == Spelling::Exact);
@@ -316,6 +323,7 @@ int main() {
   touch("foo/x.js");
   touch("Foo.js");
   globs();
+  otherWay();
   spelling();
   freshFiles();
   rewritten();
