@@ -48,6 +48,15 @@ jobs:
           "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- dmypy run -- a.py 2>&1 | tee ../typed.txt
           dmypy stop
           grep "already running in this project" ../typed.txt
+      - name: npm is found the way a shell finds it
+        shell: bash
+        run: |
+          mkdir script; cd script
+          echo '{"scripts": {"hello": "node hello.js"}}' > package.json
+          echo "console.log(require('fs').existsSync('Data.json'))" > hello.js
+          echo x > data.json
+          "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- npm run hello 2>&1 | tee ../script.txt || true
+          grep "^mismatch .* Data.json" ../script.txt
       - name: The action finds nothing in a clean command
         uses: ./
         with:
