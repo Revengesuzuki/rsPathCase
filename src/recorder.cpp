@@ -96,7 +96,7 @@ void Recorder::explain(Process& p, const std::string& path) {
   }
 }
 
-std::string Recorder::add(const Request& r) {
+std::string Recorder::add(Request r) {
   ++requests_;
   Process& p = processes_[r.process];
   ++p.requests;
@@ -107,7 +107,17 @@ std::string Recorder::add(const Request& r) {
   Spelling s;
 #ifdef _WIN32
   // Windows finds the file either way, so the listing has the last word.
-  if (covered) s = disk_.look(r.path, r.creates);
+  if (covered) s = disk_.look(r.path, r.creates, r.follows);
+  // Windows also finds what a link names in other letters. Linux does not.
+  Spelling next = s;
+  for (int links = 0; next.kind == Spelling::Exact && disk_.covers(next.behindLink) && links < 40; ++links) {
+    std::string to = next.behindLink;
+    next = disk_.look(to, r.creates, r.follows);
+    if (next.kind != Spelling::CaseOnly) continue;
+    r.link = r.path;
+    r.path = to;
+    s = next;
+  }
   bool good = s.kind == Spelling::Exact;
 #else
   // On a case-sensitive disk a path that was found is spelled right.

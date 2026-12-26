@@ -186,6 +186,19 @@ std::string Disk::shorten(const std::string& path) const {
 }
 
 #ifdef _WIN32
+// Junctions and other things that lead elsewhere do not exist on Linux.
+static bool isLink(const WIN32_FIND_DATAW& d) {
+  return (d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && d.dwReserved0 == IO_REPARSE_TAG_SYMLINK;
+}
+
+// What a link names, in the letters that whoever made it used.
+static std::string targetOf(const std::string& link) {
+  std::error_code ec;
+  std::string to = toUtf8(fs::read_symlink(forSystem(link), ec));
+  if (ec) return "";
+  return to.rfind("//?/", 0) == 0 ? to.substr(4) : to;
+}
+
 // The library's own way fails on long paths with some compilers, and asks about every file in a folder.
 static bool changedAt(const fs::path& dir, std::int64_t& stamp, bool& longAgo) {
   auto number = [](const FILETIME& t) { return (std::int64_t)t.dwHighDateTime << 32 | t.dwLowDateTime; };
@@ -204,7 +217,7 @@ static bool eachName(const fs::path& dir, F&& found) {
   HANDLE h = FindFirstFileExW((dir / L"*").c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
   if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND;   // the top of an empty drive
   bool more = true;
-  while (more && (!std::wcscmp(d.cFileName, L".") || !std::wcscmp(d.cFileName, L"..") || found(toUtf8(fs::path(d.cFileName)))))
+  while (more && (!std::wcscmp(d.cFileName, L".") || !std::wcscmp(d.cFileName, L"..") || found(toUtf8(fs::path(d.cFileName)), isLink(d))))
     more = FindNextFileW(h, &d);
   bool ok = more || GetLastError() == ERROR_NO_MORE_FILES;
   FindClose(h);
@@ -224,19 +237,20 @@ static bool eachName(const fs::path& dir, F&& found) {
   std::error_code ec;
   fs::directory_iterator d(dir, ec), end;
   for (; !ec && d != end; d.increment(ec))
-    if (!found(d->path().filename().string())) return true;
+    if (!found(d->path().filename().string(), false)) return true;
   return !ec;
 }
 #endif
 
 // Asks the system for this one name. A folder can hold thousands, and a build that fills it changes it all the time.
-static bool there(const fs::path& dir, const std::string& name, std::string& real) {
+static bool there(const fs::path& dir, const std::string& name, std::string& real, [[maybe_unused]] bool& link) {
 #ifdef _WIN32
   if (name.find_first_of("*?<>\"") != std::string::npos) return false;
   WIN32_FIND_DATAW d;
   HANDLE h = FindFirstFileExW((dir / toNative(name)).c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr, 0);
   if (h == INVALID_HANDLE_VALUE) return false;
   FindClose(h);
+  link = isLink(d);
   real = toUtf8(fs::path(d.cFileName));   // the way it is on the disk, or the long form of "HEROPI~1.PNG"
   return true;
 #else
@@ -246,7 +260,7 @@ static bool there(const fs::path& dir, const std::string& name, std::string& rea
 #endif
 }
 
-Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real, [[maybe_unused]] bool creates) {
+Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real, [[maybe_unused]] bool creates, bool& link) {
   using Clock = std::chrono::steady_clock;
   fs::path native = forSystem(dir);
   std::string wanted = foldCase(name);
@@ -256,11 +270,11 @@ Disk::Match Disk::find(const std::string& dir, const std::string& name, std::str
 #ifdef _WIN32
   if (!changedAt(native, stamp, settled)) return None;
   if (!settled) {
-    if (!there(native, name, real) || foldCase(real) != wanted) return None;
+    if (!there(native, name, real, link) || foldCase(real) != wanted) return None;
     if (real == name) return Same;   // else the listing may still have it: a folder can be set to tell letters apart
   }
 #else
-  if (there(native, name, real)) return Same;
+  if (there(native, name, real, link)) return Same;
   if (!changedAt(native, stamp, settled)) return None;
 #endif
   auto it = cache_.find(dir);
@@ -274,10 +288,11 @@ Disk::Match Disk::find(const std::string& dir, const std::string& name, std::str
       fresh.stamp = stamp;
       fresh.settled = settled;
       auto begin = Clock::now();
-      if (!eachName(native, [&](std::string found) {
+      if (!eachName(native, [&](std::string found, bool isLink) {
             // With several candidates the first in byte order wins, so reports are stable.
             auto [f, first] = fresh.folded.try_emplace(foldCase(found), found);
             if (!first && found < f->second) f->second = found;
+            if (isLink) fresh.links.insert(found);
             fresh.names.insert(std::move(found));
             return true;
           }))
@@ -293,6 +308,7 @@ Disk::Match Disk::find(const std::string& dir, const std::string& name, std::str
       if (settled) real = hit->second;
       return OtherCase;
     } else if (!old) {
+      link = it->second.links.count(name) > 0;
       return Same;
     }
 #else
@@ -303,7 +319,7 @@ Disk::Match Disk::find(const std::string& dir, const std::string& name, std::str
       return None;
     }
     // The listing may be old, or have a name that the program never managed to make.
-    if (hit->second != name && there(native, hit->second, real)) {
+    if (hit->second != name && there(native, hit->second, real, link)) {
       if (creates) {
         it->second.names.insert(name);
         if (name < hit->second) hit->second = name;
@@ -315,7 +331,7 @@ Disk::Match Disk::find(const std::string& dir, const std::string& name, std::str
   }
 }
 
-Spelling Disk::look(const std::string& path, bool creates) {
+Spelling Disk::look(const std::string& path, bool creates, [[maybe_unused]] bool follow) {
   Spelling out;
   std::string cur;
   size_t rootParts = split(root_).size();
@@ -362,12 +378,19 @@ Spelling Disk::look(const std::string& path, bool creates) {
     if (part == ".") continue;
     if (part == "..") { cur += "/.."; continue; }
     std::string real;
-    Match m = find(cur.empty() ? "/" : cur, part, real, creates && i + 1 == asked.size());
+    bool link = false;
+    Match m = find(cur.empty() ? "/" : cur, part, real, creates && i + 1 == asked.size(), link);
     if (m == None) return out;
     if (m == Same) {
       cur += "/" + part;
 #ifdef _WIN32
-      if (cur == folder) right_.insert_or_assign(foldCase(folder), folder);
+      if (link && out.behindLink.empty() && firstWrong == std::string::npos && (follow || i + 1 < asked.size())) {
+        std::string to = targetOf(cur);
+        if (!to.empty() && to.find(':') != 1 && to[0] != '/') to = cur.substr(0, cur.rfind('/') + 1) + to;
+        for (size_t k = i + 1; !to.empty() && k < asked.size(); ++k) to += "/" + asked[k];
+        out.behindLink = to;
+      }
+      if (cur == folder && out.behindLink.empty()) right_.insert_or_assign(foldCase(folder), folder);
 #endif
       continue;
     }
