@@ -33,12 +33,12 @@ runs:
   steps:
     - name: Build rsPathCase
       shell: bash
-      env:
-        SOURCE: ${{ github.action_path }}
+      # In a container only this variable has the right path, and where a build puts the program depends on the generator.
       run: |
-        cmake -S "$SOURCE" -B "$RUNNER_TEMP/rspathcase" -DBUILD_TESTING=OFF > "$RUNNER_TEMP/rspathcase.log"
-        cmake --build "$RUNNER_TEMP/rspathcase" --config Release --parallel 4 >> "$RUNNER_TEMP/rspathcase.log" ||
-          { cat "$RUNNER_TEMP/rspathcase.log"; exit 2; }
+        build="$RUNNER_TEMP/rspathcase"
+        cmake -S "$GITHUB_ACTION_PATH" -B "$build" -DBUILD_TESTING=OFF > "$build.log"
+        { cmake --build "$build" --config Release --parallel 4 &&
+            cmake --install "$build" --config Release --prefix "$build/ready"; } >> "$build.log" || { cat "$build.log"; exit 2; }
     - name: Watch the command
       shell: bash
       working-directory: ${{ inputs.working-directory }}
@@ -50,12 +50,9 @@ runs:
         RSPC_IGNORE: ${{ inputs.ignore }}
         RSPC_JSON: ${{ inputs.json }}
       run: |
-        tool="$RUNNER_TEMP/rspathcase/rspathcase"
+        tool="$RUNNER_TEMP/rspathcase/ready/bin/rspathcase"
         bash="$BASH"
-        if [ "$RUNNER_OS" = Windows ]; then
-          tool="$RUNNER_TEMP/rspathcase/Release/rspathcase.exe"
-          bash="$(cygpath -w "$BASH")"
-        fi
+        if [ "$RUNNER_OS" = Windows ]; then bash="$(cygpath -w "$BASH")"; fi
         printf '%s\n' "$RSPC_RUN" > "$RUNNER_TEMP/rspathcase-run.sh"
         args=(--github --root "$RSPC_ROOT")
         if [ "$RSPC_KEEP" = true ]; then args+=(--keep-going); fi
