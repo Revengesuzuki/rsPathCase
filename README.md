@@ -75,7 +75,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.12
+- uses: Revengesuzuki/rsPathCase@v0.3.13
   with:
     run: python3 game.py
 ```
@@ -156,6 +156,8 @@ healthy open-source projects. Some of them stopped at a missing library or a tes
 | Linux, games and more Gradle | 21 | 890,339 | 0 |
 | Windows, games and more Gradle | 20 | 44,570 | 0 |
 | Linux, Unix sockets and AddressSanitizer | 14 | 879,332 | 0 |
+| Linux, sockets inside the project | 4 | 255,441 | 0 |
+| Windows, 14 from above with version 0.3.12 | 14 | 280,293 | 0 |
 
 We changed the rules for those eight, and all eight are quiet now. Version 0.3.1 also fixed a false alarm that these runs did
 not show: Python's `pkg_resources` in a virtual environment on Windows.
@@ -163,7 +165,7 @@ not show: Python's `pkg_resources` in a virtual environment on Windows.
 The games only showed their first screen or their demo, because nobody played them. In one more program, which is not in the
 table, the tool found a real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.11 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.13 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects, and
 [docs/NOTES.md](docs/NOTES.md) has the details.
 
