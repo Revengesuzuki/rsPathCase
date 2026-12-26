@@ -22,6 +22,13 @@ on:
         description: Get LÖVE and an OpenGL that needs no graphics card.
         type: boolean
         default: false
+      old:
+        description: An older release to time as well, such as v0.3.5.
+        default: ""
+      java_26:
+        description: Use Java 26, and have Java 22 and Python 3.11 too. Recaf, ktlint and Masendor need that.
+        type: boolean
+        default: false
       ruby:
         description: Install a Ruby that can compile gems. The one on the machine cannot.
         type: boolean
@@ -36,7 +43,7 @@ jobs:
     timeout-minutes: 50
     env:
       LIMIT: ${{ inputs.limit }}
-      SETUP_LIMIT: ${{ (inputs.ruby || inputs.php_java) && 900 || 400 }}
+      SETUP_LIMIT: ${{ (inputs.ruby || inputs.php_java || inputs.java_26) && 900 || 400 }}
     steps:
       - uses: actions/checkout@v7
       - name: Build and test
@@ -57,6 +64,18 @@ jobs:
           sha256sum -c ./*.sha256
           7z e ./*.zip -r rspathcase.exe > /dev/null
           ./rspathcase.exe --version
+      - name: Get an older release
+        if: inputs.old != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.old }}
+        run: |
+          mkdir -p /d/a/old; cd /d/a/old
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*-windows-*"
+          sha256sum -c ./*.sha256
+          7z e ./*.zip -r rspathcase.exe > /dev/null
+          echo 'OLD=/d/a/old/rspathcase.exe' >> "$GITHUB_ENV"
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         if: inputs.ruby
         with:
@@ -71,6 +90,22 @@ jobs:
           { echo 'PHP_INI_SCAN_DIR=D:\a\php'; echo "JAVA_HOME=$JAVA_HOME_21_X64"; } >> "$GITHUB_ENV"
           mkdir -p ~/.gradle; echo "org.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64,JAVA_HOME_25_X64" >> ~/.gradle/gradle.properties
           PHP_INI_SCAN_DIR='D:\a\php' php -m | tr '\r\n' '  '; php --version
+      - name: Prepare Java 26
+        if: inputs.java_26
+        shell: bash
+        run: |
+          mkdir -p /d/a/java ~/.gradle; cd /d/a/java
+          at=https://github.com/adoptium
+          curl -sSfL -o 22.zip "$at/temurin22-binaries/releases/download/jdk-22.0.2%2B9/OpenJDK22U-jdk_x64_windows_hotspot_22.0.2_9.zip"
+          curl -sSfL -o 26.zip "$at/temurin26-binaries/releases/download/jdk-26.0.2.1%2B1/OpenJDK26U-jdk_x64_windows_hotspot_26.0.2.1_1.zip"
+          echo "bf61e74c3dbd2da27d6415a804813c5ade87f9c838acca1edfa08ce9155bd82b  22.zip" | sha256sum -c
+          echo "cf914bf4cc6bf9cedcabec216165bafd10331c5b4d4f2e424b55f6a2e68a1cf5  26.zip" | sha256sum -c
+          for v in 22 26; do 7z x $v.zip -o$v > /dev/null; mv $v/jdk* jdk$v; done
+          echo 'org.gradle.java.installations.paths=D:/a/java/jdk22,D:/a/java/jdk26' >> ~/.gradle/gradle.properties
+          echo "org.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64" >> ~/.gradle/gradle.properties
+          echo 'JAVA_HOME=D:\a\java\jdk26' >> "$GITHUB_ENV"
+          python=$(ls -d /c/hostedtoolcache/windows/Python/3.11.*/x64 | tail -n 1)
+          cygpath -w "$python" >> "$GITHUB_PATH"
       - name: Prepare LÖVE
         if: inputs.love
         shell: bash
@@ -101,12 +136,27 @@ jobs:
           PLAIN: ${{ inputs.plain }}
         run: |
           read -ra names <<< "$PLAIN"
-          bash tests/healthy.sh build/Release/rspathcase.exe /d/a/timed "${names[@]}"
+          mkdir -p /d/a/first; mv /d/a/healthy/{table.md,details.txt} /d/a/first/
+          bash tests/healthy.sh build/Release/rspathcase.exe /d/a/healthy "${names[@]}"
+      - name: Compare calls that do not matter
+        if: inputs.plain != ''
+        shell: bash
+        run: |
+          TIMEFORMAT='%R s'
+          open='import sys; n = sys.argv[1]'$'\n''for i in range(100000): open(n, "rb").close()'
+          for what in 'missing outside' 'open outside' 'open inside'; do
+            case $what in missing*) f='C:\Windows\none' ;; open\ outside) f='C:\Windows\win.ini' ;; *) f=README.md ;; esac
+            for t in "" "${OLD:-}" build/Release/rspathcase.exe; do
+              if [ "$what" = 'missing outside' ]; then run=(python -c 'import os, sys; [os.path.exists(sys.argv[1]) for i in range(100000)]' "$f"); else run=(python -c "$open" "$f"); fi
+              echo "$what, ${t:-without the tool}"
+              if [ -z "$t" ]; then time "${run[@]}"; else time "$t" -- "${run[@]}" 2> /dev/null || true; fi
+            done
+          done 2>&1 | tee /d/a/calls.txt
       - name: Summary
         if: always()
         shell: bash
         run: |
-          for d in healthy timed; do
+          for d in first healthy; do
             if [ -e /d/a/$d/table.md ]; then
               { cat /d/a/$d/table.md; echo; echo '```'; cat /d/a/$d/details.txt; echo '```'; echo; } >> "$GITHUB_STEP_SUMMARY"
             fi
