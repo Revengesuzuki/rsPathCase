@@ -118,8 +118,9 @@ Alpine 3.25.
 
 Watching costs time. With Linux 6.18 the flask tests went from 1.5 to 1.7 seconds and a googletest build from 5.5 to
 5.9. `--keep-going` costs about the same. On GitHub's Windows machine the build took 21 seconds instead of 18, and the
-tests 3 seconds either way. Since 0.3.6 requests outside the project cost next to nothing on Windows: 100,000 opens took 3.2
-seconds instead of 3.1. Inside the project, with relative paths, they took 21.7 seconds instead of 2.7. Kernels before 5.19 need a slower method, which we have not timed on such a machine.
+tests 3 seconds either way. Since 0.3.6 opening the same file again costs next to nothing on Windows: 100,000 opens took 1.8
+seconds with and without the tool. A whole Gradle build there took between 77 and 104 seconds instead of 62. Linux kernels
+before 5.19 need a slower method, which we have not timed on such a machine.
 
 While a program is watched on Linux it cannot gain extra rights through `sudo`, and io_uring is switched off for it.
 Programs that filter system calls for others with seccomp notifications fail under it.

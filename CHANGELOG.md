@@ -4,8 +4,8 @@ Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind 
 
 ## 0.3.6, 26 December
 
-- Windows: requests outside the project, and names that were right before, no longer stop the program. 100,000 opens of a file
-  outside take 3.2 seconds instead of 19.9.
+- Windows: requests outside the project, and names that were right before, no longer stop the program. 100,000 opens of one file
+  in the project take 1.8 seconds instead of 15.9, the same as without the tool.
 - Windows: opening a file under a wrong name and then under its right name was only a note. It is a mismatch now, because
   Linux would have failed at the first of the two.
 - A project folder that is reached through a link, a junction or a `subst` drive is recognized. Before, whole paths that went
