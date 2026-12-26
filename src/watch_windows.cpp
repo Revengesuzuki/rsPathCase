@@ -1,5 +1,6 @@
 // Windows: the debugger interface, with breakpoints on the ntdll file calls.
 // Opens succeed here whatever the case, so every path is checked when it is asked for.
+#include "filter_windows.hpp"
 #include "outside_windows.hpp"
 #include "watch.hpp"
 
@@ -10,6 +11,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstring>
 #include <optional>
@@ -40,24 +42,37 @@ constexpr Call kCalls[] = {
     {"NtQueryDirectoryFileEx", -1, -1, false, false},
 };
 
-// Every call starts with "mov r10, rcx". We replace its first byte and do its work ourselves,
-// so the original byte never has to go back while other threads run.
-constexpr unsigned char kFirst[3] = {0x4c, 0x8b, 0xd1};
-constexpr unsigned char kStop = 0xcc;
+// Every call starts with "mov r10, rcx" and "mov eax, number". We put a jump to the code of filter_windows.s there, which does
+// these two itself. It stops only where a request may matter.
+constexpr unsigned char kFirst[4] = {0x4c, 0x8b, 0xd1, 0xb8};
+constexpr size_t kMoved = 8;
 
-// Renames go through NtSetInformationFile, and so does every move of a file position. A stop on each
-// would be slow, so that one gets a detour which only stops for the four kinds that give a new name.
-constexpr unsigned char kDetour[] = {
-    0x83, 0x7c, 0x24, 0x28, 10, 0x74, 23,   // cmp dword [rsp+28h], FileRenameInformation; je stop
-    0x83, 0x7c, 0x24, 0x28, 11, 0x74, 16,   // FileLinkInformation
-    0x83, 0x7c, 0x24, 0x28, 65, 0x74, 9,    // FileRenameInformationEx
-    0x83, 0x7c, 0x24, 0x28, 72, 0x74, 2,    // FileLinkInformationEx
-    0xeb, 0x01,                             // jmp over the stop
-    kStop,
-    0x4c, 0x8b, 0xd1, 0xb8, 0, 0, 0, 0,     // the first two instructions of the call
-    0xe9, 0, 0, 0, 0,                       // jmp to the rest of it
+// Shared with that code, so neither side has to ask the other.
+struct FilterPage {
+  volatile ULONG outside, inside;    // requests that went by without a stop
+  ULONG rootBytes, listen;
+  unsigned char unused[0x30];
+  unsigned char pending[256];        // per thread slot, not zero when we want its next call
+  ULONG64 opened[256], folded[256], exact[256];
+  wchar_t root[(0x2000 - 0x1940) / sizeof(wchar_t)];
+  ULONG64 known[4096];               // right names
 };
-constexpr size_t kDetourStop = 30, kMoved = 8;
+static_assert(offsetof(FilterPage, rootBytes) == 8 && offsetof(FilterPage, listen) == 12 && offsetof(FilterPage, pending) == 0x40 &&
+              offsetof(FilterPage, opened) == 0x140 && offsetof(FilterPage, folded) == 0x940 && offsetof(FilterPage, exact) == 0x1140 &&
+              offsetof(FilterPage, root) == 0x1940 && offsetof(FilterPage, known) == 0x2000 && sizeof(FilterPage) == 0xa000);
+
+// The two hashes of a name below the project folder, as filter_windows.s makes them.
+struct NameHash {
+  ULONG64 folded = 0x9e3779b97f4a7c15, exact = folded;
+  explicit NameHash(const std::wstring& name) {
+    for (wchar_t c : name) {
+      add(exact, c);
+      add(folded, c >= L'A' && c <= L'Z' ? c + 32 : c);
+    }
+  }
+  static void add(ULONG64& h, ULONG64 c) { h = std::rotl(h ^ c, 23) * 0x5bd1e995; }
+  size_t place() const { return folded >> 52; }
+};
 
 std::wstring wide(const std::string& s) {
   int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
@@ -123,7 +138,9 @@ class Debugger {
     std::string program;
     bool started = false;    // the loader's own breakpoint has passed
     bool armed = false;
-    ULONG64 renameStop = 0;
+    ULONG64 code = 0;        // where the filter is in the program
+    FilterPage* page = nullptr;
+    ULONG outside = 0, inside = 0;   // how much of the page's numbers the recorder knows
     std::string start;       // command line, program and environment, read when first needed
   };
 
@@ -131,12 +148,21 @@ class Debugger {
     SIZE_T got = 0;
     return ReadProcessMemory(p, (LPCVOID)at, to, n, &got) && got == n;
   }
+  bool writeMemory(HANDLE p, ULONG64 at, const void* from, size_t n) {
+    SIZE_T done = 0;
+    return WriteProcessMemory(p, (LPVOID)at, from, n, &done) && done == n;
+  }
   void arm(Process& p);
-  bool addDetour(Process& p);
+  bool addFilter(Process& p);
+  void catchUp(Process& p);
+  void remember(Process& p, const Request& q);
+  std::uint64_t requests();
+  void expectNext(Process& p, DWORD tid, int by) { if (p.page) p.page->pending[(tid >> 2) & 255] += (unsigned char)by; }
   void onRename(Process& p, const CONTEXT& ctx);
   void report(Process& p, Request& q);
   void reportFolder(Process& p, DWORD tid, const std::wstring* searched);
   bool onBreakpoint(Process& p, DWORD tid, ULONG64 at);
+  bool onFilterFault(Process& p, DWORD tid, ULONG64 at);
   bool setReturnStop(DWORD tid, ULONG64 at);
   bool onReturn(Process& p, DWORD tid, ULONG64 at);
   void onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx);
@@ -157,7 +183,6 @@ class Debugger {
   std::unordered_map<DWORD, FolderOpen> folderOpens_;   // per thread, not reported yet
   struct PipeOpen { ULONG64 result, back; };          // where the handle goes, and the address the call returns to
   std::unordered_map<DWORD, PipeOpen> pipeOpens_;     // per thread
-  ULONG64 at_[std::size(kCalls)] = {};
   int nextId_ = 0;
 };
 
@@ -165,53 +190,96 @@ class Debugger {
 void Debugger::arm(Process& p) {
   if (p.armed) return;
   p.armed = true;
+  if (!addFilter(p)) { result_.gaps.insert("could not watch " + p.program); return; }
   HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-  for (size_t i = 0; i < std::size(kCalls); ++i) {
-    at_[i] = (ULONG64)GetProcAddress(ntdll, kCalls[i].name);
-    if (!at_[i] && !kCalls[i].everywhere) continue;
-    unsigned char now[3] = {};
-    SIZE_T n = 0;
-    bool ok = at_[i] && readMemory(p.handle, at_[i], now, 3) && !std::memcmp(now, kFirst, 3) &&
-              WriteProcessMemory(p.handle, (LPVOID)at_[i], &kStop, 1, &n) && n == 1;
-    if (ok) FlushInstructionCache(p.handle, (LPCVOID)at_[i], 1);
-    else result_.gaps.insert(std::string("could not watch ") + kCalls[i].name + " in " + p.program);
+  for (auto& f : kFilterEntries) {
+    ULONG64 at = (ULONG64)GetProcAddress(ntdll, f.call);
+    auto known = std::find_if(std::begin(kCalls), std::end(kCalls), [&](auto& c) { return !std::strcmp(c.name, f.call); });
+    if (!at && known != std::end(kCalls) && !known->everywhere) continue;
+    unsigned char first[kMoved], jump[5];
+    auto aim = [&jump](ULONG64 from, ULONG64 target) {
+      INT32 distance = (INT32)(target - (from + sizeof jump));
+      jump[0] = 0xe9;
+      std::memcpy(jump + 1, &distance, sizeof distance);
+    };
+    bool ok = at && readMemory(p.handle, at, first, sizeof first) && !std::memcmp(first, kFirst, sizeof kFirst) &&
+              writeMemory(p.handle, p.code + f.go, first, sizeof first);
+    aim(p.code + f.go + kMoved, at + kMoved);
+    ok = ok && writeMemory(p.handle, p.code + f.go + kMoved, jump, sizeof jump);
+    aim(at, p.code + f.start);
+    // The process has not run yet, so nobody can be inside the bytes we change.
+    if (!ok || !writeMemory(p.handle, at, jump, sizeof jump))
+      result_.gaps.insert(std::string("could not watch ") + f.call + " in " + p.program);
   }
-  if (!addDetour(p)) result_.gaps.insert("could not watch renames in " + p.program);
+  DWORD old = 0;
+  VirtualProtectEx(p.handle, (LPVOID)p.code, sizeof kFilterCode, PAGE_EXECUTE_READ, &old);
+  FlushInstructionCache(p.handle, nullptr, 0);
 }
 
-// The process has not run yet, so nobody can be inside the bytes we change.
-bool Debugger::addDetour(Process& p) {
-  ULONG64 at = (ULONG64)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSetInformationFile");
-  unsigned char code[sizeof kDetour], first[kMoved];
-  std::memcpy(code, kDetour, sizeof code);
-  if (!at || !readMemory(p.handle, at, first, sizeof first) || std::memcmp(first, code + kDetourStop + 1, 4)) return false;
-  std::memcpy(code + kDetourStop + 1, first, sizeof first);
+bool Debugger::addFilter(Process& p) {
+  static const auto map = (LONG(WINAPI*)(HANDLE, HANDLE, PVOID*, ULONG_PTR, SIZE_T, PLARGE_INTEGER, PSIZE_T, DWORD, ULONG,
+                                         ULONG))(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtMapViewOfSection");
+  constexpr DWORD kNotForChildren = 2;
+  HANDLE section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(FilterPage), nullptr);
+  if (!section) return false;
+  p.page = (FilterPage*)MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, sizeof(FilterPage));
+  PVOID there = nullptr;
+  SIZE_T size = 0;
+  bool mapped = p.page && map && map(section, p.handle, &there, 0, 0, nullptr, &size, kNotForChildren, 0, PAGE_READWRITE) >= 0;
+  CloseHandle(section);
+  if (!mapped) return false;
+  std::wstring root = wide(foldCase(disk_.root())).substr(0, std::size(p.page->root));
+  std::replace(root.begin(), root.end(), L'/', L'\\');
+  std::copy(root.begin(), root.end(), p.page->root);
+  // With two ways to the project the filter cannot tell what lies outside. Zero makes it stop every time.
+  p.page->rootBytes = disk_.hasOtherWay() ? 0 : (ULONG)(root.size() * sizeof(wchar_t));
 
   // A jump reaches two gigabytes.
-  ULONG64 room = 0;
+  ULONG64 middle = (ULONG64)GetModuleHandleW(L"ntdll.dll") & ~0xffffull, room = 0;
   for (ULONG64 step = 1; !room && step < 0x7000; ++step)
-    for (ULONG64 where : {(at & ~0xffffull) - step * 0x10000, (at & ~0xffffull) + step * 0x10000})
-      if (!room) room = (ULONG64)VirtualAllocEx(p.handle, (LPVOID)where, sizeof code, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-  if (!room) return false;
-
-  auto jump = [](unsigned char* to, ULONG64 from, ULONG64 target) {
-    INT32 distance = (INT32)(target - (from + 5));
-    to[0] = 0xe9;
-    std::memcpy(to + 1, &distance, sizeof distance);
-  };
-  constexpr size_t back = sizeof code - 5;
-  jump(code + back, room + back, at + kMoved);
-  unsigned char there[5];
-  jump(there, at, room);
-  DWORD old = 0;
-  SIZE_T n = 0;
-  if (!WriteProcessMemory(p.handle, (LPVOID)room, code, sizeof code, &n) || n != sizeof code ||
-      !VirtualProtectEx(p.handle, (LPVOID)room, sizeof code, PAGE_EXECUTE_READ, &old) ||
-      !WriteProcessMemory(p.handle, (LPVOID)at, there, sizeof there, &n) || n != sizeof there)
+    for (ULONG64 where : {middle - step * 0x10000, middle + step * 0x10000})
+      if (!room) room = (ULONG64)VirtualAllocEx(p.handle, (LPVOID)where, sizeof kFilterCode, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+  if (!room || !writeMemory(p.handle, room, kFilterCode, sizeof kFilterCode) || !writeMemory(p.handle, room, &there, sizeof there))
     return false;
-  FlushInstructionCache(p.handle, nullptr, 0);
-  p.renameStop = room + kDetourStop;
+  p.code = room;
   return true;
+}
+
+// The requests that did not stop still count, because the recorder measures distances in requests.
+void Debugger::catchUp(Process& p) {
+  if (!p.page) return;
+  ULONG outside = p.page->outside, inside = p.page->inside;
+  recorder_.pass(p.id, outside - p.outside, inside - p.inside);
+  p.outside = outside;
+  p.inside = inside;
+}
+
+// A name that was right needs no second look, until a file appears that differs from it in case.
+void Debugger::remember(Process& p, const Request& q) {
+  if (p.page) p.page->listen = recorder_.waiting(p.id);
+  bool right = recorder_.wasRight();
+  if (right && q.creates) return;
+  if (!q.from.empty()) {   // a folder may have a new name now, and everything in it
+    for (auto& [pid, other] : processes_)
+      if (other.page) std::memset(other.page->known, 0, sizeof other.page->known);
+    return;
+  }
+  if (!right && !q.creates) return;
+  std::wstring name = wide(q.path.substr(disk_.root().size()));
+  std::replace(name.begin(), name.end(), L'/', L'\\');
+  while (!name.empty() && name.back() == L'\\') name.pop_back();
+  NameHash hash(name);
+  if (right) {
+    if (p.page) p.page->known[hash.place()] = hash.exact;
+  } else {
+    for (auto& [pid, other] : processes_)
+      if (other.page) other.page->known[hash.place()] = 0;
+  }
+}
+
+std::uint64_t Debugger::requests() {
+  for (auto& [pid, p] : processes_) catchUp(p);
+  return recorder_.requests();
 }
 
 void Debugger::onRename(Process& p, const CONTEXT& ctx) {
@@ -224,7 +292,7 @@ void Debugger::onRename(Process& p, const CONTEXT& ctx) {
   Request q;
   q.from = folderOf(p.handle, ctx.Rcx);
   if (w[0] == L'\\') {
-    q.path = plainPath(w);
+    q.path = disk_.throughRoot(plainPath(w));
   } else {   // next to the old name, or in an open folder
     std::string folder = info.root ? folderOf(p.handle, info.root) : q.from.substr(0, q.from.rfind('/'));
     if (!folder.empty()) q.path = folder + "/" + slashed(w);
@@ -241,6 +309,7 @@ void Debugger::report(Process& p, Request& q) {
   q.program = p.program;
   q.given = [this, &p](const std::string& folder) { return given(p, folder); };
   recorder_.add(q);
+  remember(p, q);
 }
 
 // A search for one file opens its folder first. When there is no such file under any name, Linux would only say "missing",
@@ -250,8 +319,9 @@ void Debugger::reportFolder(Process& p, DWORD tid, const std::wstring* searched)
   if (it == folderOpens_.end()) return;
   Request q = std::move(it->second.q);
   folderOpens_.erase(it);
+  expectNext(p, tid, -1);
   std::error_code ec;
-  if (searched && !std::filesystem::exists(toNative(q.path + "/" + narrow(*searched)), ec) && !ec) {
+  if (searched && !std::filesystem::exists(forSystem(q.path + "/" + narrow(*searched)), ec) && !ec) {
     recorder_.pass(p.id);
     return;
   }
@@ -269,10 +339,10 @@ bool Debugger::readName(HANDLE p, ULONG64 at, std::wstring& name) {
 std::string Debugger::folderOf(HANDLE p, ULONG64 handle) {
   HANDLE dir = nullptr;
   if (!DuplicateHandle(p, (HANDLE)handle, GetCurrentProcess(), &dir, 0, FALSE, DUPLICATE_SAME_ACCESS)) return "";
-  wchar_t buf[2048];
-  DWORD n = GetFileType(dir) == FILE_TYPE_DISK ? GetFinalPathNameByHandleW(dir, buf, 2048, 0) : 0;
+  static wchar_t buf[32768];
+  DWORD n = GetFileType(dir) == FILE_TYPE_DISK ? GetFinalPathNameByHandleW(dir, buf, (DWORD)std::size(buf), 0) : 0;
   CloseHandle(dir);
-  return n && n < 2048 ? plainPath(std::wstring(buf, n)) : "";
+  return n && n < std::size(buf) ? disk_.throughRoot(plainPath(std::wstring(buf, n))) : "";
 }
 
 // Looks for a folder, spelled just like this, in what the program was started with and in its current folder.
@@ -367,7 +437,7 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
       std::string folder = folderOf(p.handle, oa.root);
       if (!folder.empty()) path = folder + "/" + slashed(w);
     } else {
-      path = plainPath(w);
+      path = disk_.throughRoot(plainPath(w));
       ULONG64 back = 0;
       if (c.accessArg >= 0 && w.size() > 9 && foldCase(narrow(w.substr(0, 9))) == "\\??\\pipe\\" &&
           readMemory(p.handle, ctx.Rsp, &back, sizeof back) && setReturnStop(tid, back))
@@ -396,33 +466,39 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
       readMemory(p.handle, ctx.Rsp + 0x30, &options, sizeof options) && (options & FILE_DIRECTORY_FILE)) {
     while (q.path.size() > 3 && q.path.back() == '/') q.path.pop_back();
     folderOpens_[tid] = {GetProcessId(p.handle), std::move(q)};
+    expectNext(p, tid, 1);
     return;
   }
   report(p, q);
 }
 
 bool Debugger::onBreakpoint(Process& p, DWORD tid, ULONG64 at) {
-  if (p.renameStop && at == p.renameStop) {
-    CONTEXT ctx{};
-    ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
-    if (!GetThreadContext(threads_[tid], &ctx)) return false;
+  auto f = std::find_if(std::begin(kFilterEntries), std::end(kFilterEntries), [&](auto& e) { return p.code && at == p.code + e.stop; });
+  if (f == std::end(kFilterEntries)) return false;
+  CONTEXT ctx{};
+  ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+  if (!GetThreadContext(threads_[tid], &ctx)) return false;
+  auto c = std::find_if(std::begin(kCalls), std::end(kCalls), [&](auto& k) { return !std::strcmp(k.name, f->call); });
+  if (c != std::end(kCalls)) {
+    onCall(p, tid, *c, ctx);
+  } else {
     reportFolder(p, tid, nullptr);
     onRename(p, ctx);
-    ctx.Rip = at + 1;
-    return SetThreadContext(threads_[tid], &ctx);
   }
-  for (size_t i = 0; i < std::size(kCalls); ++i) {
-    if (!at_[i] || at != at_[i]) continue;
-    CONTEXT ctx{};
-    ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
-    HANDLE t = threads_[tid];
-    if (!GetThreadContext(t, &ctx)) return false;
-    onCall(p, tid, kCalls[i], ctx);
-    ctx.R10 = ctx.Rcx;
-    ctx.Rip = at + sizeof kFirst;
-    return SetThreadContext(t, &ctx);
-  }
-  return false;
+  if (ctx.Rip == at + 1) return true;   // already behind the stop
+  ctx.Rip = at + 1;
+  ctx.ContextFlags = CONTEXT_CONTROL;
+  return SetThreadContext(threads_[tid], &ctx);
+}
+
+// The program gave a pointer that leads nowhere. The call itself shall say so.
+bool Debugger::onFilterFault(Process& p, DWORD tid, ULONG64 at) {
+  if (!p.code || at < p.code || at >= p.code + sizeof kFilterCode) return false;
+  CONTEXT ctx{};
+  ctx.ContextFlags = CONTEXT_CONTROL;
+  if (!GetThreadContext(threads_[tid], &ctx)) return false;
+  ctx.Rip = p.code + kFilterFail;
+  return SetThreadContext(threads_[tid], &ctx);
 }
 
 // Closing a bad or protected handle only returns an error. When the program is debugged, ntdll raises an exception as well,
@@ -473,7 +549,7 @@ WatchResult Debugger::run() {
       stopAll();
     }
     if (!stopped && mainGone && now - *mainGone > std::chrono::seconds(2)) {
-      if (recorder_.requests() != asked) result_.gaps.insert("processes still at work in the background were stopped");
+      if (requests() != asked) result_.gaps.insert("processes still at work in the background were stopped");
       stopped = true;
       stopAll();
     }
@@ -491,6 +567,7 @@ WatchResult Debugger::run() {
       return result_;
     }
     DWORD answer = DBG_CONTINUE;
+    if (auto known = processes_.find(e.dwProcessId); known != processes_.end()) catchUp(known->second);
     switch (e.dwDebugEventCode) {
       case CREATE_PROCESS_DEBUG_EVENT: {
         any = true;
@@ -528,11 +605,12 @@ WatchResult Debugger::run() {
         if (e.dwProcessId == pi.dwProcessId) {
           result_.exitCode = (int)e.u.ExitProcess.dwExitCode;
           mainGone = Clock::now();
-          asked = recorder_.requests();
+          asked = requests();
         }
         threads_.erase(e.dwThreadId);
         lastPath_.erase(e.dwThreadId);
         pipeOpens_.erase(e.dwThreadId);
+        if (FilterPage* page = processes_[e.dwProcessId].page) UnmapViewOfFile(page);
         processes_.erase(e.dwProcessId);
         break;
       case LOAD_DLL_DEBUG_EVENT:
@@ -547,6 +625,8 @@ WatchResult Debugger::run() {
         if (x.ExceptionCode == EXCEPTION_BREAKPOINT) {
           if (onBreakpoint(p, e.dwThreadId, (ULONG64)x.ExceptionAddress)) answer = DBG_CONTINUE;
           else if (!p.started) { p.started = true; answer = DBG_CONTINUE; }
+        } else if (x.ExceptionCode == EXCEPTION_ACCESS_VIOLATION || x.ExceptionCode == EXCEPTION_GUARD_PAGE) {
+          if (onFilterFault(p, e.dwThreadId, (ULONG64)x.ExceptionAddress)) answer = DBG_CONTINUE;
         } else if (x.ExceptionCode == EXCEPTION_SINGLE_STEP) {
           if (onReturn(p, e.dwThreadId, (ULONG64)x.ExceptionAddress)) answer = DBG_CONTINUE;
         } else if (onlyForDebuggers(x)) {

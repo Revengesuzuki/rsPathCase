@@ -9,6 +9,12 @@ static constexpr std::uint64_t kFallbackWindow = 4;
 // A probe looks for the file it just made. Another process may have made it, so this counts the requests of all.
 static constexpr std::uint64_t kProbeWindow = 20;
 
+#ifdef _WIN32
+static constexpr bool kOpensAnyCase = true;
+#else
+static constexpr bool kOpensAnyCase = false;
+#endif
+
 static const char* const kLoaded = "Windows loads a library under the name in the program, Linux never loads a .dll";
 
 static bool endsWith(const std::string& s, const std::string& tail) {
@@ -81,7 +87,7 @@ void Recorder::explain(Process& p, const std::string& path) {
       why = "found with an extension added";
     else if (path != it->asked && endsWith(path, it->tail))
       why = "found in another folder";
-    else if (age <= kFallbackWindow && path == it->real)
+    else if (!it->got && age <= kFallbackWindow && path == it->real)
       why = "the program then used the real name";
     if (why.empty()) { ++it; continue; }
     ++it->entry->explained;
@@ -109,6 +115,7 @@ std::string Recorder::add(const Request& r) {
   bool good = r.found;
 #endif
 
+  right_ = good;
   while (!made_.empty() && requests_ - made_.front().second > kProbeWindow) made_.pop_front();
   if (covered && r.creates && s.kind != Spelling::CaseOnly) made_.push_back({disk_.shorten(r.path), requests_});
 
@@ -166,7 +173,7 @@ std::string Recorder::add(const Request& r) {
   else if (r.checkOnly && everyLetterTurned(asked, e.f.real) &&
            std::any_of(made_.begin(), made_.end(), [&](auto& m) { return m.first == e.f.real; }))
     harmless = "the run made this file just before, to see how the disk treats letters";
-  else if (r.loads && !isAssembly(toNative(s.real))) { harmless = kLoaded; ++e.loads; }
+  else if (r.loads && !isAssembly(forSystem(s.real))) { harmless = kLoaded; ++e.loads; }
   if (!harmless.empty()) {
     ++e.explained;
     e.why = harmless;
@@ -177,7 +184,7 @@ std::string Recorder::add(const Request& r) {
     return "";
   }
   p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
-                      toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests});
+                      toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests, kOpensAnyCase && !r.checkOnly});
   return s.real;
 }
 

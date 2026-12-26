@@ -79,7 +79,7 @@ std::vector<Connection> connections() {
 
 // We only look at the current folder here. Windows has no cheap way to list the open files of another process.
 std::set<std::string> tiesOf(int pid, const Disk& disk, bool) {
-  std::string folder = parameter(pid, 0x38);
+  std::string folder = disk.throughRoot(parameter(pid, 0x38));
   while (folder.size() > 3 && folder.back() == '/') folder.pop_back();
   if (folder.empty() || !disk.covers(folder)) return {};
   return {folder};
