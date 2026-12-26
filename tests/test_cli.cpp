@@ -409,6 +409,7 @@ int main(int argc, char** argv) {
   fs::create_symlink("nothing.png", "Assets/broken.png");
   o = ask("open Assets/link.png");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\", \"on_disk\": \"Assets/hero.png\""));
+  SEE(o, has(o.text, "through a link, as Assets/link.png\n") && has(o.json, "\"link\": \"Assets/link.png\""));
   o = ask("stat art/tree.png");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets/tree.png\", \"on_disk\": \"Assets/tree.png\""));
   o = ask("open Assets/link.png", "--keep-going");   // no letter in the asked name would help
