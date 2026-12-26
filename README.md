@@ -69,7 +69,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.6
+- uses: Revengesuzuki/rsPathCase@v0.3.7
   with:
     run: python3 game.py
 ```
@@ -119,8 +119,9 @@ Alpine 3.25.
 Watching costs time. With Linux 6.18 the flask tests went from 1.5 to 1.7 seconds and a googletest build from 5.5 to
 5.9. `--keep-going` costs about the same. On GitHub's Windows machine the build took 21 seconds instead of 18, and the
 tests 3 seconds either way. Since 0.3.6 opening the same file again costs next to nothing on Windows: 100,000 opens took 1.8
-seconds with and without the tool. A whole Gradle build there took between 77 and 104 seconds instead of 62. Linux kernels
-before 5.19 need a slower method, which we have not timed on such a machine.
+seconds with and without the tool. Whole Gradle builds there took 74 to 97 seconds without the tool and 79 to 113 with it, twice
+even more than two minutes. The machine itself varies too much to say how much of that is ours. Linux kernels before 5.19 need a
+slower method, which we have not timed on such a machine.
 
 While a program is watched on Linux it cannot gain extra rights through `sudo`, and io_uring is switched off for it.
 Programs that filter system calls for others with seccomp notifications fail under it.
@@ -151,7 +152,7 @@ not show: Python's `pkg_resources` in a virtual environment on Windows.
 The games only showed their first screen or their demo, because nobody played them. In one more program, which is not in the
 table, the tool found a real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.4 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.7 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects, and
 [docs/NOTES.md](docs/NOTES.md) has the details.
 
