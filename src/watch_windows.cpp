@@ -51,13 +51,15 @@ constexpr size_t kMoved = 8;
 struct FilterPage {
   volatile ULONG outside, inside;    // requests that went by without a stop
   ULONG rootBytes, listen;
-  unsigned char unused[0x30];
+  volatile ULONG64 current;          // the current folder's handle, when its text can be trusted
+  unsigned char unused[0x28];
   unsigned char pending[256];        // per thread slot, not zero when we want its next call
   ULONG64 opened[256], folded[256], exact[256];
   wchar_t root[(0x2000 - 0x1940) / sizeof(wchar_t)];
   ULONG64 known[4096];               // right names
 };
-static_assert(offsetof(FilterPage, rootBytes) == 8 && offsetof(FilterPage, listen) == 12 && offsetof(FilterPage, pending) == 0x40 &&
+static_assert(offsetof(FilterPage, rootBytes) == 8 && offsetof(FilterPage, listen) == 12 && offsetof(FilterPage, current) == 16 &&
+              offsetof(FilterPage, pending) == 0x40 &&
               offsetof(FilterPage, opened) == 0x140 && offsetof(FilterPage, folded) == 0x940 && offsetof(FilterPage, exact) == 0x1140 &&
               offsetof(FilterPage, root) == 0x1940 && offsetof(FilterPage, known) == 0x2000 && sizeof(FilterPage) == 0xa000);
 
@@ -168,6 +170,8 @@ class Debugger {
   void onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx);
   bool readName(HANDLE p, ULONG64 at, std::wstring& name);
   std::string folderOf(HANDLE p, ULONG64 handle);
+  bool parameters(HANDLE p, ULONG64& at);
+  void trustCurrent(Process& p, ULONG64 handle, const std::string& folder);
   bool given(Process& p, const std::string& folder);
   void stopAll() { for (auto& [pid, p] : processes_) TerminateProcess(p.handle, 1); }
 
@@ -345,14 +349,31 @@ std::string Debugger::folderOf(HANDLE p, ULONG64 handle) {
   return n && n < std::size(buf) ? disk_.throughRoot(plainPath(std::wstring(buf, n))) : "";
 }
 
-// Looks for a folder, spelled just like this, in what the program was started with and in its current folder.
-bool Debugger::given(Process& p, const std::string& folder) {
+bool Debugger::parameters(HANDLE p, ULONG64& at) {
   static const auto ask = (LONG(WINAPI*)(HANDLE, int, PVOID, ULONG, PULONG))(void*)GetProcAddress(
       GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
   struct { ULONG64 exitStatus, peb, rest[4]; } basic{};
+  return ask && !ask(p, 0, &basic, sizeof basic, nullptr) && readMemory(p, basic.peb + 0x20, &at, sizeof at);
+}
+
+// Windows hands over a relative path as the handle of the current folder and a name. The filter can take the folder's text from
+// the process parameters instead of asking us, but only when it leads to the same place. Behind a link it does not.
+void Debugger::trustCurrent(Process& p, ULONG64 handle, const std::string& folder) {
+  ULONG64 params = 0, current = 0;
+  std::wstring text;
+  if (!p.page || p.page->current == handle || !parameters(p.handle, params) ||
+      !readMemory(p.handle, params + 0x48, &current, sizeof current) || current != handle || !readName(p.handle, params + 0x38, text))
+    return;
+  std::string typed = slashed(text);
+  while (!typed.empty() && typed.back() == '/') typed.pop_back();
+  std::string real = folder.back() == '/' ? folder.substr(0, folder.size() - 1) : folder;
+  if (foldCase(typed) == foldCase(real)) p.page->current = handle;
+}
+
+// Looks for a folder, spelled just like this, in what the program was started with and in its current folder.
+bool Debugger::given(Process& p, const std::string& folder) {
   ULONG64 params = 0;
-  if (!ask || ask(p.handle, 0, &basic, sizeof basic, nullptr) || !readMemory(p.handle, basic.peb + 0x20, &params, sizeof params))
-    return true;   // nothing known, so excuse nothing
+  if (!parameters(p.handle, params)) return true;   // nothing known, so excuse nothing
   std::wstring w;
   if (readName(p.handle, params + 0x38, w) && slashed(w).find(folder) != std::string::npos) return true;
   if (p.start.empty()) {
@@ -435,7 +456,10 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
       return;   // a bad pointer, or a reopen of an existing handle
     if (oa.root) {
       std::string folder = folderOf(p.handle, oa.root);
-      if (!folder.empty()) path = folder + "/" + slashed(w);
+      if (!folder.empty()) {
+        path = folder + "/" + slashed(w);
+        trustCurrent(p, oa.root, folder);
+      }
     } else {
       path = disk_.throughRoot(plainPath(w));
       ULONG64 back = 0;

@@ -17,11 +17,13 @@
         .set OPENED, 0x140              # per slot: where the last open that went on puts its handle
         .set FOLDED, 0x940              # per slot: the two hashes of that folder, zero when it lies outside
         .set EXACT, 0x1140
+        .set CURRENT, 0x10              # the handle of the current folder, once the debugger has seen that its text is true
         .set ROOT, 0x1940               # the project folder from the drive letter on, A to Z in small letters
         .set KNOWN, 0x2000              # exact hashes of right names, at the place that the folded hash gives
 
         .set SEED, 0x9e3779b97f4a7c15
         .set FACTOR, 0x5bd1e995
+        .set BUFFER, 0x400              # for a relative path, on the stack of the program
 
 page:   .quad 0
 
@@ -48,22 +50,36 @@ page:   .quad 0
         jne     stop
         .endm
 
+# Appends rsi bytes at r9 to rax. The registers with arguments of the call have to stay as they are, also when this crashes.
+        .macro copy
+        add     rsi, r9
+1:      cmp     r9, rsi
+        jae     2f
+        mov     bx, [r9]
+        mov     [rax], bx
+        add     r9, 2
+        add     rax, 2
+        jmp     1b
+2:
+        .endm
+
 # rbx has the ObjectAttributes. eax is not zero when the call makes files. Returns 0 in eax to stop, 1 for a path outside
 # and 2 for a known one. Leaves the slot in r10 and the hashes in r9 and rsi.
 judge:  slot
         test    rbx, rbx
         jz      stop
-        cmp     qword ptr [rbx + 8], 0  # relative to an open folder
-        jne     stop
         mov     r11, [rbx + 16]
         test    r11, r11
         jz      stop
+        mov     rsi, [rbx + 8]          # an open folder, when the path is relative
         mov     ebx, eax
         movzx   eax, word ptr [r11]
         mov     r11, [r11 + 8]
         test    r11, r11
         jz      stop
-        cmp     eax, 14                 # \??\C:\ and nothing shorter
+        test    rsi, rsi
+        jnz     relative
+whole:  cmp     eax, 14                 # \??\C:\ and nothing shorter
         jb      stop
         movabs  rsi, 0x005c003f003f005c
         cmp     [r11], rsi
@@ -96,6 +112,7 @@ judge:  slot
 away:   lock inc dword ptr [rdi + OUTSIDE]
         xor     r9d, r9d
         mov     eax, 1
+        lea     rsp, [rbp - 8]
         ret
 .Lwithin:
         pop     rbx
@@ -124,10 +141,43 @@ known:  cmp     dword ptr [rdi + LISTEN], 0
         jne     stop
         lock inc dword ptr [rdi + INSIDE]
         mov     eax, 2
+        lea     rsp, [rbp - 8]
         ret
 stop:   lea     rsp, [rbp - 8]
         xor     eax, eax
         ret
+
+# Windows gives a path below the current folder as the handle of that folder and the rest. The folder's text is in the process
+# parameters and ends in a backslash. Puts both together on the stack and goes on as with a whole path. rsi has the handle.
+relative:
+        cmp     rsi, [rdi + CURRENT]
+        jne     stop
+        test    eax, eax                # the folder itself
+        jz      stop
+        mov     r9, gs:[0x60]           # process environment block
+        mov     r9, [r9 + 0x20]         # process parameters
+        cmp     rsi, [r9 + 0x48]        # handle of the current folder
+        jne     stop
+        movzx   esi, word ptr [r9 + 0x38]       # its text: bytes, and where
+        mov     r9, [r9 + 0x40]
+        push    rbx
+        push    rax
+        push    r11
+        lea     ebx, [rax + rsi]
+        cmp     ebx, BUFFER - 16
+        ja      stop
+        sub     rsp, BUFFER
+        movabs  rbx, 0x005c003f003f005c
+        mov     [rsp], rbx
+        lea     rax, [rsp + 8]
+        copy
+        mov     r9, [rsp + BUFFER]
+        mov     rsi, [rsp + BUFFER + 8]
+        copy
+        mov     rbx, [rsp + BUFFER + 16]
+        mov     r11, rsp
+        sub     rax, rsp
+        jmp     whole
 
 # rcx has the folder handle. A search that goes on, or has a pattern, asks for no name.
 search: slot
