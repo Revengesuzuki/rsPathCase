@@ -39,7 +39,9 @@ static Out run(const std::string& options, const std::string& command) {
 #ifndef _WIN32
   st = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 #endif
-  return {st, slurp("../err.txt"), slurp("../out.json"), slurp("../out.txt")};
+  std::string text = slurp("../err.txt");
+  std::erase(text, '\r');
+  return {st, text, slurp("../out.json"), slurp("../out.txt")};
 }
 static Out ask(const std::string& acts, const std::string& options = "") {
   return run(options, "\"" + gAsker + "\" " + acts);
@@ -268,10 +270,14 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && has(o.program, "Helper.exe yes") && count(o.json, kBad) == 1);
   SEE(o, has(o.json, "\"asked\": \"tools/Helper.exe\", \"on_disk\": \"tools/helper.exe\"") && has(o.json, "\"program\": \"asker.exe\""));
   // a command that is a script, such as npm
-  std::ofstream("tools/greet.cmd") << "@echo hello %*\r\n@exit /b 5\r\n";
-  _putenv(("PATH=" + (work / "tools").string() + ";" + std::getenv("PATH")).c_str());
+  fs::create_directories("my tools");
+  std::ofstream("my tools/greet.cmd") << "@echo hello %*\r\n@exit /b 5\r\n";
+  _putenv(("PATH=" + (work / "my tools").string() + ";" + std::getenv("PATH")).c_str());
   o = run("", "greet \"a b\" c");
   SEE(o, o.code == 3 && has(o.program, "hello \"a b\" c") && has(o.text, "exit code 5"));
+  std::ofstream("my tools/greet") << "#!/bin/sh\n";   // npm puts one for other systems next to it
+  o = run("", "\"my tools/greet\" x");
+  SEE(o, o.code == 3 && has(o.program, "hello x"));
   o = ask("find assets/hero.png");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets\", \"on_disk\": \"Assets\""));
   o = ask("find Assets/hero.png find Assets/*.PNG find Assets/none.png");
@@ -396,6 +402,21 @@ int main(int argc, char** argv) {
   o = ask("make assets/new.dat");
   SEE(o, o.code == 1 && has(o.json, "\"on_disk\": \"Assets/new.dat\""));
   CHECK(!fs::exists("Assets/new.dat"));
+
+  // a link that names its target wrongly: the link is there, and nothing behind it
+  fs::create_symlink("Hero.png", "Assets/link.png");
+  fs::create_directory_symlink("assets", "art");
+  fs::create_symlink("nothing.png", "Assets/broken.png");
+  o = ask("open Assets/link.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"Assets/Hero.png\", \"on_disk\": \"Assets/hero.png\""));
+  o = ask("stat art/tree.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets/tree.png\", \"on_disk\": \"Assets/tree.png\""));
+  o = ask("open Assets/link.png", "--keep-going");   // no letter in the asked name would help
+  SEE(o, o.code == 1 && has(o.program, "link.png no"));
+  o = ask("open Assets/broken.png open Assets/hero.png");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 0);
+  o = run("", "sh -c 'ls -l Assets art; readlink Assets/link.png; rm Assets/link.png art Assets/broken.png'");   // about the links themselves
+  SEE(o, o.code == 0 && count(o.json, kNote) == 0);
 
   // carry on with the real file
   o = ask("open Assets/Hero.png open assets/TREE.png literal x open Assets/Hero.png", "--keep-going");
