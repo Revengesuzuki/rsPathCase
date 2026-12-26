@@ -169,6 +169,11 @@ int main(int argc, char** argv) {
   o = ask("open Assets/Hero.png tell w:../socket");
   SEE(o, o.code == 1 && has(o.text, "already running and did part of the work"));
 #ifdef _WIN32
+  o = ask("close bad open Assets/hero.png");   // Java did this in a Gradle daemon, and died
+  SEE(o, o.code == 0 && has(o.program, "bad yes") && has(o.program, "Assets/hero.png yes"));
+  o = ask("close own open Assets/hero.png");
+  SEE(o, o.code == 0 && has(o.program, "own yes"));
+
   o = ask("open Assets/hero.png tell q:../socket");
   SEE(o, o.code == 0 && has(o.program, "../socket yes"));
   outside("named ../socket2=.");

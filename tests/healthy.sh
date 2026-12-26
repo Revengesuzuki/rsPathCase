@@ -41,7 +41,8 @@ measure() {
   local name=${names[$1]} command=${commands[$1]} dir="$work/${names[$1]}" code
   if [ "$(cat "$dir.ready")" != 0 ]; then
     echo "| $name | setup failed | | | | |" > "$dir.row"
-    { grep -iE "error|not found|cannot" "$dir.setup.log" | head -n 3; tail -n 2 "$dir.setup.log"; } |
+    { grep -iE "error|not found|cannot" "$dir.setup.log" | head -n 3; grep -A 4 "What went wrong" "$dir.setup.log" | head -n 5
+      tail -n 2 "$dir.setup.log"; } |
       cut -c1-200 | sed "s/^/$name setup: /" > "$dir.why"
     return
   fi
