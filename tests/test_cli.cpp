@@ -117,6 +117,11 @@ int main(int argc, char** argv) {
   }
 #endif
   if (argc != 4) return 2;
+#ifdef _WIN32
+  _putenv("GITHUB_STEP_SUMMARY=");   // the page of our own run is not for made-up findings
+#else
+  unsetenv("GITHUB_STEP_SUMMARY");
+#endif
   gTool = fs::absolute(argv[1]).string();
   gAsker = fs::absolute(argv[2]).string();
   fs::path work = fs::absolute(argv[3]) / "project";
