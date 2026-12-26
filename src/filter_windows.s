@@ -213,8 +213,10 @@ quiet:  mov     eax, 1
         ret
 .Lname: pop     r11
         mov     rsi, [rdi + r10 * 8 + OPENED]
-        test    rsi, rsi
-        jz      stop
+        cmp     rsi, gs:[0x10]          # only on this thread's own stack. The place may belong to another one by now, and
+        jb      stop                    # touching the guard page of its stack would break that thread later.
+        cmp     rsi, gs:[8]
+        jae     stop
         cmp     [rsi], rcx
         jne     stop
         mov     r9, [rdi + r10 * 8 + FOLDED]
