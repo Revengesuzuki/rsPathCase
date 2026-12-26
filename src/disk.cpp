@@ -288,11 +288,11 @@ Disk::Match Disk::find(const std::string& dir, const std::string& name, std::str
       fresh.stamp = stamp;
       fresh.settled = settled;
       auto begin = Clock::now();
-      if (!eachName(native, [&](std::string found, bool isLink) {
+      if (!eachName(native, [&](std::string found, bool leads) {
             // With several candidates the first in byte order wins, so reports are stable.
             auto [f, first] = fresh.folded.try_emplace(foldCase(found), found);
             if (!first && found < f->second) f->second = found;
-            if (isLink) fresh.links.insert(found);
+            if (leads) fresh.links.insert(found);
             fresh.names.insert(std::move(found));
             return true;
           }))
