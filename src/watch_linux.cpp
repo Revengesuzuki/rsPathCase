@@ -17,6 +17,7 @@
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/uio.h>
+#include <sys/un.h>
 #include <sys/user.h>
 #include <sys/wait.h>
 #include <fcntl.h>
@@ -110,7 +111,7 @@ constexpr Call kCalls[] = {
     {"fchmodat2", 452, 0, 1, Open, -1, 3},
     {"chown", SYS_chown, -1, 0, Open},
     {"lchown", SYS_lchown, -1, 0, Open, -1, kNever},
-    {"fchownat", SYS_fchownat, 0, 1, Open, -1, kNever},
+    {"fchownat", SYS_fchownat, 0, 1, Open, -1, 4},
     {"setxattr", SYS_setxattr, -1, 0, Open},
     {"lsetxattr", SYS_lsetxattr, -1, 0, Open, -1, kNever},
     {"setxattrat", 463, 0, 1, Open, -1, 2},
@@ -139,6 +140,7 @@ int installFilter(bool notify) {
     f.push_back(BPF_STMT(BPF_RET | BPF_K, notify ? SECCOMP_RET_USER_NOTIF : SECCOMP_RET_TRACE));
   };
   hold(SYS_connect);
+  hold(SYS_bind);
   long last = -1;
   for (auto& c : kCalls) {
     if (c.nr != last) hold(c.nr);
@@ -303,7 +305,11 @@ class Tracer {
   void inspect(pid_t tid);
   std::string pathOf(pid_t tid, const Group& g, int dir, const std::string& raw);
   void look(pid_t tid, long nr, const unsigned long* args);
-  void onConnect(pid_t tid, unsigned long at, unsigned long length);
+  void ask(pid_t tid, const Group& g, Request& q, int dir, const std::string& raw, bool follow, unsigned long at);
+  void askInterpreter(pid_t tid, const Group& g, std::string script);
+  void onSocket(pid_t tid, const Group& g, bool binds, unsigned long at, unsigned long length);
+  void onPipe(const struct stat& pipe);
+  void lookAtPipes();
   void onCall(pid_t tid);
   void onReturn(pid_t tid);
   void answerCalls();
@@ -317,7 +323,9 @@ class Tracer {
   const Disk& disk_;
   Recorder& recorder_;
   Outside outside_;
-  std::unordered_set<std::string> sockets_;   // listeners we have looked up
+  std::unordered_set<std::string> sockets_;   // listeners and pipes we have looked up
+  std::map<int, std::map<int, int>> hanging_;   // processes that waited at a pipe, and how often each thread had slept
+  std::chrono::steady_clock::time_point hangingUntil_;
   WatchResult result_;
   pid_t main_ = 0;
   int nextId_ = 0;
@@ -387,7 +395,8 @@ std::string Tracer::pathOf(pid_t tid, const Group& g, int dir, const std::string
 void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
   Group& g = group(tid);
   if (g.foreign) return;
-  if (nr == SYS_connect) return onConnect(tid, args[1], args[2]);
+  if (nr == SYS_connect || nr == SYS_bind) return onSocket(tid, g, nr == SYS_bind, args[1], args[2]);
+  bool executes = nr == SYS_execve || nr == SYS_execveat;
   std::string from;
   for (auto& c : kCalls) {
     if (c.nr != nr) continue;
@@ -400,13 +409,6 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
     }
     if (raw->empty()) continue;    // works on the descriptor itself
     Request q;
-    q.path = pathOf(tid, g, c.dirArg < 0 ? AT_FDCWD : (int)args[c.dirArg], *raw);
-    if (q.path.empty()) continue;
-    // Outside the root the result matters only while a mismatch waits for an explanation.
-    if (!disk_.covers(q.path) && !recorder_.waiting(g.id)) {
-      recorder_.pass(g.id);
-      continue;
-    }
     q.creates = c.does == Make || c.does == Rename;
     bool follow = c.follows == kAlways || (c.follows >= 0 && !(args[c.follows] & AT_SYMLINK_NOFOLLOW));
     if (c.flagsArg >= 0) {
@@ -416,35 +418,78 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
       follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
     }
     if (c.does == Rename) q.from = from;
-    from = q.path;
-    q.process = g.id;
-    q.program = g.program;
     q.call = c.name;
     q.checkOnly = c.does == Check;
-    q.found = exists(q.path, follow);
-    if (!q.found) {
-      std::string to = behindLinks(q.path);
-      if (to != q.path && disk_.covers(to)) {
-        q.link = q.path;
-        q.path = to;
-      }
-    }
-    std::string real = recorder_.add(q);
-
     // After an exec there is no memory left to put the name back into, and deleting is not ours to help with.
-    if (real.empty() || !options_.keepGoing || nr == SYS_execve || nr == SYS_execveat || c.does == Remove) continue;
-    if ((*raw)[0] == '/' && q.path != *raw) real = disk_.theOtherWay(real);
-    std::string fixed = respell(*raw, real);
-    if (fixed.empty() || !writeMemory(tid, at, fixed)) continue;
-    if (!q.checkOnly) recorder_.served(q.process);
-    task(tid).patches.push_back({at, *raw});
+    ask(tid, g, q, c.dirArg < 0 ? AT_FDCWD : (int)args[c.dirArg], *raw, follow, executes || c.does == Remove ? 0 : at);
+    from = q.path;
+    if (q.path.empty()) continue;
+    if (executes) askInterpreter(tid, g, q.path);
+    struct stat st;   // a path in /proc or /dev may mean something else to the program than to us
+    if (c.flagsArg >= 0 && !stat(q.path.c_str(), &st) && S_ISFIFO(st.st_mode) && !q.path.starts_with("/proc/") &&
+        !q.path.starts_with("/dev/"))
+      onPipe(st);
+  }
+}
+
+// One path of a call. With an address, --keep-going may correct it there.
+void Tracer::ask(pid_t tid, const Group& g, Request& q, int dir, const std::string& raw, bool follow, unsigned long at) {
+  q.path = pathOf(tid, g, dir, raw);
+  if (q.path.empty()) return;
+  // Outside the root the result matters only while a mismatch waits for an explanation.
+  if (!disk_.covers(q.path) && !recorder_.waiting(g.id)) return recorder_.pass(g.id);
+  q.process = g.id;
+  q.program = g.program;
+  q.found = exists(q.path, follow);
+  if (!q.found) {
+    std::string to = disk_.throughRoot(behindLinks(q.path));
+    if (to != q.path && disk_.covers(to)) {
+      q.link = q.path;
+      q.path = to;
+    }
+  }
+  std::string real = recorder_.add(q);
+  if (real.empty() || !options_.keepGoing || !at) return;
+  if (raw[0] == '/' && q.path != raw) real = disk_.theOtherWay(real);
+  std::string fixed = respell(raw, real);
+  if (fixed.empty() || !writeMemory(tid, at, fixed)) return;
+  if (!q.checkOnly) recorder_.served(q.process);
+  task(tid).patches.push_back({at, raw});
+}
+
+// The kernel itself opens the program that the first line of a script names. That may be a script again.
+void Tracer::askInterpreter(pid_t tid, const Group& g, std::string script) {
+  for (int depth = 0; depth < 4 && !access(script.c_str(), X_OK); ++depth) {
+    char start[256];
+    int fd = open(script.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    ssize_t n = fd < 0 ? 0 : read(fd, start, sizeof start);
+    if (fd >= 0) close(fd);
+    if (n < 3 || start[0] != '#' || start[1] != '!') return;
+    std::string line(start + 2, n - 2);
+    line.resize(std::min(line.find('\n'), line.size()));
+    size_t from = line.find_first_not_of(" \t");
+    if (from == std::string::npos) return;
+    Request q;
+    q.call = "execve";
+    std::string name = line.substr(from, line.find_first_of(" \t", from) - from);
+    q.path = pathOf(tid, g, AT_FDCWD, name);
+    if (disk_.covers(q.path)) ask(tid, g, q, AT_FDCWD, name, true, 0);
+    script = q.path;
   }
 }
 
 // A server that the watched program started itself is one of ours. Any other works where we cannot look.
-void Tracer::onConnect(pid_t tid, unsigned long at, unsigned long length) {
+void Tracer::onSocket(pid_t tid, const Group& g, bool binds, unsigned long at, unsigned long length) {
   sockaddr_storage to{};
   if (length < sizeof to.ss_family || length > sizeof to || !readMemory(tid, at, &to, length)) return;
+  constexpr size_t kName = offsetof(sockaddr_un, sun_path);
+  if (auto& u = (const sockaddr_un&)to; to.ss_family == AF_UNIX && length > kName && length <= sizeof u && u.sun_path[0]) {
+    Request q;
+    q.call = binds ? "bind" : "connect";
+    q.creates = binds;
+    ask(tid, g, q, AT_FDCWD, std::string(u.sun_path, strnlen(u.sun_path, length - kName)), !binds, at + kName);
+  }
+  if (binds) return;
   for (auto& inode : listeners(tid, to, length)) {
     if (!sockets_.insert(inode).second) continue;
     if (std::any_of(groups_.begin(), groups_.end(), [&](auto& g) { return holds(g.first, inode); })) continue;
@@ -452,6 +497,32 @@ void Tracer::onConnect(pid_t tid, unsigned long at, unsigned long length) {
       if (holds(pid, inode) && !watched(pid)) outside_.reached(pid);
   }
   if (calls_ >= 0 && outside_.waiting()) pthread_kill(mainThread_, SIGALRM);   // start looking at once
+}
+
+// Whoever holds the other end of a pipe made with mkfifo may work for us. Many hold it only for a moment and hang in open the
+// rest of the time. Those are awake after this call.
+void Tracer::onPipe(const struct stat& pipe) {
+  if (!sockets_.insert("pipe " + std::to_string(pipe.st_dev) + ":" + std::to_string(pipe.st_ino)).second) return;
+  for (int pid : allProcesses()) {
+    if (watched(pid) || startedUs(pid)) continue;   // make waits for us with such a pipe
+    if (holdsFile(pid, pipe)) {
+      outside_.reached(pid);
+    } else if (auto threads = hanging(pid); !threads.empty()) {
+      outside_.known(pid);
+      hanging_[pid] = std::move(threads);
+    }
+  }
+  hangingUntil_ = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  if (calls_ >= 0) pthread_kill(mainThread_, SIGALRM);
+}
+
+void Tracer::lookAtPipes() {
+  for (auto it = hanging_.begin(); it != hanging_.end();) {
+    bool woke = std::any_of(it->second.begin(), it->second.end(), [](auto& t) { return sleeps(t.first) != t.second; });
+    if (woke) outside_.reached(it->first);
+    it = woke ? hanging_.erase(it) : std::next(it);
+  }
+  if (std::chrono::steady_clock::now() > hangingUntil_) hanging_.clear();
 }
 
 void Tracer::onCall(pid_t tid) {
@@ -623,11 +694,12 @@ WatchResult Tracer::run() {
       signalAll(SIGKILL);
     }
 
+    if (!hanging_.empty()) lookAtPipes();
     if (outside_.waiting() && now - checked >= std::chrono::milliseconds(10)) {
       outside_.check();
       checked = now;
     }
-    if (fast != outside_.waiting()) {
+    if (fast != (outside_.waiting() || !hanging_.empty())) {
       fast = !fast;
       tickEvery(fast ? 10000 : 200000);
     }

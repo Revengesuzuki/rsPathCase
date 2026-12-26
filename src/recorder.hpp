@@ -45,8 +45,8 @@ class Recorder {
   std::string add(Request r);
   // The program just got the real file for its last wrong open, so nothing it does later explains that open.
   void served(int process) {
-    auto& recent = processes_[process].recent;
-    if (!recent.empty()) recent.pop_back();
+    if (waits_) processes_[process].recent.pop_back();
+    waits_ = false;
   }
   // Shortcut for requests that cannot matter: outside the root, nothing left to explain.
   // The second number is for requests under the root whose names were found right before.
@@ -98,7 +98,7 @@ class Recorder {
   std::unordered_map<int, Process> processes_;
   std::deque<std::pair<std::string, std::uint64_t>> made_;   // files the run made lately, and at which request
   std::uint64_t requests_ = 0, inRoot_ = 0, ignored_ = 0;
-  bool right_ = false, missing_ = false;
+  bool right_ = false, missing_ = false, waits_ = false;   // about the last request; the third: a later one may explain it
 };
 
 bool globMatch(const std::string& pattern, const std::string& text);   // * and ?
