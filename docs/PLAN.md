@@ -8,6 +8,7 @@ Windows support works and moved into 0.1. The first three points of 0.2 are done
 0.3.3 says when a daemon that was already running did part of the work.
 0.3.4 also finds daemons behind a named pipe on Windows, and was measured on projects with five more build systems.
 0.3.5 no longer ends Gradle builds on Windows, and was measured on games.
+0.3.6 stops Windows programs less often and knows links to the project. Next: relative paths on Windows, see NOTES.md.
 
 ## The job
 

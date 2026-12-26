@@ -5,8 +5,8 @@ Measured on 25 and 26 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.4 gave the same counts. 0.3.5 changes nothing on Linux, where we ran them. For
-0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.4 gave the same counts. 0.3.5 was run again on
+Linux and gave them too. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -311,7 +311,7 @@ also have only two Gradle projects that count. The 30 names and commits are in `
 | Windows, games | 15 | 18,016 | 6,095 | 0 |
 | Windows, Gradle, 0.3.5 | 2 | 29,619 | 995 | 0 |
 
-No false alarm in the 21 projects that count on Linux, so the goal is met there. Windows has 17, too few to say the same.
+No false alarm in the 21 projects that count on Linux, so the goal is met there. Windows had 17 at first, and 20 with 0.3.6.
 
 There was one mismatch, and the tool was right: a program for LÖVE asks for a picture in small letters, the file has capitals,
 and the program shows an error on Linux instead of starting. We took it off the list and do not name it here.
@@ -371,6 +371,67 @@ testcontainers-java, traccar, Suwayomi-Server, jetbrains-cc-gui, komga and gocd 
 each setup. With four setups at a time the machine is too slow for them. So Windows has three Gradle projects. The first Windows
 number for logisim-evolution, from 0.3.3, is probably too low for the same reason.
 
+## Slowdown on Windows, 0.3.6
+
+Every request stopped the program, and Windows stops all its threads for that. We counted the stops in a Gradle build of 400 small
+Java files, under Wine 12: 26,900. Two thirds of the requests were outside the project, and most of the others asked for a name that
+had been right a moment ago.
+
+Now a few hundred bytes of our own code run inside the program, at the start of the seven ntdll calls. They count both kinds and let
+them pass. Every other request still stops. The source is `src/filter_windows.s`. A test on Linux assembles it again and compares.
+
+- The memory of right names is cleared for a name when a file is made that differs from it in case, and completely after a rename.
+- While a wrong name may still be explained by a right one, right names stop as well.
+- When the program hands over a bad pointer, our code would crash. The debugger sees that and lets the call itself give the error.
+- When the project has a second way to it (see below), every request stops as before.
+- Asking for the project folder itself is now counted as outside.
+
+| Job | Without | 0.3.5 | 0.3.6 |
+|---|--:|--:|--:|
+| Gradle, 400 Java files, Wine, middle of three | 28 s | 50 s | 30 s |
+| 100,000 checks of a missing file outside the project, GitHub's Windows machine | 1.3 s | 16.0 s | 1.2 s |
+| 100,000 opens of a file outside, the same machine | 3.1 s | 19.9 s | 3.2 s |
+| 100,000 opens of one file inside, by a relative path | 2.7 s | 27.1 s | 21.7 s |
+
+The last line is not solved. Windows hands a relative path over as the handle of the current folder and a name, and the filter stops
+for every call with a folder handle. Wine makes a whole path of it, so our tests there did not show this. The way out: compare the
+handle with the one in the process parameters (current folder: text at 0x38, handle at 0x48) and hash that text and then the name.
+
+We have no new time for a whole Gradle build on GitHub's machine. The comparison there ran the plain build first, and the two builds
+after it found nothing left to compile.
+
+The number of stops in that Gradle build went from 26,900 to 2,000. On Linux nothing changed: 100,000 checks of a missing file cost
+half a second more, and the tests of http-foundation take 19.2 seconds instead of 18.6.
+
+## What the audit for 0.3.6 found
+
+Each of these had a test that failed first.
+
+- One of the seven known bugs was only a note on Windows, and the run ended with code 0. A module is loaded under a wrong name and
+  then under the right one. On Linux that can be a second try. On Windows the first open had the file already, so it is a mismatch.
+- A project folder reached through a link: `$PWD/Assets/Hero.png` in a shell went the way of the link, we only knew the real folder,
+  and the run ended with "no mismatch". Windows has the same with junctions, `subst` drives and mapped network folders.
+- `--root C:\` listed the current folder of that drive instead of its top, and found nothing.
+- Windows: folders with more than 260 letters in their path could not be listed, and an open folder with more than 2,048 was unknown.
+- Linux: `inotify_add_watch` was not among the watched calls.
+
+The four LÖVE projects that need no change were run with the Windows program under Wine as well: a finding in all four before the
+fix, none after it. With 0.3.5 the first of the points above made it three.
+
+## Windows, the last three projects, 0.3.6
+
+GitHub's Windows machine, one run of 25 minutes. The setups had been tried on Linux before.
+
+| Project | Requests | Inside the project | False alarms |
+|---|--:|--:|--:|
+| Masendor | 10,134 | 8,957 | 0 |
+| Recaf | 56,229 | 27,754 | 0 |
+| ktlint | 30,899 | 769 | 0 |
+
+So the list `games` has 20 projects that count on Windows as well, without a false alarm, and the goal is met there too. All three
+were stopped by the time limit. python-dotenv, tenacity, pdm, jc, express and PeerBanHelper ran in the same hour because of the new
+rule for opens. They gave 0 mismatches and 696 notes, nearly all of them for `.venv/lib`.
+
 ## Windows projects with more time, 0.3.3
 
 The other eight of the 17 projects at the limit, with 480 seconds and three at a time: 0 mismatches, 1,939,778 requests,
@@ -428,7 +489,7 @@ test), so kernels before 6.6 should gain little. We have not tried one.
 - A check for a name in which every letter is turned, such as `CONFTEST.CIF` for `conftest.cif`, is a note when the run made
   that file within its last 20 requests. Scripts do this to learn how the disk behaves. The maker may be another process, for
   example `touch`. An open stays a mismatch, and so does a name with only some letters changed.
-- Windows moves from 0.2 into 0.1. It uses the debugger interface with breakpoints on seven ntdll calls, so there is no
+- Windows moves from 0.2 into 0.1. It uses the debugger interface with stops in seven ntdll calls, so there is no
   Detours and no other dependency.
 - Microsoft's compiler, linker and MSBuild ask for paths rewritten in capitals or small letters. When even the way to the
   project folder was rewritten, the request becomes a note, because a wrong name in the project cannot cause that.
@@ -443,6 +504,9 @@ test), so kernels before 6.6 should gain little. We have not tried one.
   for reading, programs use NtCreateFile. A .NET assembly stays a mismatch, since .NET opens the same file on Linux.
 - The watched program starts in the current folder as the disk spells it. After `cd c:\game` every relative path would
   carry the typed letters.
+- An open under a wrong name on Windows is not excused when the real name comes next. A check still is.
+- The root is the folder as the user reaches it on Windows and the real folder on Linux. Paths that go the other way are turned
+  into this one before anything else looks at them.
 - `--keep-going` corrects the letters in the program's own memory for one call and puts them back afterwards. While the call
   waits for our answer we ask ptrace for a stop, and it comes when the call returns. Only calls with a wrong name pay for it.
 - A machine without notifications falls back to ptrace for every call.
