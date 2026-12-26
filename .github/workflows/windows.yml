@@ -15,7 +15,16 @@ jobs:
           cmake -S . -B build
           cmake --build build --config Release -j 4
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build -C Release -V
+      - name: The new tests with the last release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir last; cd last
+          gh release download v0.3.8 --repo "$GITHUB_REPOSITORY" --pattern "*-windows-*.zip"
+          7z x ./*.zip > /dev/null
+          ../build/tests/Release/test_cli.exe rspathcase-*/rspathcase.exe ../build/tests/Release/asker.exe work || true
       - name: A Gradle daemon that was running before is noticed
         shell: bash
         run: |
@@ -59,6 +68,8 @@ jobs:
           grep "^mismatch .* Data.json" ../script.txt
       - name: The action finds nothing in a clean command
         uses: ./
+        env:
+          CMAKE_GENERATOR: Ninja
         with:
           run: |
             cat README.md > /dev/null
