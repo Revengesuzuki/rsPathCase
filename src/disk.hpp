@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -76,4 +77,5 @@ class Disk {
 
   std::string root_, foldedRoot_, otherWay_;
   std::unordered_map<std::string, Listing> cache_;
+  std::map<std::string, std::string> right_;   // folders that are spelled right, by their name in small letters
 };

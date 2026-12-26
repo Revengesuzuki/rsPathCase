@@ -249,22 +249,26 @@ static bool there(const fs::path& dir, const std::string& name, std::string& rea
 Disk::Match Disk::find(const std::string& dir, const std::string& name, std::string& real, [[maybe_unused]] bool creates) {
   using Clock = std::chrono::steady_clock;
   fs::path native = forSystem(dir);
-  bool exists = there(native, name, real);
-  if (exists && real == name) return Same;
   std::string wanted = foldCase(name);
-#ifdef _WIN32   // a folder can be set to tell letters apart, and then the listing may still have the exact name
-  if (!exists || foldCase(real) != wanted) return None;
-#endif
   std::int64_t stamp = 0;
   // A folder changed moments ago can change again within one clock tick.
   bool settled = false;
+#ifdef _WIN32
   if (!changedAt(native, stamp, settled)) return None;
+  if (!settled) {
+    if (!there(native, name, real) || foldCase(real) != wanted) return None;
+    if (real == name) return Same;   // else the listing may still have it: a folder can be set to tell letters apart
+  }
+#else
+  if (there(native, name, real)) return Same;
+  if (!changedAt(native, stamp, settled)) return None;
+#endif
   auto it = cache_.find(dir);
   for (bool again = false;; again = true) {
     bool current = it != cache_.end() && !again && it->second.settled && it->second.stamp == stamp;
     // Reading a large folder for every new file would take longer than the build. An old listing knows the names that the run
     // added since, and it is never older than twenty times what reading it cost.
-    bool old = it != cache_.end() && !again && !current && it->second.names.size() >= 256 && Clock::now() < it->second.until;
+    bool old = it != cache_.end() && !again && !settled && it->second.names.size() >= 256 && Clock::now() < it->second.until;
     if (!current && !old) {
       Listing fresh;
       fresh.stamp = stamp;
@@ -283,8 +287,14 @@ Disk::Match Disk::find(const std::string& dir, const std::string& name, std::str
       again = true;
     }
 #ifdef _WIN32
-    if (!it->second.names.count(name)) return OtherCase;
-    if (!old) return Same;
+    if (auto hit = it->second.folded.find(wanted); hit == it->second.folded.end()) {
+      if (!old) return None;
+    } else if (!it->second.names.count(name)) {
+      if (settled) real = hit->second;
+      return OtherCase;
+    } else if (!old) {
+      return Same;
+    }
 #else
     auto [hit, added] = it->second.folded.try_emplace(wanted, name);   // for the next request, when this one makes the file
     if (added) {
@@ -326,14 +336,41 @@ Spelling Disk::look(const std::string& path, bool creates) {
 #endif
   cur = root_ == "/" ? "" : root_;
 
+  size_t first = rootParts;
+#ifdef _WIN32
+  // Most requests go to a folder that was right a moment ago. Making or renaming something ends that for its name.
+  std::string whole = cur, folder;
   for (size_t i = rootParts; i < asked.size(); ++i) {
+    if (asked[i] == "." || asked[i] == "..") { whole.clear(); break; }
+    if (i + 1 == asked.size()) folder = whole;
+    whole += "/" + asked[i];
+  }
+  if (creates && !whole.empty()) {
+    std::string made = foldCase(whole);
+    for (auto it = right_.lower_bound(made); it != right_.end() && it->first.starts_with(made);)
+      it = it->first.size() == made.size() || it->first[made.size()] == '/' ? right_.erase(it) : std::next(it);
+  }
+  if (whole.empty()) folder.clear();
+  if (auto it = folder.empty() ? right_.end() : right_.find(foldCase(folder)); it != right_.end() && it->second == folder) {
+    first = asked.size() - 1;
+    cur = folder;
+  }
+#endif
+
+  for (size_t i = first; i < asked.size(); ++i) {
     const std::string& part = asked[i];
     if (part == ".") continue;
     if (part == "..") { cur += "/.."; continue; }
     std::string real;
     Match m = find(cur.empty() ? "/" : cur, part, real, creates && i + 1 == asked.size());
     if (m == None) return out;
-    if (m == Same) { cur += "/" + part; continue; }
+    if (m == Same) {
+      cur += "/" + part;
+#ifdef _WIN32
+      if (cur == folder) right_.insert_or_assign(foldCase(folder), folder);
+#endif
+      continue;
+    }
     if (firstWrong == std::string::npos) firstWrong = i;
     lastWrong = i;
     cur += "/" + real;
