@@ -56,6 +56,7 @@ Options parseOptions(const std::vector<std::string>& args) {
 #ifdef _WIN32
       for (char& c : value) if (c == '\\') c = '/';   // the report has slashes, people type both
 #endif
+      while (value.rfind("./", 0) == 0) value.erase(0, 2);   // the report has no "./" either
       o.ignore.push_back(value);
     }
     else {

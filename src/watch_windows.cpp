@@ -21,6 +21,9 @@
 #ifndef FILE_DIRECTORY_FILE
 #define FILE_DIRECTORY_FILE 1
 #endif
+#ifndef FILE_OPEN_REPARSE_POINT
+#define FILE_OPEN_REPARSE_POINT 0x200000
+#endif
 
 namespace {
 
@@ -554,9 +557,10 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
     ULONG how = 0;   // eighth argument
     if (readMemory(p.handle, ctx.Rsp + 0x40, &how, sizeof how)) q.creates = how != 1 && how != 4;
   }
-  ULONG options = 0;   // sixth argument
-  if (!std::strcmp(c.name, "NtOpenFile") && disk_.covers(path) &&
-      readMemory(p.handle, ctx.Rsp + 0x30, &options, sizeof options) && (options & FILE_DIRECTORY_FILE)) {
+  ULONG options = 0;   // ninth argument of NtCreateFile, sixth of NtOpenFile
+  bool opens = c.accessArg >= 0 && disk_.covers(path) && readMemory(p.handle, ctx.Rsp + (c.hasDisposition ? 0x48 : 0x30), &options, sizeof options);
+  q.follows = opens && !(options & FILE_OPEN_REPARSE_POINT);   // the other calls are about the link itself
+  if (!c.hasDisposition && opens && (options & FILE_DIRECTORY_FILE)) {
     while (q.path.size() > 3 && q.path.back() == '/') q.path.pop_back();
     folderOpens_[tid] = {GetProcessId(p.handle), std::move(q)};
     expectNext(p, tid, 1);

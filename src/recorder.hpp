@@ -23,6 +23,7 @@ struct Request {
   bool starts = false;      // Windows itself opens a program to run it, so a right name here explains nothing
   std::string link;         // what the program asked for, when a link led from there to path
   std::string from;         // the old name when this is the new name of a rename
+  bool follows = true;      // Windows: a link at the end of the path counts as well
   bool found = false;       // the system found something under that name
   std::function<bool(const std::string&)> given;   // did the program get this spelling of a folder from outside
 };
@@ -41,7 +42,7 @@ class Recorder {
   Recorder(Disk& disk, std::vector<std::string> ignore, bool strict);
 
   // Returns the on-disk path when the request was wrong only in case.
-  std::string add(const Request& r);
+  std::string add(Request r);
   // The program just got the real file for its last wrong open, so nothing it does later explains that open.
   void served(int process) {
     auto& recent = processes_[process].recent;

@@ -68,7 +68,7 @@ constexpr Call kCalls[] = {
     {"inotify_add_watch", SYS_inotify_add_watch, -1, 1, Open},
     {"truncate", SYS_truncate, -1, 0, Open},
     {"name_to_handle_at", SYS_name_to_handle_at, 0, 1, Open, -1, kNever},
-    {"open_tree", 428, 0, 1, Open, -1, kNever},
+    {"open_tree", 428, 0, 1, Open, -1, 2},
     {"stat", SYS_stat, -1, 0, Check},
     {"lstat", SYS_lstat, -1, 0, Check, -1, kNever},
     {"newfstatat", SYS_newfstatat, 0, 1, Check, -1, 3},
@@ -85,7 +85,7 @@ constexpr Call kCalls[] = {
     {"listxattr", SYS_listxattr, -1, 0, Check},
     {"llistxattr", SYS_llistxattr, -1, 0, Check, -1, kNever},
     {"listxattrat", 465, 0, 1, Check, -1, 2},
-    {"file_getattr", 468, 0, 1, Check, -1, kNever},
+    {"file_getattr", 468, 0, 1, Check, -1, 4},
     {"mkdir", SYS_mkdir, -1, 0, Make, -1, kNever},
     {"mkdirat", SYS_mkdirat, 0, 1, Make, -1, kNever},
     {"rename", SYS_rename, -1, 0, Open, -1, kNever},
@@ -117,7 +117,7 @@ constexpr Call kCalls[] = {
     {"removexattr", SYS_removexattr, -1, 0, Open},
     {"lremovexattr", SYS_lremovexattr, -1, 0, Open, -1, kNever},
     {"removexattrat", 466, 0, 1, Open, -1, 2},
-    {"file_setattr", 469, 0, 1, Open, -1, kNever},
+    {"file_setattr", 469, 0, 1, Open, -1, 4},
     {"utime", SYS_utime, -1, 0, Open},
     {"utimes", SYS_utimes, -1, 0, Open},
     {"futimesat", SYS_futimesat, 0, 1, Open},
@@ -264,7 +264,9 @@ std::string respell(const std::string& raw, const std::string& real) {
   size_t rl, dl;
   while (last(raw, r, rl)) {
     if (rl == 1 && raw[r] == '.') continue;
-    if (!last(real, d, dl) || rl != dl) return "";
+    if (!last(real, d, dl)) return "";
+    if (raw.compare(r, rl, "..") == 0 && real.compare(d, dl, "..") != 0) break;   // the way before it is not in the real one
+    if (rl != dl) return "";
     if (foldCase(raw.substr(r, rl)) != foldCase(real.substr(d, dl))) return "";
     out.replace(r, rl, real, d, dl);
   }
@@ -455,7 +457,7 @@ void Tracer::onConnect(pid_t tid, unsigned long at, unsigned long length) {
 void Tracer::onCall(pid_t tid) {
   user_regs_struct r;
   if (ptrace(PTRACE_GETREGS, tid, 0, &r)) return;
-  const unsigned long args[] = {r.rdi, r.rsi, r.rdx, r.r10};
+  const unsigned long args[] = {r.rdi, r.rsi, r.rdx, r.r10, r.r8};
   look(tid, (long)r.orig_rax, args);
 }
 
@@ -476,7 +478,7 @@ void Tracer::answerCalls() {
       continue;
     }
     if (n.pid) {
-      const unsigned long args[] = {n.data.args[0], n.data.args[1], n.data.args[2], n.data.args[3]};
+      const unsigned long args[] = {n.data.args[0], n.data.args[1], n.data.args[2], n.data.args[3], n.data.args[4]};
       std::unique_lock lock(mutex_);
       look((pid_t)n.pid, n.data.nr, args);
       bool patched = !task((pid_t)n.pid).patches.empty();

@@ -110,12 +110,23 @@ std::vector<std::string> listeners(int pid, const sockaddr_storage& to, size_t l
     for (char& c : name) if (!c) c = '@';
     if (name.find("/tmp/.X11-unix/") < 2) return out;   // a display opens no project files, and xvfb-run starts one right here
     std::string last = name.substr(name.rfind('/') + 1);
+    // Two ways can lead to one socket: a link, or a relative name, which is often used because only 107 letters fit.
+    auto at = [](const std::string& path) {
+      struct stat st;
+      return stat(path.c_str(), &st) ? std::pair<dev_t, ino_t>() : std::pair(st.st_dev, st.st_ino);
+    };
+    auto file = at(name[0] == '/' ? name : proc(pid, "cwd/") + name);
     std::ifstream f(proc(pid, "net/unix"));
     while (std::getline(f, line)) {
       if (field(3) != "00010000") continue;             // not listening
-      std::string inode = field(6), bound = field(7);
-      if (bound == name || (!bound.empty() && bound[0] != '/' && bound[0] != '@' && bound.substr(bound.rfind('/') + 1) == last))
-        out.push_back(inode);
+      std::string inode = field(6);
+      size_t start = line.find(' ' + inode + ' ');
+      std::string bound = start == std::string::npos ? "" : line.substr(start + inode.size() + 2);   // may have spaces
+      if (bound.empty()) continue;
+      bool same = bound == name;
+      if (!same && bound[0] == '/') same = file.second && at(bound) == file;
+      else if (!same && bound[0] != '@') same = bound.substr(bound.rfind('/') + 1) == last;   // relative to a folder we do not know
+      if (same) out.push_back(inode);
     }
     return out;
   }

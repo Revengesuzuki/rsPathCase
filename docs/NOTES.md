@@ -5,7 +5,7 @@ Measured on 25 and 26 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.8 gave the same counts on Linux. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.9 gave the same counts on Linux, 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -499,6 +499,53 @@ wanted to know whether that makes false alarms.
   GitHub's machine. It used 0.3.8, so that it checks the new rule for started programs too. 4 hit the time limit of 60 seconds
   and 3 stopped with an error of their own. PeerBanHelper did not end with the message about its daemon.
 
+## Kernels without notifications, 0.3.9
+
+Before Linux 5.19 the tool stops the program with ptrace at every call. No test had ever used that way, because our kernels are
+newer. Now `test_cli` can refuse the kernel's notifications with a seccomp filter of its own, and everything it starts inherits that.
+The tool then falls back by itself, so nothing in it knows about the test. It runs as `cli_ptrace`.
+
+- All checks passed at the first try.
+- 3,000 random runs, each with 40 opens, checks, changes and new files, half of them with `--keep-going`: both ways gave the same
+  reports, with 18,626 findings, and the program saw the same.
+- 17 projects from `tests/healthy.sh`: 0 mismatches and 3 notes in both, 580,728 requests inside the projects the slow way.
+- The seven known bugs: the same counts.
+
+| Middle of three, seconds | Without | Notifications | ptrace |
+|---|--:|--:|--:|
+| flask tests | 1.4 | 1.5 | 2.3 |
+| zlib build | 1.6 | 2.4 | 3.0 |
+| jsoncpp build | 17.3 | 19.1 | 19.9 |
+| 200,000 checks of a missing file outside the project | 0.03 | 0.49 | 5.7 |
+| the same inside | 0.04 | 1.2 | 7.2 |
+
+This is our Linux 6.18 with the notifications refused. We have still not seen an old kernel.
+
+## What the audit for 0.3.9 found
+
+Each of these had a test that failed first, except the last one.
+
+- Windows follows a link inside the kernel, whatever letters its target is written in. We had that among the limits, but the
+  listing of a folder says which names are links, and a link can be read. So `Assets/link.png` that leads to `Hero.png` is reported
+  when the file is `hero.png`. On GitHub's machine 0.3.8 failed the four new checks. Calls that ask about the link itself do not
+  count, and neither do junctions, because Linux has none.
+- Linux: the table of sockets was split at spaces, so a daemon with its socket in `my game/` was never noticed and the run ended with
+  code 0. The same happened when the program went to the socket by a relative path or through a link, such as `/var/run`.
+- Linux: `--keep-going` gave no help for `../game/Assets/Hero.png` from a folder outside the project.
+- Linux: `open_tree` and `file_getattr` follow links. We treated them as if they did not.
+- `--ignore "./Assets/*"` ignored nothing.
+- The action looked for the program where one kind of build puts it. With `CMAKE_GENERATOR` set to another kind it was not there.
+- Control characters in the name of a program, and those from U+0080 to U+009F in any name, went to the terminal.
+- A job in a container was tried too, because the path of the action used to be wrong there. It works, before and after.
+
+The report was checked with 400 runs on files and a program with random bytes in their names: the JSON always parsed, and the
+table and the marks for GitHub had one line for each finding. 2,000 random runs gave the same reports as 0.3.8.
+
+The rule for links could make false alarms on Windows. Seven projects ran on GitHub's machine for 60 seconds each: express, i18next,
+python-dotenv, tenacity, crossbeam, flux2 and react-cosmos. The last five keep links in their repository. 0 mismatches, 134 notes, 936,224
+requests, 744,015 of them inside the projects. Two hit the time limit and python-dotenv stopped at a missing module. We did not check
+whether git made real links there.
+
 ## What the audit for 0.3.8 found
 
 Each of these had a test that failed first. For Windows it failed on GitHub's machine.
@@ -514,7 +561,7 @@ Each of these had a test that failed first. For Windows it failed on GitHub's ma
   findings, and the tool had them all. In four runs the tool reported one more: the name was wrong, and the link behind it was
   broken too. 273 trees with both mistakes in one path were left out.
 - Linux: `statfs`, the calls for extended attributes, `name_to_handle_at`, `open_tree` and `file_getattr` were not watched.
-  The last three have no test.
+  The last three got their test in 0.3.9.
 - A program that ends without a line break had the first line of the report behind its last word. The report now starts
   with an empty line. We cannot know where the cursor is, so it always does.
 
@@ -671,7 +718,7 @@ test), so kernels before 6.6 should gain little. We have not tried one.
 - Windows: a daemon that the program reaches through a socket it made more than two seconds earlier is noticed up to a second later, so a
   very short visit to the project can escape us.
 - Windows: `os.path.normcase` on a relative path leaves no trace, so opening the result counts as a wrong name.
-- Windows: a link whose target is spelled wrong. Windows follows it inside the kernel.
+- Windows: a program that only asks for the attributes of a link gets those of the link, so a wrong target stays unseen there.
 - Linux: the path of a socket in the file system is not compared, neither for `bind` nor for `connect`. The same goes for the
   interpreter in the first line of a script, which the kernel opens itself.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.

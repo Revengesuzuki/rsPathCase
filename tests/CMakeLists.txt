@@ -24,6 +24,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME cli_static
     COMMAND test_cli $<TARGET_FILE:rspathcase> $<TARGET_FILE:asker_static> ${CMAKE_CURRENT_BINARY_DIR}/work_static)
   set_tests_properties(cli_static PROPERTIES TIMEOUT 120)
+  # The slower way for kernels without notifications.
+  add_test(NAME cli_ptrace
+    COMMAND test_cli $<TARGET_FILE:rspathcase> $<TARGET_FILE:asker> ${CMAKE_CURRENT_BINARY_DIR}/work_ptrace old)
+  set_tests_properties(cli_ptrace PROPERTIES TIMEOUT 120)
   # The bytes that go into Windows programs still match their source.
   add_test(NAME filter COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/filter.sh --check)
 endif()

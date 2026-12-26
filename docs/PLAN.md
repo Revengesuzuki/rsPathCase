@@ -10,7 +10,8 @@ Windows support works and moved into 0.1. The first three points of 0.2 are done
 0.3.5 no longer ends Gradle builds on Windows, and was measured on games.
 0.3.6 stops Windows programs less often and knows links to the project.
 0.3.7 halves the stops of a whole Gradle build on Windows and is fast in large folders.
-0.3.8 sees programs that Windows starts by a whole path, broken links on Linux, and runs npm on Windows. Next: audit.
+0.3.8 sees programs that Windows starts by a whole path, broken links on Linux, and runs npm on Windows.
+0.3.9 sees such links on Windows too, and its slower way for old kernels is tested. Next: audit.
 
 ## The job
 

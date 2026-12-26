@@ -42,9 +42,13 @@ static std::string plural(std::uint64_t n, const std::string& one, const std::st
 static std::string printable(const std::string& s) {
   static const char* hex = "0123456789abcdef";
   std::string out;
-  for (unsigned char c : s) {
-    if (c < 0x20 || c == 0x7f) { out += "\\x"; out += hex[c >> 4]; out += hex[c & 15]; }
-    else out += (char)c;
+  for (size_t i = 0; i < s.size(); ++i) {
+    unsigned char c = s[i], next = i + 1 < s.size() ? s[i + 1] : 0;
+    if (c == 0xc2 && next >= 0x80 && next < 0xa0) c = s[++i];   // U+0080 to U+009F, which some terminals obey as well
+    else if (c >= 0x20 && c != 0x7f) { out += (char)c; continue; }
+    out += "\\x";
+    out += hex[c >> 4];
+    out += hex[c & 15];
   }
   return out;
 }
@@ -75,8 +79,8 @@ std::string asText(const Report& r) {
   if (r.ignored) s += ", " + plural(r.ignored, "request", "requests") + " ignored";
   s += " (" + plural(r.inRoot, "request", "requests") + " under " + printable(r.root) + ")\n";
   if (r.timedOut) s += "rspathcase: stopped the program after " + plural(r.timeLimit, "second", "seconds") + "\n";
-  for (auto& why : r.incomplete) s += "rspathcase: incomplete run, " + why + "\n";
-  for (auto& hint : r.hints) s += "rspathcase: " + hint + "\n";
+  for (auto& why : r.incomplete) s += "rspathcase: incomplete run, " + printable(why) + "\n";
+  for (auto& hint : r.hints) s += "rspathcase: " + printable(hint) + "\n";
 #ifndef _WIN32   // Windows opens the file anyway, nothing stays hidden
   if (missed && !r.keepGoing)
     s += "rspathcase: the program may have stopped asking after this, --keep-going shows more\n";
@@ -151,7 +155,7 @@ std::string asAnnotations(const Report& r) {
     if (!f.note.empty() || shown == 10) break;   // GitHub shows ten per step
     ++shown;
     s += "::error title=Wrong letter case::" + escaped(f.program) + " asked for " + escaped(f.asked) +
-         ", on disk it is " + escaped(f.real) + "\n";
+         (f.link.empty() ? "" : " through the link " + escaped(f.link)) + ", on disk it is " + escaped(f.real) + "\n";
   }
   if (bad > shown) s += "::error title=Wrong letter case::" + std::to_string(bad - shown) + " more in the log\n";
   if (!bad)
@@ -188,6 +192,7 @@ std::string asSummary(const Report& r) {
   } else {
     s += "No mismatch in the files this run asked for (" + plural(r.inRoot, "request", "requests") + ").\n";
   }
+  if (r.timedOut) s += "\nThe program was stopped after " + plural(r.timeLimit, "second", "seconds") + ".\n";
   for (auto& why : r.incomplete) s += "\nIncomplete run: " + cell(why) + "\n";
   for (auto& hint : r.hints) s += "\nNot checked: " + cell(hint) + "\n";
   return s + "\n";

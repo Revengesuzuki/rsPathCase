@@ -276,6 +276,11 @@ static void json() {
   CHECK(s.find("a\\\"b\\\\\\u000a\\ufffd") != std::string::npos);
   CHECK(s.find("\xc3\xa9") != std::string::npos);
   CHECK(asText(r).find("\\x0a") != std::string::npos);
+  r.findings[0].real = "\xc2\x9b" "31m \xc2\xa0";   // one of the old control characters, and a space
+  r.incomplete.push_back("\x1b[2J ran in its own file tree");
+  r.hints.push_back("\x1b[2J was already running");
+  CHECK(asText(r).find("\\x9b31m \xc2\xa0") != std::string::npos);
+  CHECK(asText(r).find('\x1b') == std::string::npos);
   for (int i = 0; i < 9; ++i) r.findings.push_back({"n" + std::to_string(i), "N", "stat", "p", 1, "why"});
   CHECK(asText(r).find("and 4 more notes") != std::string::npos);
   CHECK(asJson(r).find("\"n8\"") != std::string::npos);
@@ -292,9 +297,15 @@ static void github() {
   s = asAnnotations(r);
   CHECK(s.find("::2 more in the log") != std::string::npos);
   r.findings.clear();
+  r.findings.push_back({"a/Hero.png", "a/hero.png", "openat", "p", 1, "", "a/link.png"});
+  CHECK(asAnnotations(r) == "::error title=Wrong letter case::p asked for a/Hero.png through the link a/link.png, on disk it is a/hero.png\n");
+  r.findings.clear();
   CHECK(asAnnotations(r).empty());
   r.incomplete.push_back("why");
   CHECK(asAnnotations(r) == "::error title=Incomplete run::why\n");
+  r.timedOut = true;
+  r.timeLimit = 5;
+  CHECK(asSummary(r).find("stopped after 5 seconds") != std::string::npos);
 }
 
 static void options() {

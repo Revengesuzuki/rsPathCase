@@ -2,6 +2,18 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.9, 26 December
+
+- Windows: a link that names its target in the wrong case is reported, as on Linux since 0.3.8.
+- Linux: a daemon is noticed when the way to its socket has a space, goes through a link or is a relative one. Before, the run
+  could end with "no mismatch".
+- Linux: `--keep-going` works for a path that comes back into the project from outside, such as `../game/Assets/Hero.png`.
+- Linux: `open_tree` and `file_getattr` follow links, and the report knows that now.
+- `--ignore ./old/*` works like `--ignore old/*`.
+- The action works when `CMAKE_GENERATOR` is set for the whole job.
+- Program names with control characters no longer reach the terminal as they are. The summary on GitHub says when the time limit
+  stopped the program, and a mark there names the link that led to a wrong name.
+
 ## 0.3.8, 26 December
 
 - Windows: a program that is started under a wrong name is reported. When its whole path was given, nobody saw it before.

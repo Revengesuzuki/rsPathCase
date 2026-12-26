@@ -39,6 +39,7 @@ struct Spelling {
   std::string tail;    // the asked path from the first wrong part on
   bool rewritten = false;   // the program turned the whole path into one case
   std::string changedRoot;  // it may have done so with the path up to the last wrong part
+  std::string behindLink;   // Windows: the same path with its first link replaced by what the link names
 };
 
 class Disk {
@@ -57,7 +58,8 @@ class Disk {
   // Path relative to the root, "." and ".." folded away.
   std::string shorten(const std::string& path) const;
   // Say so when the program is about to make this file, so the listing of its folder can go on without being read again.
-  Spelling look(const std::string& path, bool creates = false);
+  // On Windows follow says whether a link at the end counts. On Linux the caller takes care of links.
+  Spelling look(const std::string& path, bool creates = false, bool follow = false);
 
   // Some disks open Hero.png and hero.png as the same file.
   // Returns false when the answer could not be worked out.
@@ -70,10 +72,11 @@ class Disk {
     std::chrono::steady_clock::time_point until;   // a large one may be used this long, whatever changed
     std::unordered_set<std::string> names;
     std::unordered_map<std::string, std::string> folded;
+    std::unordered_set<std::string> links;   // Windows only
   };
   enum Match { None, Same, OtherCase };
-  // Looks for one name in a folder. Sets real for OtherCase.
-  Match find(const std::string& dir, const std::string& name, std::string& real, bool creates);
+  // Looks for one name in a folder. Sets real for OtherCase, and link on Windows.
+  Match find(const std::string& dir, const std::string& name, std::string& real, bool creates, bool& link);
 
   std::string root_, foldedRoot_, otherWay_;
   std::unordered_map<std::string, Listing> cache_;
