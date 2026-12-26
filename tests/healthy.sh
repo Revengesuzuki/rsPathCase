@@ -77,6 +77,7 @@ if r["time_limit_reached"]: print(f"{name}: time limit", file=why)
 P
   if [ "$code" = 3 ]; then
     grep -v '^[[:space:]]*$' "$dir.out.log" | tail -n 4 | cut -c1-200 | sed "s/^/$name said: /" >> "$dir.why"
+    grep -vE '^[[:space:]]*$|^rspathcase: |^[[:space:]]*at ' "$dir.err.log" | head -n 12 | cut -c1-200 | sed "s/^/$name error: /" >> "$dir.why"
   fi
 }
 
