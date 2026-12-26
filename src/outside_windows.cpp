@@ -86,6 +86,13 @@ std::set<std::string> tiesOf(int pid, const Disk& disk, bool) {
   return {folder};
 }
 
+std::uint64_t bornAt(int pid) {
+  Handle p(pid);
+  FILETIME born, other;
+  if (!p.h || !GetProcessTimes(p.h, &born, &other, &other, &other)) return 0;
+  return (std::uint64_t)born.dwHighDateTime << 32 | born.dwLowDateTime;
+}
+
 std::string nameOf(int pid) {
   Handle p(pid);
   wchar_t buf[2048];
