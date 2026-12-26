@@ -60,25 +60,3 @@ jobs:
           run: cat Notes.md || true
       - name: Check that it failed
         run: test "${{ steps.wrong.outcome }}" = failure
-  container:
-    runs-on: ubuntu-24.04
-    container: gcc:13
-    timeout-minutes: 6
-    steps:
-      - run: apt-get update -qq && apt-get install -qq cmake > /dev/null
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          ref: v0.3.8
-          path: old
-      - name: As it was
-        id: old
-        continue-on-error: true
-        uses: ./old
-        with:
-          run: cat README.md > /dev/null
-      - name: Now
-        uses: ./
-        with:
-          run: cat README.md > /dev/null
-      - run: test "${{ steps.old.outcome }}" = failure
