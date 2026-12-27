@@ -484,6 +484,11 @@ int main(int argc, char** argv) {
   std::ofstream("linger.cmd") << "@for /L %%i in (1,1,400) do @\"" << gAsker << "\" exit 7\r\n";
   o = run("", "cmd /c start /b linger.cmd");
   SEE(o, has(o.text, "in the background were stopped: ") && has(o.text, "cmd.exe") && !has(o.text, "exit code"));
+  // The shell may be gone before Windows tells us about the program that it started.
+  std::ofstream("quick.cmd") << "@\"" << gAsker << "\" open Assets/Hero.png\r\n";
+  int missed = 0;
+  for (int i = 0; i < 40; ++i) missed += run("", "cmd /c start /b quick.cmd").code != 1;
+  CHECK(missed == 0);
   // One stays and does nothing. The other one works, and comes to its end by itself.
   std::ofstream("brief.cmd") << "@start /b \"\" \"" << gAsker << "\" sleep 9000\r\n@\"" << gAsker << "\" sleep 500\r\n@start /b \"\" \""
                              << gAsker << "\" sleep 500 open Assets/hero.png\r\n";
