@@ -10,7 +10,8 @@
 #include <iphlpapi.h>
 
 #include <cstring>
-#include <memory>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -111,11 +112,14 @@ void rememberListeners(Outside& outside) {
 
 void findPeers(Outside& outside, const std::function<bool(int)>& watched) {
   auto all = connections();
-  for (auto& ours : all) {
-    if (ours.state != MIB_TCP_STATE_ESTAB || !watched(ours.pid)) continue;
-    for (auto& c : all)
-      if (c.state == MIB_TCP_STATE_ESTAB && c.here == ours.there && c.there == ours.here && c.pid > 4 &&
-          c.pid != (int)GetCurrentProcessId() && !watched(c.pid))
-        outside.reached(c.pid);
-  }
+  // Both ends are in the table. We remember where ours lead first, because a program may have thousands and a daemon is not
+  // looked at while we compare.
+  std::set<std::pair<DWORD, DWORD>> ends;
+  for (auto& ours : all)
+    if (ours.state == MIB_TCP_STATE_ESTAB && watched(ours.pid)) ends.insert({ours.there, ours.here});
+  std::set<int> peers;
+  for (auto& c : all)
+    if (c.state == MIB_TCP_STATE_ESTAB && ends.count({c.here, c.there}) && c.pid > 4 && c.pid != (int)GetCurrentProcessId() && !watched(c.pid))
+      peers.insert(c.pid);
+  for (int pid : peers) outside.reached(pid);
 }
