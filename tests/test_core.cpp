@@ -252,9 +252,61 @@ static void rules() {
   CHECK(afterMaking("Assets/hero.png", "Assets/Hero.png", true, 0).empty());    // a slip, not a probe
   CHECK(afterMaking("Assets/hero.png", "assets/HERO.PNG", true, 0).empty());    // the folder is wrong too
   CHECK(noteAfter({ask("Assets/HERO.PNG", false, true)}).empty());        // nobody made it
+  // Others ask for a file that was there before. Nobody writes "hERO" by mistake, but "HERO.PNG" may be one.
+  const std::string kLearns = "a check with odd letters, to see how the disk treats them";
+  touch("Mixed/ReadMe.txt");
+  CHECK(noteAfter({ask("Mixed/rEADmE.TXT", false, true)}) == kLearns);
+  CHECK(noteAfter({ask("Mixed/rEADmE.TXT", false)}).empty() && noteAfter({ask("Mixed/README.TXT", false, true)}).empty());
+  CHECK(noteAfter({ask("mixed/rEADmE.TXT", false, true)}).empty());
+  touch("Mixed/a.PNG");
+  CHECK(noteAfter({ask("Mixed/A.png", false, true)}).empty());   // too short to tell
+  // or for the folder that they work in
+  const std::string kWorks = "only checked, with every letter turned, and the program uses the folder's real name";
+  CHECK(noteAfter({ask("INC", false, true), ask("inc/config.h", true)}) == kWorks);
+  CHECK(noteAfter({ask("inc/config.h", true), ask("INC", false, true)}) == kWorks);
+  CHECK(noteAfter({ask("INC", false, true), ask("inc2/Config.h", true)}).empty());
+  CHECK(noteAfter({ask("INC", false, true), ask("inc/config.h", true, false, 2)}).empty());   // another process
+  CHECK(noteAfter({ask("Inc", false, true), ask("inc/config.h", true)}).empty());
+  Request log = ask("inc/log.txt", false);
+  log.creates = true;
+  CHECK(noteAfter({ask("INC", false, true), log}) == kWorks);
+  // git and Vite turn every second letter
+  touch("Mixed/client.mjs");
+  CHECK(noteAfter({ask("Mixed/cLiEnT.mjs", false, true)}) == kLearns && noteAfter({ask("Mixed/ClIeNt.mjs", false, true)}) == kLearns);
+  CHECK(noteAfter({ask("Mixed/cLiEnT.mjs", false)}).empty() && noteAfter({ask("Mixed/clIent.mjs", false, true)}).empty());
+  touch("Mixed/logo.png");
+  CHECK(noteAfter({ask("Mixed/LoGo.png", false, true)}).empty());
+  // or for a whole path, where the way to the project is turned as well
+  std::string whole = toUtf8(gRoot);
+  for (char& c : whole) c = (char)(std::isupper((unsigned char)c) ? std::tolower((unsigned char)c) : std::toupper((unsigned char)c));
+  Request turned = ask("", false, true);
+  turned.path = whole + "/ASSETS/HERO.PNG";
+  CHECK(noteAfter({turned}) == kLearns || (whole[1] == ':' && harmless({turned})));   // Windows has a rule for paths in one case
+  turned.given = [&](const std::string& folder) { return folder == whole; };   // the user typed it like that
+  CHECK(noteAfter({turned}) != kLearns);
+#ifndef _WIN32   // there an open gets the file, and only the way below the project counts
+  std::string last = toUtf8(gRoot.filename());
+  for (char& c : last) c = (char)std::toupper((unsigned char)c);
+  Request own = ask(toUtf8(gRoot.parent_path()) + "/" + last, false, true);
+  CHECK(noteAfter({own}) == kLearns);
+  turned.checkOnly = false;
+  CHECK(noteAfter({turned}).empty());
+#endif
   touch("tiny/abc");
   touch("tiny/xy");
   CHECK(afterMaking("tiny/abc", "tiny/ABC", true, 0) == kProbe && afterMaking("tiny/xy", "tiny/XY", true, 0).empty());
+
+  {
+    // With --keep-going these must not get the real file, or git believes that the disk ignores case. Others need the help.
+    Disk d(toUtf8(gRoot));
+    Recorder rec(d, {}, false);
+    CHECK(rec.add(ask("Mixed/cLiEnT.mjs", false, true)).empty() && rec.add(ask("Mixed/rEADmE.TXT", false, true)).empty());
+    CHECK(rec.add(ask("tiny/XY", false, true)) == at("tiny/xy"));
+    rec.add(ask("tiny/xy", true));
+    CHECK(rec.add(ask("tiny/XY", false, true)).empty() && rec.add(ask("TINY", false, true)).empty());
+    CHECK(rec.add(ask("tiny/XY", false)) == at("tiny/xy"));
+    CHECK(rec.add(ask("Mixed/Readme.txt", false, true)) == at("Mixed/ReadMe.txt"));
+  }
 
   // Microsoft's tools and the files they make for themselves
   Request pdb = ask("Assets/Hero.pdb", false);

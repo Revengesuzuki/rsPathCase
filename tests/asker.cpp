@@ -199,17 +199,18 @@ static bool inherit(const std::string& note) {
   if (!GetNamedPipeServerProcessId(p, &pid) || !WriteFile(p, &c, 1, &n, nullptr) || !ReadFile(p, &c, 1, &n, nullptr)) return false;
   CloseHandle(p);
   Sleep(300);
-  wchar_t self[MAX_PATH], line[] = L"asker sleep 300";
+  wchar_t self[MAX_PATH];
+  std::wstring line = L"asker be " + std::to_wstring(pid);
   GetModuleFileNameW(nullptr, self, MAX_PATH);
   bool got = false;
-  for (int i = 0; i < 300 && !got; ++i) {
+  const ULONGLONG end = GetTickCount64() + 8000;   // a busy machine may need a minute for 300
+  for (int i = 0; i < 300 && !got && GetTickCount64() < end; ++i) {
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(self, line, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
+    if (!CreateProcessW(self, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
     got = pi.dwProcessId == pid;
-    if (got) WaitForSingleObject(pi.hProcess, INFINITE);
-    else TerminateProcess(pi.hProcess, 0);
+    WaitForSingleObject(pi.hProcess, INFINITE);   // ended from outside, a new one can stop the whole test under Wine
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
   }
@@ -519,12 +520,18 @@ static void act(const std::string& verb, const std::string& arg) {
 #ifdef _WIN32
   else if (verb == "inherit") ok = inherit(arg);
   else if (verb == "load") ok = LoadLibraryW(std::filesystem::absolute(arg).make_preferred().c_str());
+  else if (verb == "be") {   // stays a moment when it got this number
+    if (std::to_string(GetCurrentProcessId()) == arg) Sleep(300);
+  }
   else if (verb == "start") {   // a program by its whole path, which Windows does not look for first
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    wchar_t line[] = L"started";
-    ok = CreateProcessW(std::filesystem::absolute(arg).make_preferred().c_str(), line, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+    // "start x.exe,open,a.png" gives it something to do.
+    std::string rest = "started" + arg.substr(std::min(arg.find(','), arg.size()));
+    std::replace(rest.begin(), rest.end(), ',', ' ');
+    std::wstring line = std::filesystem::path(rest).wstring();
+    ok = CreateProcessW(std::filesystem::absolute(arg.substr(0, arg.find(','))).make_preferred().c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
     if (ok) WaitForSingleObject(pi.hProcess, INFINITE);
   }
   else if (verb == "below") ok = openBelow(currentFolder(), std::filesystem::path(arg).wstring());
