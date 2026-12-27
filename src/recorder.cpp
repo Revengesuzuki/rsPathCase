@@ -48,13 +48,25 @@ bool globMatch(const std::string& p, const std::string& t) {
   return i == p.size();
 }
 
+// Pictures, sounds, fonts, models and shaders
+static bool picture(const std::string& path) {
+  static const std::set<std::string> kinds{"png", "jpg", "jpeg", "bmp",  "gif", "tga",  "dds", "webp", "svg",  "ico",  "psd",  "qoi",  "ktx",
+                                           "hdr", "ogg", "wav",  "mp3",  "flac", "opus", "mid", "xm",    "s3m",  "ttf",  "otf",
+                                           "fnt", "mtl",  "glb",  "gltf", "fbx",  "dae", "iqm",  "blend", "vert", "frag", "glsl", "hlsl",
+                                           "tmx", "ldtk", "atlas"};
+  return kinds.count(foldCase(path.substr(path.rfind('.') + 1))) > 0;
+}
+
 // These tools exist only on Windows, and so do the files they pass to each other.
-static bool microsoftBuildFile(const std::string& program, const std::string& path) {
+static bool microsoftBuildTool(const std::string& program) {
   static const std::set<std::string> tools{"cl.exe", "link.exe", "lib.exe", "mspdbsrv.exe", "msbuild.exe",
                                            "mt.exe", "rc.exe", "cvtres.exe", "tracker.exe", "xamlcompiler.exe"};
+  return tools.count(foldCase(program)) > 0;
+}
+static bool microsoftBuildFile(const std::string& program, const std::string& path) {
   static const std::set<std::string> kinds{"pdb", "exp", "ilk", "idb", "iobj", "ipdb", "lib", "obj", "pch", "res", "tlog", "manifest",
                                            "dll", "winmd", "xbf"};
-  return tools.count(foldCase(program)) && kinds.count(foldCase(path.substr(path.rfind('.') + 1)));
+  return microsoftBuildTool(program) && kinds.count(foldCase(path.substr(path.rfind('.') + 1)));
 }
 
 // Windows looks for the command "npm" as npm.CMD, whatever the file is called.
@@ -80,6 +92,10 @@ static size_t lettersTurned(const std::string& asked, const std::string& real) {
 static bool everyLetterTurned(const std::string& asked, const std::string& real, size_t atLeast = 3) {
   size_t cut = asked.rfind('/') + 1;
   return asked.compare(0, cut, real, 0, cut) == 0 && real.size() > cut && lettersTurned(asked.substr(cut), real.substr(cut)) >= atLeast;
+}
+static bool turnedStem(const std::string& asked, const std::string& real) {
+  size_t cut = asked.rfind('/') + 1, dot = asked.find('.', cut + 1);
+  return everyLetterTurned(asked, real, 1) && lettersTurned(asked.substr(cut, dot - cut), real.substr(cut, dot - cut));
 }
 // How programs find out whether the disk ignores case: "CoNfIg" for "config" as git does, or "hERO.PNG" for "Hero.png". A game may
 // well ask for "HERO.PNG" by mistake, so that one wants large and small letters in the name itself.
@@ -169,6 +185,21 @@ static bool texFinds(const std::string& program, const std::string& asked, const
   return programs.count(plainName(program)) && sameFolder(asked, real);
 }
 
+// A path where even the way to the project is in one case. A wrong name in the project cannot cause that, but a program that changes its
+// own paths can, and so can the user who typed "d:\\game\\main.py".
+bool Recorder::rewritesPaths(const Request& r, const Spelling& s) const {
+  std::string way = s.changedRoot.empty() && s.rewritten ? r.path.substr(0, disk_.root().size()) : s.changedRoot;
+  if (way.empty()) return false;
+  if (microsoftBuildTool(r.program)) return true;
+  bool python = foldCase(r.program).starts_with("python");
+  if (python) {   // it opens its modules like that, whoever typed the path
+    std::string path = foldCase(r.path);
+    if (path.ends_with(".py") || path.ends_with("/lib") || path.find("/site-packages") != std::string::npos) return true;
+  }
+  // A whole path that somebody handed over in one case says nothing about the program either.
+  return (!r.own || python) && !(r.given && r.given(way) && !(s.rewritten && r.given(r.path)));
+}
+
 void Recorder::Process::use(const std::string& path) {
   if (used.insert(path).second) useFolder(path);
 }
@@ -210,6 +241,13 @@ bool Recorder::changedItself(const Process& p, const std::string& asked, const s
   return false;
 }
 
+// "git checkout" looks whether "file.txt" is free, takes "File.txt" away and makes the new one. When the old one stays, the new one
+// is reported as a second file.
+void Recorder::wasFree(int process, const std::string& made) {
+  for (auto it = entries_.lower_bound(made); it != entries_.end() && it->first.starts_with(made); ++it)
+    if ((it->first.size() == made.size() || it->first[made.size()] == '/') && it->second.processes.count(process)) it->second.makers.insert(process);
+}
+
 std::string Recorder::add(Request r) {
   ++requests_;
   waits_ = false;
@@ -244,7 +282,10 @@ std::string Recorder::add(Request r) {
   right_ = good;
   missing_ = covered && !good && s.kind == Spelling::Missing;
   while (!made_.empty() && requests_ - made_.front().second > kProbeWindow) made_.pop_front();
-  if (covered && r.creates && s.kind != Spelling::CaseOnly) made_.push_back({disk_.shorten(r.path), requests_});
+  if (covered && r.creates && s.kind != Spelling::CaseOnly) {
+    made_.push_back({disk_.shorten(r.path), requests_});
+    if (!good) wasFree(r.process, made_.back().first);
+  }
 
   if (good) {
     if (r.starts) return "";
@@ -256,6 +297,11 @@ std::string Recorder::add(Request r) {
     if (!p.recent.empty()) {
       std::string path = toUtf8(toNative(r.path).lexically_normal());
       explain(p, path);
+      // A program that reads another file of the project has given up looking. A game goes on like that without its picture.
+      // Others may only remember where they found the name before, as Node does with "package.json".
+      std::error_code ec;
+      if (covered && r.mainThread && !r.checkOnly && !r.creates && std::filesystem::is_regular_file(forSystem(r.path), ec))
+        std::erase_if(p.recent, [](const Miss& m) { return m.lone; });
     }
     return "";
   }
@@ -278,6 +324,7 @@ std::string Recorder::add(Request r) {
   // Changing only the case of a name leaves one file.
   if (second && !r.from.empty() && toUtf8(toNative(r.from).lexically_normal()) == toUtf8(toNative(s.real).lexically_normal())) {
     p.recased.insert(disk_.shorten(s.real));
+    wasFree(r.process, disk_.shorten(r.path));
     return "";
   }
 
@@ -303,7 +350,7 @@ std::string Recorder::add(Request r) {
   e.processes.insert(r.process);
   std::string harmless;
   bool probe = false;   // it asks how the disk treats letters, so with --keep-going it still has to hear the truth
-  if (s.rewritten || (!s.changedRoot.empty() && r.given && !r.given(s.changedRoot))) harmless = "the program rewrites whole paths in one case";
+  if (rewritesPaths(r, s)) harmless = "the program rewrites whole paths in one case";
   else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
   else if (kOpensAnyCase && commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
   else if (!second && nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";
@@ -352,7 +399,7 @@ std::string Recorder::add(Request r) {
   // open as a file.
   if (kOpensAnyCase && !r.checkOnly && std::filesystem::is_regular_file(forSystem(s.real), ec)) return s.real;
   p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
-                      toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests, kOpensAnyCase && !r.checkOnly});
+                      toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests, kOpensAnyCase && !r.checkOnly, r.mainThread && picture(asked)});
   if (r.checkOnly) {
     // Mercurial asks for ".HG" after ".hg".
     if (everyLetterTurned(asked, e.f.real, 1) && (p.used.count(e.f.real) || p.folders.count(e.f.real))) return "";
@@ -381,9 +428,13 @@ std::vector<Finding> Recorder::findings() const {
           return it != processes_.end() && knows(it->second);
         });
       };
+      // Mercurial asks for ".HG" after ".hg". A name with only some letters changed is a mistake, even when the program reads the whole
+      // folder and so knows the right one as well. In "1.PNG" the ending alone says nothing.
+      if (turnedStem(f.asked, f.real) && everyone([&](auto& p) { return p.used.count(f.real) > 0; }))
+        f.note = "only checked, with every letter turned, and the program uses the real name too";
+      else if (e.makers == e.processes)
+        f.note = "only checked, and the program then made it";
       // webpack looks for hundreds of modules at once, so its next try can be thousands of requests away.
-      if (everyone([&](auto& p) { return p.used.count(f.real) > 0; }))
-        f.note = "only checked, and the program uses the real name too";
       else if (everyone([&](auto& p) { return std::any_of(p.used.begin(), p.used.end(), [&](auto& u) { return extended(u, f.asked); }); }))
         f.note = "only checked, and the program found it with an extension added";
       else if (everyLetterTurned(f.asked, f.real) && everyone([&](auto& p) { return p.folders.count(f.real) > 0; }))
