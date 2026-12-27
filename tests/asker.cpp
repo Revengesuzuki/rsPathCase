@@ -496,6 +496,7 @@ static void act(const std::string& verb, const std::string& arg) {
   } else if (verb == "stat") { std::error_code ec; ok = std::filesystem::exists(arg, ec); }
   else if (verb == "cd") { std::error_code ec; std::filesystem::current_path(arg, ec); ok = !ec; }
   else if (verb == "thread") std::thread([&] { act("open", arg); }).join();
+  else if (verb == "threadstat") std::thread([&] { act("stat", arg); }).join();
   else if (verb == "env") { const char* v = std::getenv(arg.c_str()); std::printf("%s=%s\n", arg.c_str(), v ? v : ""); }
   else if (verb == "serve") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::Loopback);
   else if (verb == "named") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::Name);

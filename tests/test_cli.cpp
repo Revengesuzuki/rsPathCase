@@ -280,6 +280,19 @@ int main(int argc, char** argv) {
 #endif
     }
   }
+#ifndef _WIN32
+  // "git checkout" to a branch where only the letters differ: it looks at the old name first and much later whether the new one is free
+  touch("Test/level.txt");
+  for (const char* option : {"", "--keep-going"}) {
+    o = as("git", "stat Test/level.txt stat Assets/hero.png open Assets/hero.png stat Test/Level.txt rename Test/level.txt:Test/moved "
+                  "open Assets/hero.png rename Test/moved:Test/Level.txt", option);
+    SEE(o, o.code == 0 && count(o.json, kNote) == 1 && has(o.program, "stat Test/Level.txt no"));
+    fs::rename("Test/Level.txt", "Test/level.txt");
+    // "git add" must not write down a name that no file has
+    o = as("git", "stat Test/LEVEL.txt open Test/LEVEL.txt", option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1 && count(o.program, " no") == 2);
+  }
+#endif
   fs::remove_all("Test");
   fs::remove_all("tools");
 
@@ -432,6 +445,10 @@ int main(int argc, char** argv) {
 #else
   SEE(o, o.code == 0 && count(o.json, kNote) == 1);
 #endif
+  o = ask("threadstat enemy/2.png open player/1.png open player/2.png");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  o = ask("stat enemy/2.png thread player/1.png open player/2.png");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
   o = ask("open Assets/hero.png stat Assets/Hero.png");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
 
@@ -446,6 +463,14 @@ int main(int argc, char** argv) {
     SEE(o, o.code == 1 && count(o.json, kBad) == 2);
     o = ask("open Q:/Assets/hero.png find Q:/Assets/hero.png", "--root Q:/");
     SEE(o, o.code == 0);
+    // A program outside of the project may write paths in small letters. This one lies in it, although Windows names its other folder.
+    o = ask("cd Q:/ folded Assets:hero.png", "--root Q:/");
+    SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+    fs::create_directories("inside");
+    fs::copy_file(gAsker, "inside/writer.exe", fs::copy_options::overwrite_existing);
+    o = ask("cd Q:/ start \"Q:/inside/writer.exe,folded,Assets:hero.png\"", "--root Q:/");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    fs::remove_all("inside");
     DefineDosDeviceA(DDD_REMOVE_DEFINITION, "Q:", nullptr);
   }
 #else

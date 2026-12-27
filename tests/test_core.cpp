@@ -458,6 +458,12 @@ static void rules() {
     Disk d(toUtf8(gRoot));
     Recorder rec(d, {}, false);
     CHECK(rec.add(by("git", "Make/HEAD")).empty() && rec.add(by("dh", "Make/configure")).empty());
+    // Whatever keeps the names of files hears the truth about all of them, and it stays a mismatch.
+    for (const char* program : {"git", "GIT.EXE", "hg", "svn"})
+      CHECK(rec.add(by(program, "Make/Hero.h")).empty() && rec.add(by(program, "Make/Hero.h", false)).empty());
+    CHECK(!rec.add(by("tig", "Make/Hero.h")).empty() && !rec.add(by("tig", "Make/Hero.h", false)).empty());
+    auto all = rec.findings();
+    CHECK(std::any_of(all.begin(), all.end(), [](auto& f) { return f.asked == "Make/Hero.h" && f.note.empty(); }));
   }
   CHECK(noteAfter({found(".git/index"), by("git", "Make/HEAD")}).empty());
   CHECK(noteAfter({by("git", "Make/HEAD", false)}).empty() && noteAfter({by("git", "make/head")}).empty());
