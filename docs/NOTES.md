@@ -620,6 +620,47 @@ The tool then falls back by itself, so nothing in it knows about the test. It ru
 
 This is our Linux 6.18 with the notifications refused. We have still not seen an old kernel.
 
+## What the audit for 0.3.14 found
+
+Programs that ask how the disk treats letters. We searched public code on GitHub for checks of a name with its letters turned.
+
+- Most ask for a whole path in capitals, make a file of their own first, or use the real name as well. TypeScript, Vite, a plugin for ESLint
+  and Mercurial were run here, and all of them were notes already.
+- Some turn the name of a file or folder that was there before and never ask for the real one. That was a mismatch, and is a note now
+  in three cases: the name has large and small letters and all of them are turned (`hERO.PNG` for `Hero.png`), the way to the project is
+  turned too, or the program uses the folder under its real name.
+- `HERO.PNG` for `hero.png` stays a mismatch when nothing else explains it. A game with old data asks like that by mistake.
+- `--keep-going` gave the real file to these programs too. Git asks for `.git/CoNfIg`, believed that the disk ignores case, and wrote
+  `ignorecase = true` into the new repository. The tests for it failed first.
+- 600 random runs with 30 calls each, half of them with `--keep-going`, gave the same mismatches as 0.3.13 apart from these cases.
+
+The Windows source, broken on purpose again under Wine:
+
+| File | Broken versions | Noticed | With the new tests |
+|---|--:|--:|--:|
+| `watch_windows.cpp` | 80 | 45 | 51 |
+| `outside_windows.cpp` | 24 | 9 | 9 |
+
+- The new tests cover quotes in arguments, the reason when a program cannot start, a folder that only the command line or only the
+  current folder spells in small letters, and a 32-bit program on GitHub's machine.
+- Of the 44 that still go by, most change nothing that can be seen or only the time. Some need what Wine does not have, such as the owner of a
+  TCP connection.
+- The tests stopped for good in about every third run when two of them ran at a time under Wine. Wine asks a new process itself for
+  memory in it, and waits for ever when that process is killed at this moment. The test now lets its processes end by themselves.
+
+A program in the background on Windows. `cmd /c start /b mark.cmd` ran under the tool, and `mark.cmd` writes one line. Without the tool the line
+was there in all of 120 runs, with it in 113 of 120. Windows tells a debugger about a new process when that one begins to run. The shell that
+started it had ended by then, we saw nobody left and went, and Windows ends the programs of a debugger that goes. The run said "no mismatch"
+with code 0. Now we look for such a process before we go. On GitHub's machine, two times 100 runs with each version:
+
+| | The line was there |
+|---|--:|
+| 0.3.13 | 182 of 200 |
+| 0.3.14 | 200 of 200 |
+
+A daemon on Windows, and a program that holds thousands of connections. We expected that a daemon could be missed while we compare them all. It
+was not: with 4,000 connections 0.3.13 noticed it in 10 of 10 runs, and so does this version. The comparison is one pass over the table now.
+
 ## What the audit for 0.3.13 found
 
 This one was about the tests themselves, the workflows and `CMakeLists.txt`. We broke the source in one place at a time, built it and ran
