@@ -20,6 +20,23 @@ jobs:
         shell: bash
         run: |
           { echo "Tests left out:"; echo; grep -hE "left out|says nothing" build/Testing/Temporary/LastTest.log || echo "- none"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Programs that try several names, for the notes
+        if: always()
+        shell: bash
+        run: |
+          t="$GITHUB_WORKSPACE/build/Release/rspathcase.exe"; mkdir -p /d/a/names; cd /d/a/names; set +e
+          say() { echo "== $1 in $PWD"; shift; "$t" -- "$@" 2>&1 | tail -n 14; echo "exit code ${PIPESTATUS[0]}"; }
+          {
+            echo '```'
+            mkdir gulp; cd gulp; echo '{}' > package.json; npm install --no-audit --no-fund gulp > /dev/null 2>&1
+            echo "exports.default = done => { console.log('gulp ran'); done(); };" > Gulpfile.js; say gulp node node_modules/gulp/bin/gulp.js; say "npx gulp" npx gulp; cd ..
+            mkdir grunt; cd grunt; echo '{}' > package.json; npm install --no-audit --no-fund grunt > /dev/null 2>&1
+            echo "module.exports = g => g.registerTask('default', () => console.log('grunt ran'));" > gruntfile.js; say grunt node node_modules/grunt/bin/grunt; say "npx grunt" npx grunt; cd ..
+            mkdir rake; cd rake; echo "task(:default) { puts 'rake ran' }" > Rakefile; say rake cmd //c rake; cd ..
+            mkdir -p cargo/src; cd cargo; printf '[package]\nname = "x"\nversion = "0.1.0"\n' > Cargo.toml; echo 'fn main() {}' > src/main.rs; echo hi > readme.md; say cargo cargo build --offline; cd ..
+            mkdir -p make/Test; cd make; printf 'test:\n\techo make ran\n' > Makefile; which make mingw32-make; say make make test; cd ..
+            echo '```'
+          } | tee /d/a/names.txt; cat /d/a/names.txt >> "$GITHUB_STEP_SUMMARY"
       - name: A Gradle daemon that was running before is noticed
         shell: bash
         run: |
