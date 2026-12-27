@@ -650,6 +650,61 @@ compared that on real projects.
 - Go keeps the results of tests outside of the project, so cobra, gorush and DLX ran only a part of theirs again.
 - The day with git stopped at `git mv` with 0.3.14. With 0.3.15 it ends normally, says the same, and leaves the same files, both ways.
 
+## `--keep-going` on games, 0.3.15: what we will measure
+
+Written on 27 December 2026, before the run. The README offers `--keep-going` to games first, and the comparison above had none.
+
+- Linux, the 15 games of the list `games` that counted with 0.3.4. Their commits are in `tests/healthy.sh`.
+- Each game runs three times from the same copy of its folder, with an empty home folder: twice without the tool and once with
+  `--keep-going`. Every run lasts 60 seconds, then the game gets the usual signal to end.
+- We compare the exit code, what the game prints, and every file in the project and in the home folder afterwards. A difference
+  counts when the two runs without the tool agree with each other.
+- We look at every mismatch by hand, as before. We also look at every note, because with `--keep-going` a note may have changed what
+  the game got.
+- Nobody plays, so this again says something about loading and no more.
+- A second part, written after the first one had shown no difference but before this one ran, except for a try with two of the games.
+  Healthy games never need the help of `--keep-going`. So we look up which pictures, sounds and other data files each game opens in 25
+  seconds, give half of them another first letter on the disk, picked by chance, and run the game with `--keep-going`. Every one of these
+  names should be reported and no other, and the game should print the same as before. Modules in Python are left out, because Python
+  reads the folder for them.
+
+## `--keep-going` on games: what came out
+
+All 15 games ran, with 27,532 requests inside their folders. The numbers are from 0.3.16. 0.3.15 and a build in between gave the same, apart
+from the number of requests in two games.
+
+- 0 mismatches and 0 notes, so `--keep-going` changed nothing for a healthy game.
+- The exit code, the printed text and all files were the same as without the tool. Two games write a file that already differs between
+  two runs without it, CurseOfTheArrow and boxsmasher.
+- Masendor does not end by itself when it is asked to, with and without the tool.
+
+With half of the data files renamed:
+
+| Game | Files it opened | Renamed | Reported | Anything else |
+|---|--:|--:|--:|--:|
+| Masendor | 145 | 73 | 73 | 0 |
+| Python-Tetris-Game-Pygame | 3 | 2 | 2 | 0 |
+| TheLifeOfPy | 23 | 12 | 12 | 0 |
+| cosmic-heat-pygame | 4 | 2 | 2 | 0 |
+| PyShooter | 78 | 39 | 39 | 0 |
+| Pack | 25 | 13 | 13 | 0 |
+| chess-engine | 12 | 6 | 6 | 0 |
+| neat-cars | 1 | 1 | 1 | 0 |
+| livesim2_async | 112 | 56 | 56 | 0 |
+| max-downforce | 120 | 60 | 60 | 0 |
+| CurseOfTheArrow | 61 | 31 | 31 | 0 |
+| GoldMiner-Rebirth | 73 | 37 | 37 | 0 |
+| boxsmasher | 55 | 28 | 28 | 0 |
+| Tiny-Boatball | 86 | 43 | 43 | 0 |
+| ik | 4 | 2 | 2 | 0 |
+
+All 15 printed the same as with the right names.
+
+The rule had a gap. Masendor, livesim2_async and Tiny-Boatball read some folders and open whatever they find there, so a renamed file is found
+under its new name and nothing is wrong. Masendor then stopped, because it uses the names of the files as keys, and Tiny-Boatball
+because the order of the files had changed. That happens without the tool too. For these three we did it again without the files in such
+folders, and the table has the second try.
+
 ## Windows with 0.3.14: what we will measure
 
 Written on 27 December 2026, before the run. 0.3.14 looks for a program that is just starting before it ends the run. That could keep a run
@@ -674,6 +729,33 @@ All ten projects count: 288,480 requests, 178,655 of them inside the projects, n
 | commander.js, tests | 46 | 43 | 47 |
 | zlib, build | 14 | 19 | 16 |
 | jsoncpp, build | 32 | 33 | 32 |
+
+## What the audit for 0.3.16 found
+
+We looked for more programs that try several spellings, ran them under strace in small projects, and then under the tool.
+
+- doxygen (`Doxyfile`, `doxyfile`), `docker build` (`Dockerfile`, `dockerfile`), Snakemake (`Snakefile`, `snakefile`), Capistrano (`capfile`,
+  `Capfile`) and bmake (`makefile`, `Makefile`) do. just, jam, b2, buildah, Thor, Guard, fastlane, CoffeeScript's cake, plop, webpack and
+  invoke do not, or read the folder.
+- The old rule took both spellings in both directions. rake tries `rakefile` first, so whoever asks for `Rakefile` when there is a `rakefile`
+  did not come from that search. Now the order counts. GNU make reads the folder, so `make -f makefile` with a `Makefile` stays a mismatch.
+- `cargo build` checks for `README.md`, `README.txt` and `README`, and setuptools does something like it. A project with `readme.md` got
+  exit code 1 for that, although the build is fine. None of our lists had shown it.
+- GNU make, bmake and ninja check whether a target is a file. `make test` next to a folder `Test` was a mismatch. A target without an ending
+  in its name is a note now. When it is something that make needs, make fails, and the run ends with code 3 and shows the note.
+  On Windows make says "'test' is up to date" there and does nothing, so there it is the other way around.
+- TeX Live (kpathsea) goes through the folder when a file is missing and takes one that differs only in case. We saw `Part` find `part.tex`
+  with latex, pdflatex, xelatex, lualatex and bibtex, but `Chapters/one` did not find `chapters/one.tex`. LaTeX also tries `hero.png` before
+  `hero.PNG`. We could not watch TeX itself with the tool, because on our machine it runs in a container. The tests ask for the same names
+  under its name.
+- Creating `NuGet.Config` next to `nuget.config` was excused by the rule for reading it. It is a second file.
+- On GitHub's Windows machine gulp with a `Gulpfile.js`, grunt with a `gruntfile.js`, rake, cargo and make gave these notes and no mismatch.
+- We changed 43 places in the rules of 0.3.15 and 0.3.16 on purpose. The tests did not notice nine. Two of these change nothing, and there are
+  tests for the other seven now.
+- We did not repeat the seven known bugs. The new rules look at the names of a few build tools and at checks for a README.
+
+What stays: `git log HEAD` in a project with a file `head` is a mismatch, because Git checks that no file has the name of the branch or
+commit. We left it, since we have not seen such a project.
 
 ## What the audit for 0.3.15 found
 

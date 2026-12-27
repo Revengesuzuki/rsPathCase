@@ -109,13 +109,50 @@ static bool nugetSettings(const std::string& asked, const std::string& real) {
          names.count(asked.substr(cut)) && names.count(real.substr(cut));
 }
 
-// rake looks for "rakefile" and then for "Rakefile", and takes either. SCons, gulp, grunt, jake and task do the same.
-static bool buildScript(const std::string& asked, const std::string& real) {
-  static const std::set<std::string> names{"rakefile",  "Rakefile",  "SConstruct", "Sconstruct", "sconstruct", "gulpfile", "Gulpfile",
-                                           "Gruntfile", "gruntfile", "jakefile",   "Jakefile",   "Taskfile",   "taskfile"};
+// Only the last name differs, not a folder on the way.
+static bool sameFolder(const std::string& asked, const std::string& real) {
+  size_t cut = asked.rfind('/') + 1;
+  return asked.size() == real.size() && asked.compare(0, cut, real, 0, cut) == 0;
+}
+static std::string plainName(const std::string& program) {
+  std::string name = foldCase(program);
+  return name.size() > 4 && name.ends_with(".exe") ? name.substr(0, name.size() - 4) : name;
+}
+
+// rake looks for "rakefile" and then for "Rakefile", and takes either. Each row has the names in the order in which its program tries
+// them. Whoever asks for a later one while an earlier one is there did not come from that search.
+static bool buildScript(const std::string& program, const std::string& asked, const std::string& real) {
+  static const std::vector<std::vector<std::string>> rows{
+      {"rakefile", "Rakefile"},  {"SConstruct", "Sconstruct", "sconstruct"}, {"gulpfile", "Gulpfile"},     {"Gruntfile", "gruntfile"},
+      {"jakefile", "Jakefile"},  {"Taskfile", "taskfile"},                   {"Doxyfile", "doxyfile"},     {"Snakefile", "snakefile"},
+      {"capfile", "Capfile"},    {"Dockerfile", "dockerfile"},               {"makefile", "Makefile"}};
   size_t cut = asked.rfind('/') + 1, dot = std::min(asked.find('.', cut), asked.size());
-  return asked.size() == real.size() && asked.compare(0, cut, real, 0, cut) == 0 && asked.compare(dot, std::string::npos, real, dot) == 0 &&
-         names.count(asked.substr(cut, dot - cut)) && names.count(real.substr(cut, dot - cut));
+  if (!sameFolder(asked, real) || asked.compare(dot, std::string::npos, real, dot) != 0) return false;
+  std::string first = asked.substr(cut, dot - cut), later = real.substr(cut, dot - cut);
+  if (first == "makefile" && plainName(program) != "bmake") return false;   // GNU make reads the folder, so there it is a mistake
+  return std::any_of(rows.begin(), rows.end(), [&](auto& row) {
+    auto at = std::find(row.begin(), row.end(), first);
+    return at != row.end() && std::find(at, row.end(), later) != row.end();
+  });
+}
+
+// "make test" looks for a file "test", which nobody expects, and there is a folder "Test". A file that make needs has an ending.
+static bool makeTarget(const std::string& program, const std::string& asked, const std::string& real) {
+  static const std::set<std::string> makes{"make", "gmake", "mingw32-make", "bmake", "ninja"};
+  return makes.count(plainName(program)) && sameFolder(asked, real) && asked.find('.', asked.rfind('/') + 1) == std::string::npos;
+}
+
+// cargo and setuptools look for a README to pack, and do without one. automake insists on its own.
+static bool readme(const std::string& program, const std::string& asked, const std::string& real) {
+  static const std::set<std::string> names{"README", "README.md", "README.rst", "README.txt"};
+  return sameFolder(asked, real) && names.count(asked.substr(asked.rfind('/') + 1)) && !plainName(program).starts_with("automake");
+}
+
+// TeX Live looks through the folder for other letter cases by itself, but not for the folder.
+static bool texFinds(const std::string& program, const std::string& asked, const std::string& real) {
+  static const std::set<std::string> programs{"tex",    "latex",   "pdftex", "pdflatex", "xetex",
+                                              "xelatex", "luatex", "luahbtex", "lualatex", "bibtex"};
+  return programs.count(plainName(program)) && sameFolder(asked, real);
 }
 
 void Recorder::Process::use(const std::string& path) {
@@ -255,10 +292,19 @@ std::string Recorder::add(Request r) {
   if (s.rewritten || (!s.changedRoot.empty() && r.given && !r.given(s.changedRoot))) harmless = "the program rewrites whole paths in one case";
   else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
   else if (kOpensAnyCase && commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
-  else if (nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";
-  else if (buildScript(asked, e.f.real)) {
+  else if (!second && nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";
+  else if (!second && buildScript(r.program, asked, e.f.real)) {
     probe = true;
     harmless = "build tools try both spellings of this name";
+  } else if (r.checkOnly && makeTarget(r.program, asked, e.f.real)) {
+    probe = true;
+    harmless = "make looks whether its target is a file, and it need not be one";
+  } else if (r.checkOnly && readme(r.program, asked, e.f.real)) {
+    probe = true;
+    harmless = "a check for a README, and nothing breaks without one";
+  } else if (!second && texFinds(r.program, asked, e.f.real)) {
+    probe = true;
+    harmless = "TeX Live finds this file on Linux too";
   } else if (r.checkOnly && everyLetterTurned(asked, e.f.real) &&
            std::any_of(made_.begin(), made_.end(), [&](auto& m) { return m.first == e.f.real; })) {
     probe = true;

@@ -233,6 +233,13 @@ int main(int argc, char** argv) {
   // whoever was helped once is helped again: "shutil.move" asks whether the new name is the same folder
   o = ask("stat songs stat Songs stat songs", "--keep-going");
   SEE(o, count(o.program, " yes") == 3);
+  // it says nothing about other names
+  o = ask("rename Songs:songs cd assets");
+  SEE(o, o.code == 1);
+  fs::rename("songs", "Songs");
+  o = ask("rename Songs:songs stat Assets/Hero.png");
+  SEE(o, o.code == 1);
+  fs::rename("songs", "Songs");
   // but the old name of a file is a mistake
   o = ask("rename Songs/a.ogg:Songs/A.ogg open Assets/hero.png open Songs/a.ogg");
   SEE(o, o.code == 1);
@@ -252,6 +259,29 @@ int main(int argc, char** argv) {
   o = ask("stat RAKEFILE.rb open Assets/hero.png");
   SEE(o, o.code == 1);
   fs::remove("Rakefile.rb");
+  // the same for the names that go by the program. TeX and make look on by themselves, so they hear the truth
+  fs::create_directories("tools");
+  auto as = [](const char* name, const std::string& acts, const std::string& options) {
+    std::string copy = std::string("tools/") + name + fs::path(gAsker).extension().string();
+    fs::copy_file(gAsker, copy, fs::copy_options::overwrite_existing);
+    return run(options, "\"" + fs::absolute(copy).string() + "\" " + acts);
+  };
+  touch("Test/readme.md");
+#ifdef _WIN32
+  for (const char* option : {""}) {
+#else
+  for (const char* option : {"", "--keep-going"}) {
+#endif
+    for (auto [name, acts] : {std::pair{"make", "stat test"}, {"cargo", "stat Test/README.md"}, {"pdflatex", "stat Test/READMe.md open Test/Readme.md"}}) {
+      o = as(name, acts, option);
+      SEE(o, o.code == 0 && count(o.json, kNote) >= 1);
+#ifndef _WIN32
+      SEE(o, !has(o.program, " yes"));
+#endif
+    }
+  }
+  fs::remove_all("Test");
+  fs::remove_all("tools");
 
   // same file twice, written two ways
   o = ask("open Assets/Hero.png open ./Assets/Hero.png");

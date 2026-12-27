@@ -2,6 +2,17 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.16, 27 December
+
+- `cargo build` and Python's setuptools check for a `README.md`. With a `readme.md` on the disk every build of such a project failed under
+  the tool. It is a note now. automake does insist on its `README`, so there it stays a mismatch.
+- `make test` next to a folder `Test`, or `make install` next to a file `INSTALL`, is a note. The same for ninja and bmake.
+- TeX Live finds a file under any letter case on Linux too, so a file name in a document is a note. A wrong folder name is not.
+- doxygen, Docker, Snakemake, Capistrano and bmake try two spellings of their file as well, and get the note that rake has.
+- The spellings count only in the order in which the program tries them. `rake -f Rakefile` with a `rakefile` on the disk was a note, and
+  is a mismatch now.
+- A new `Rakefile` next to a `rakefile`, or a new `NuGet.Config` next to a `nuget.config`, is reported as a second file.
+
 ## 0.3.15, 27 December
 
 - `--keep-going`: a program that changes only the case of a name is no longer told that the new name is taken. `git mv File.txt file.txt`

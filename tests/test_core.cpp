@@ -312,13 +312,56 @@ static void rules() {
     CHECK(rec.add(ask("Mixed/Client.mjs", false)) == at("Mixed/client.mjs"));
     rec.add(ask("Mixed/ReadMe.txt", true));
     CHECK(rec.add(ask("Mixed/Readme.txt", false, true)) == at("Mixed/ReadMe.txt"));
-    // build tools try both spellings, but not every spelling
-    for (const char* name : {"Rakefile", "Gulpfile.js", "gruntfile.js", "Jakefile", "taskfile.yml", "sconstruct"}) touch(std::string("Build/") + name);
-    for (const char* name : {"rakefile", "gulpfile.js", "Gruntfile.js", "jakefile", "Taskfile.yml", "SConstruct"})
+    // another spelling is another question, and so is a check that does not come right after the real name
+    CHECK(rec.add(ask("Mixed/CLient.mjs", false, true)) == at("Mixed/client.mjs"));
+    touch("Mixed/sprite.png");
+    rec.add(ask("Mixed/sprite.png", true));
+    rec.add(ask("Mixed/none.png", false, true));
+    CHECK(rec.add(ask("Mixed/Sprite.png", false, true)) == at("Mixed/sprite.png"));
+    // build tools try both spellings, but not every spelling, and each in its own order
+    for (const char* name : {"Rakefile", "Gulpfile.js", "gruntfile.js", "Jakefile", "taskfile.yml", "sconstruct", "doxyfile", "snakefile", "Capfile",
+                             "dockerfile", "taskfile.dist.yml"})
+      touch(std::string("Build/") + name);
+    for (const char* name : {"rakefile", "gulpfile.js", "Gruntfile.js", "jakefile", "Taskfile.yml", "SConstruct", "Sconstruct", "Doxyfile", "Snakefile",
+                             "capfile", "Dockerfile", "Taskfile.dist.yml"})
       CHECK(rec.add(ask(std::string("Build/") + name, false, true)).empty());
     for (const char* name : {"RAKEFILE", "gulpfile.JS", "GruntFile.js", "build/Jakefile"})
       CHECK(!rec.add(ask(name[0] == 'b' ? name : std::string("Build/") + name, false, true)).empty());
+    for (const char* name : {"rakefile", "Gruntfile.js", "Doxyfile", "Dockerfile"}) touch(std::string("Late/") + name);
+    for (const char* name : {"Rakefile", "gruntfile.js", "doxyfile", "dockerfile"})
+      CHECK(!rec.add(ask(std::string("Late/") + name, false, true)).empty());
   }
+
+  auto by = [](const char* program, const char* path, bool checkOnly = true, bool creates = false) {
+    Request r = ask(path, false, checkOnly);
+    r.program = program;
+    r.creates = creates;
+    return r;
+  };
+  // bmake tries both, GNU make reads the folder first
+  touch("Make/Makefile");
+  CHECK(harmless({by("bmake", "Make/makefile", false)}) && noteAfter({by("make", "Make/makefile", false)}).empty());
+  // a new file next to the old one is a second file, whoever makes it
+  touch("Make/rakefile");
+  touch("Make/nuget.config");
+  touch("Make/part.tex");
+  for (const char* name : {"Make/NuGet.Config", "Make/Part.tex"}) CHECK(noteAfter({by("pdflatex", name, false, true)}).empty());
+  touch("Make2/Rakefile");
+  CHECK(noteAfter({by("p", "Make2/rakefile", false, true)}).empty());
+  // "make test" with a folder "Test". What make needs is another matter
+  touch("Make/Test/a.c");
+  for (const char* make : {"make", "GMAKE.EXE", "mingw32-make.exe", "bmake", "ninja"}) CHECK(harmless({by(make, "Make/test")}));
+  touch("Make/hero.h");
+  CHECK(noteAfter({by("make", "Make/Hero.h")}).empty() && noteAfter({by("make", "make/Test")}).empty());
+  CHECK(noteAfter({by("make", "Make/test", false)}).empty() && noteAfter({by("cmake", "Make/test")}).empty());
+  // cargo and setuptools ask for a README and do without one
+  touch("Make/readme.md");
+  CHECK(harmless({by("cargo", "Make/README.md")}) && harmless({by("python3", "Make/README.md")}));
+  CHECK(noteAfter({by("cargo", "Make/README.md", false)}).empty() && noteAfter({by("cargo", "make/README.md")}).empty());
+  CHECK(noteAfter({by("cargo", "Make/Readme.md")}).empty() && noteAfter({by("automake-1.16", "Make/README.md")}).empty());
+  // TeX Live finds a file under any letter case, but not a folder
+  CHECK(harmless({by("pdflatex", "Make/Part.tex", false)}) && harmless({by("bibtex.exe", "Make/PART.tex")}));
+  CHECK(noteAfter({by("pdflatex", "make/part.tex", false)}).empty() && noteAfter({by("game", "Make/Part.tex", false)}).empty());
 
   // Microsoft's tools and the files they make for themselves
   Request pdb = ask("Assets/Hero.pdb", false);
