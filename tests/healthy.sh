@@ -2,7 +2,7 @@
 # Runs the tool on healthy open-source projects. Any mismatch here is a false alarm.
 #   tests/healthy.sh TOOL WORKDIR [NAME...]
 # NAME may also be "first", "picked", "next", "extra", "ruby", "systems", "games", "sockets",
-# "asan" or "inside" for one of the lists below.
+# "asan", "inside" or "names" for one of the lists below.
 # JOBS=3 measures three projects at a time. PLAIN="NAME..." also runs those without the tool, to compare the time, and
 # with the program in OLD if that is set. Each of these runs starts from the folder as the setup left it.
 # LIMIT=240 stops every project after that many seconds, whatever the list says.
@@ -15,6 +15,7 @@
 set -u
 tool=$(realpath "$1"); mkdir -p "$2"; work=$(realpath "$2"); shift 2
 wanted=" $* "
+here=$(cd "$(dirname "$0")" && pwd)
 export PIP_BREAK_SYSTEM_PACKAGES=1 PIP_DISABLE_PIP_VERSION_CHECK=1 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null
 export CI=1 GIT_TERMINAL_PROMPT=0 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 shell=$BASH
@@ -47,6 +48,9 @@ prepare() {
       { [ ! -e .gitmodules ] || timeout 200 git submodule update -q --init --recursive --depth 1; } &&
       timeout "${SETUP_LIMIT:-400}" bash -c "${setups[$1]}"; } > "$dir.setup.log" 2>&1 < /dev/null
   echo $? > "$dir.ready"
+  while IFS=$'\t' read -r n a b; do
+    if [ "$n" = "${names[$1]}" ]; then mv "$dir/$a" "$dir/$b.tmp" && mv "$dir/$b.tmp" "$dir/$b"; fi
+  done < "$here/renames.tsv" 2> "$dir.renames.log"
   if timed "${names[$1]}"; then cp -a "$dir" "$dir.fresh"; fi
 }
 
@@ -370,6 +374,44 @@ project rsyslog rsyslog/rsyslog 67acf33febaa5651af4418ee6738f18c8703fcb6 './auto
   --disable-generate-man-pages --disable-klog --disable-libgcrypt && make -j4' "cd tests && make check TESTS='$(
   printf 'imuxsock_%s.sh ' logger legacy traillf ccmiddle scm_rights logger_ruleset annotate_large)'" 120
 
+# Projects with a readme.md, a Readme.md, a Test, a Docs or an INSTALL in the top folder, picked on 27 December 2026. Build tools ask for
+# such names in other letters. docs/NOTES.md has the rule. It was fixed before the first run. On Ubuntu they need libdbus-1-dev, libssl-dev,
+# libcurl4-openssl-dev, libpq-dev, libx11-dev, libxi-dev, libgl-dev and libasound2-dev.
+list=names
+named() {
+  local setup command
+  case $1 in
+    rust)   setup='cargo fetch' command='cargo package --workspace --list --allow-dirty > /dev/null; cargo build --offline' ;;
+    python) setup='python -m venv .venv; . .venv/bin/activate; python -m pip install -q build pytest pytest-mock pytest-asyncio && { python -m pip install -q -e . || true; }
+                   for g in test tests dev; do python -m pip install -q --group $g || python -m pip install -q -e ".[$g]"; done; true'
+            command='. .venv/bin/activate; python -m build -o out; python -m pytest -q' ;;
+    make)   setup=true command='make -j4; make test; make install PREFIX=/usr/local DESTDIR="$PWD/stage"' ;;
+  esac
+  project "${2#*/}" "$2" "$3" "$setup" "$command" 120
+}
+named rust inotify-tools/inotify-tools 68d6fb537c7cb53bbf535e162e3db529226d0026
+named rust pythops/bluetui fdb20b9438bfd3a7a789a46d8773c312f9084927
+named rust pythops/impala 94b7e9f60b955633692f10762c0f5d400cc2ce4b
+named rust zhboner/realm 7e9f44c4b6414079fdd7ed27eea155066df80dd9
+named rust trishume/syntect 8e5b9a72db01a99037efde3e8852e217947d929d
+named rust theryangeary/choose f1c53eef5706a767b7327889c2bf1c09a3c4006e
+named rust uiua-lang/uiua 9f9d2ba1e8a94932a434b047eed5d6676de7eca2
+named rust PhilipK/BoilR 3f27b1aef337b5813e023f3664ee373c0344ca23
+named python vastsa/FileCodeBox 3cda2669d2d546ce0dd451e2f35c5d2afec5e1c8
+named python Upsonic/Upsonic 101f0313b0ddb96cd4078354879b2ff57005db29
+named python HaujetZhao/CapsWriter-Offline 84912d5218ee5e51e216c54dc15a1cb0f466eb76
+named python kijai/ComfyUI-WanVideoWrapper a7439db30bed0c5b5fa437d77ae8a7bb220dfd00
+named python zju3dv/EasyMocap e6006fd3814d5f8ad45a7ce965beb9bcc90767f2
+named python calibrain/shelfmark 443a45e66c48efe7a94b0f05329515fde7d00d28
+named python autokey/autokey 58d488bb0160953b9eb4b6b571dfc01b729e42c2
+named python celery/kombu 93f1a752d7d50ea26e850473edd560479a3fdfb9
+named make clibs/clib 706e67866a9a32cb6fe4aac5ed0fc98803c07ceb
+named make psycopg/psycopg2 7d0375492ec3707b82b89f632c9654b400466d86
+named make unbit/uwsgi 4a49023cba8f9f3d1361e53376d4b5265a082f11
+named make ClassiCube/ClassiCube 6c7bddc2283dc51b80f14b9c2c2eb7bd5dc8ab11
+named make RRZE-HPC/likwid 676a4edd04705dff72564db77ca8d15f2fbcdd84
+named make JohnEarnest/Decker f3bf09b8ddaa7aa69a37360a03cf210e508a7283
+
 for n in $wanted; do
   if [[ "$known" != *" $n "* ]]; then echo "no project or list is called $n" >&2; exit 2; fi
 done
@@ -381,3 +423,4 @@ in_turn "${JOBS:-1}" measure
   for n in "${names[@]}"; do cat "$work/$n.row"; done
 } | tee "$work/table.md"
 for n in "${names[@]}"; do cat "$work/$n.why" 2> /dev/null; done | tee "$work/details.txt"
+python -I "$here/renames.py" "$here/renames.tsv" "$work" | tee -a "$work/details.txt"

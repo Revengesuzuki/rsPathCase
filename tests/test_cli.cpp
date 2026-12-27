@@ -272,7 +272,7 @@ int main(int argc, char** argv) {
 #else
   for (const char* option : {"", "--keep-going"}) {
 #endif
-    for (auto [name, acts] : {std::pair{"make", "stat test"}, {"cargo", "stat Test/README.md"}, {"pdflatex", "stat Test/READMe.md open Test/Readme.md"}}) {
+    for (auto [name, acts] : {std::pair{"make", "stat test"}, {"git", "stat test"}, {"cargo", "stat Test/README.md"}, {"pdflatex", "stat Test/READMe.md open Test/Readme.md"}}) {
       o = as(name, acts, option);
       SEE(o, o.code == 0 && count(o.json, kNote) >= 1);
 #ifndef _WIN32
