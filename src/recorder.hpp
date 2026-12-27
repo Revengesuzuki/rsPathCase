@@ -91,7 +91,10 @@ class Recorder {
   struct Process {
     std::uint64_t requests = 0, marked = 0;
     std::deque<Miss> recent;
-    std::unordered_set<std::string> used;   // files under the root it reached
+    std::unordered_set<std::string> used;      // files under the root it reached
+    std::unordered_set<std::string> folders;   // those that they are in, and those that it made new files in
+    void use(const std::string& path);
+    void useFolder(std::string path);
   };
 
   void explain(Process& p, const std::string& path);

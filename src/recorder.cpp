@@ -65,16 +65,41 @@ static bool commandEnding(const std::string& asked, const std::string& real) {
   return endings.count(foldCase(asked.substr(dot))) && asked.compare(0, dot, real, 0, dot) == 0;
 }
 
-// "CONFTEST.CIF" for "conftest.cif". Nobody writes every letter the other way by mistake.
-static bool everyLetterTurned(const std::string& asked, const std::string& real) {
-  size_t cut = asked.rfind('/') + 1, letters = 0;
-  if (asked.size() != real.size() || asked.compare(0, cut, real, 0, cut) != 0) return false;
-  for (size_t i = cut; i < asked.size(); ++i) {
+// "CONFTEST.CIF" for "conftest.cif". Nobody writes every letter the other way by mistake. Gives the number of letters, 0 when one
+// of them is right.
+static size_t lettersTurned(const std::string& asked, const std::string& real) {
+  size_t letters = 0;
+  if (asked.size() != real.size()) return 0;
+  for (size_t i = 0; i < asked.size(); ++i) {
     bool letter = (asked[i] | 32) >= 'a' && (asked[i] | 32) <= 'z';
-    if (letter && asked[i] == real[i]) return false;
+    if (letter && asked[i] == real[i]) return 0;
     letters += letter;
   }
-  return letters >= 3;
+  return letters;
+}
+static bool everyLetterTurned(const std::string& asked, const std::string& real, size_t atLeast = 3) {
+  size_t cut = asked.rfind('/') + 1;
+  return asked.compare(0, cut, real, 0, cut) == 0 && real.size() > cut && lettersTurned(asked.substr(cut), real.substr(cut)) >= atLeast;
+}
+// How programs find out whether the disk ignores case: "CoNfIg" for "config" as git does, or "hERO.PNG" for "Hero.png". A game may
+// well ask for "HERO.PNG" by mistake, so that one wants large and small letters in the name itself.
+static bool oddLetters(const std::string& asked, const std::string& real) {
+  size_t cut = asked.rfind('/') + 1;
+  if (asked.compare(0, cut, real, 0, cut) != 0 || real.size() <= cut) return false;
+  auto stem = [&](const std::string& path) {
+    size_t dot = path.rfind('.');
+    return path.substr(cut, dot != std::string::npos && dot > cut ? dot - cut : std::string::npos);
+  };
+  auto letter = [](char c) { return (c | 32) >= 'a' && (c | 32) <= 'z'; };
+  auto everySecond = [&](const std::string& name) {
+    for (size_t i = 0; i < name.size(); ++i)
+      if (!letter(name[i]) || (i && (name[i] & 32) == (name[i - 1] & 32))) return false;
+    return name.size() >= 5;
+  };
+  std::string name = stem(real);
+  if (everySecond(stem(asked)) && !everySecond(name)) return true;
+  return name.size() >= 3 && foldCase(name) != name && std::any_of(name.begin(), name.end(), [](char c) { return c >= 'a' && c <= 'z'; }) &&
+         everyLetterTurned(asked, real);
 }
 
 static bool nugetSettings(const std::string& asked, const std::string& real) {
@@ -82,6 +107,16 @@ static bool nugetSettings(const std::string& asked, const std::string& real) {
   size_t cut = asked.rfind('/') + 1;   // 0 when there is no folder
   return asked.size() == real.size() && asked.compare(0, cut, real, 0, cut) == 0 &&
          names.count(asked.substr(cut)) && names.count(real.substr(cut));
+}
+
+void Recorder::Process::use(const std::string& path) {
+  if (used.insert(path).second) useFolder(path);
+}
+void Recorder::Process::useFolder(std::string path) {
+  for (size_t cut; (cut = path.rfind('/')) != std::string::npos && cut > 0;) {
+    path.resize(cut);
+    if (!folders.insert(path).second) return;   // and those above it
+  }
 }
 
 Recorder::Recorder(Disk& disk, std::vector<std::string> ignore, bool strict)
@@ -142,7 +177,7 @@ std::string Recorder::add(Request r) {
 
   if (good) {
     if (r.starts) return "";
-    if (covered) p.used.insert(disk_.shorten(r.path));
+    if (covered) p.use(disk_.shorten(r.path));
     if (!p.recent.empty()) {
       std::string path = toUtf8(toNative(r.path).lexically_normal());
       explain(p, path);
@@ -157,6 +192,7 @@ std::string Recorder::add(Request r) {
       if (s.kind == Spelling::CaseOnly) {
         second = folder.kind == Spelling::Exact;
       } else {   // the file is new, but its folder may be misspelled
+        if (folder.kind == Spelling::Exact) p.useFolder(disk_.shorten(r.path));
         s = folder;
         s.real += r.path.substr(cut, end - cut);
         s.tail += r.path.substr(cut, end - cut);
@@ -189,18 +225,25 @@ std::string Recorder::add(Request r) {
   e.checks += r.checkOnly;
   e.processes.insert(r.process);
   std::string harmless;
+  bool probe = false;   // it asks how the disk treats letters, so with --keep-going it still has to hear the truth
   if (s.rewritten || (!s.changedRoot.empty() && r.given && !r.given(s.changedRoot))) harmless = "the program rewrites whole paths in one case";
   else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
   else if (kOpensAnyCase && commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
   else if (nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";
   else if (r.checkOnly && everyLetterTurned(asked, e.f.real) &&
-           std::any_of(made_.begin(), made_.end(), [&](auto& m) { return m.first == e.f.real; }))
+           std::any_of(made_.begin(), made_.end(), [&](auto& m) { return m.first == e.f.real; })) {
+    probe = true;
     harmless = "the run made this file just before, to see how the disk treats letters";
-  else if (r.loads && !isAssembly(forSystem(s.real))) { harmless = kLoaded; ++e.loads; }
+  } else if (std::string way = r.path.substr(0, disk_.root().size());
+           r.checkOnly && (oddLetters(asked, e.f.real) || ((everyLetterTurned(way, disk_.root()) || lettersTurned(way, disk_.root()) >= 3) &&
+                                                            !(r.given && r.given(way))))) {
+    probe = true;
+    harmless = "a check with odd letters, to see how the disk treats them";
+  } else if (r.loads && !isAssembly(forSystem(s.real))) { harmless = kLoaded; ++e.loads; }
   if (!harmless.empty()) {
     ++e.explained;
     e.why = harmless;
-    return s.real;
+    return probe ? "" : s.real;
   }
   if (second) {   // both files are there now, so nothing later explains it
     e.f.second = true;
@@ -208,6 +251,8 @@ std::string Recorder::add(Request r) {
   }
   p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
                       toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests, kOpensAnyCase && !r.checkOnly});
+  // Mercurial asks for ".HG" after ".hg".
+  if (r.checkOnly && everyLetterTurned(asked, e.f.real, 1) && (p.used.count(e.f.real) || p.folders.count(e.f.real))) return "";
   waits_ = true;
   return s.real;
 }
@@ -223,19 +268,19 @@ std::vector<Finding> Recorder::findings() const {
     } else if (e.loads && e.loads + e.checks == f.times) {
       f.note = kLoaded;
     } else if (e.onlyChecks) {
-      auto everyone = [&](auto used) {
+      auto everyone = [&](auto knows) {
         return std::all_of(e.processes.begin(), e.processes.end(), [&](int id) {
           auto it = processes_.find(id);
-          return it != processes_.end() && used(it->second.used);
+          return it != processes_.end() && knows(it->second);
         });
       };
       // webpack looks for hundreds of modules at once, so its next try can be thousands of requests away.
-      if (everyone([&](auto& used) { return used.count(f.real) > 0; }))
+      if (everyone([&](auto& p) { return p.used.count(f.real) > 0; }))
         f.note = "only checked, and the program uses the real name too";
-      else if (everyone([&](auto& used) {
-                 return std::any_of(used.begin(), used.end(), [&](auto& u) { return extended(u, f.asked); });
-               }))
+      else if (everyone([&](auto& p) { return std::any_of(p.used.begin(), p.used.end(), [&](auto& u) { return extended(u, f.asked); }); }))
         f.note = "only checked, and the program found it with an extension added";
+      else if (everyLetterTurned(f.asked, f.real) && everyone([&](auto& p) { return p.folders.count(f.real) > 0; }))
+        f.note = "only checked, with every letter turned, and the program uses the folder's real name";
     }
     if (strict_) f.note.clear();
     out.push_back(std::move(f));

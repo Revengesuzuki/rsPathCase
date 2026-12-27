@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
   o = ask("open Assets/Hero.png");
   SEE(o, o.code == 1);
   SEE(o, has(o.json, "\"asked\": \"Assets/Hero.png\", \"on_disk\": \"Assets/hero.png\""));
-  SEE(o, count(o.json, kBad) == 1);
+  SEE(o, count(o.json, kBad) == 1 && !has(o.json, "\"second_file\": true"));
 
   o = ask("open assets/hero.png");
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"assets/hero.png\""));
@@ -206,6 +206,10 @@ int main(int argc, char** argv) {
   o = ask("open Assets/Hero.png open ./Assets/Hero.png");
   SEE(o, count(o.json, kBad) == 1 && has(o.json, "\"times\": 2"));
 
+  // the program gets its arguments as they were
+  o = ask("open Assets/hero.png half \"a\\\"b \\\\\\\"c\\\\\"");
+  SEE(o, has(o.program, "a\"b \\\"c\\"));
+
   // really missing, and a program that fails
   o = ask("open Assets/none.png");
   SEE(o, o.code == 0);
@@ -226,7 +230,7 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 3 && has(o.text, "asked for no file under"));
 
   o = run("", "no_such_program_here");
-  SEE(o, o.code == 2 && has(o.text, "cannot start"));
+  SEE(o, o.code == 2 && has(o.text, "cannot start no_such_program_here: ") && !has(o.text, "here:  ("));   // and says why
   o = ask("open x", "--root nowhere");
   SEE(o, o.code == 2);
   o = ask("open x", "--root Foo.js");
@@ -395,6 +399,9 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0 && count(o.json, kNote) == 1);
   o = ask("stat Foo open Foo.js", "--strict");
   SEE(o, o.code == 1);
+  // does the disk treat INC and inc alike?
+  o = ask("open inc/config.h stat INC");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
 
 #ifdef _WIN32
   o = ask("find Assets/Hero.png");
@@ -407,6 +414,14 @@ int main(int argc, char** argv) {
   o = ask("start tools/Helper.exe");
   SEE(o, o.code == 1 && has(o.program, "Helper.exe yes") && count(o.json, kBad) == 1);
   SEE(o, has(o.json, "\"asked\": \"tools/Helper.exe\", \"on_disk\": \"tools/helper.exe\"") && has(o.json, "\"program\": \"asker.exe\""));
+  SEE(o, has(o.json, "\"times\": 1"));
+  std::string small32 = std::string(std::getenv("SystemRoot")) + "\\SysWOW64\\cmd.exe";
+  if (fs::exists(small32)) {
+    o = run("", "\"" + small32 + "\" /c type Assets\\hero.png");
+    SEE(o, o.code == 3 && has(o.text, "cmd.exe is a 32-bit program") && has(o.program, "x"));
+  } else {
+    std::puts("no 32-bit programs here, that test is left out");   // Wine
+  }
   // a link that names its target wrongly works here and not on Linux
   std::error_code no;
   fs::create_symlink("Hero.png", "Assets/link.png", no);
@@ -469,6 +484,11 @@ int main(int argc, char** argv) {
   std::ofstream("linger.cmd") << "@for /L %%i in (1,1,400) do @\"" << gAsker << "\" exit 7\r\n";
   o = run("", "cmd /c start /b linger.cmd");
   SEE(o, has(o.text, "in the background were stopped: ") && has(o.text, "cmd.exe") && !has(o.text, "exit code"));
+  // The shell may be gone before Windows tells us about the program that it started.
+  std::ofstream("quick.cmd") << "@\"" << gAsker << "\" open Assets/Hero.png\r\n";
+  int missed = 0;
+  for (int i = 0; i < 40; ++i) missed += run("", "cmd /c start /b quick.cmd").code != 1;
+  CHECK(missed == 0);
   // One stays and does nothing. The other one works, and comes to its end by itself.
   std::ofstream("brief.cmd") << "@start /b \"\" \"" << gAsker << "\" sleep 9000\r\n@\"" << gAsker << "\" sleep 500\r\n@start /b \"\" \""
                              << gAsker << "\" sleep 500 open Assets/hero.png\r\n";
@@ -510,6 +530,11 @@ int main(int argc, char** argv) {
   // but a folder that was handed to the program in small letters explains nothing
   std::string small = foldedPath(work.string());
   o = ask("cd \"" + small + "\" open lib/PyYAML/x.py");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  o = ask("open \"" + small + "/lib/PyYAML/x.py\"");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  // nor does one where only the current folder has them
+  o = ask("cd \"" + small + "\" start \"" + (work / "tools/helper.exe").string() + ",open,lib/PyYAML/x.py\"");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
   // a search in a folder that some other search named in small letters
   touch("Assets/Big.png");
@@ -940,6 +965,9 @@ int main(int argc, char** argv) {
 
   o = run("", "sh -c 'touch conftest.cif; test -f CONFTEST.CIF; rm conftest.cif'");
   SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  // it has to learn the truth
+  o = run("--keep-going", "sh -c 'touch conftest.cif; test -f CONFTEST.CIF && echo blind; rm conftest.cif'");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1 && !has(o.program, "blind"));
   o = run("", "sh -c 'touch conftest.cif; cat CONFTEST.CIF; rm conftest.cif'");
   SEE(o, o.code == 1);
   o = run("", "sh -c 'cat Assets/hero.png; cat Assets/Hero.png; true'");
