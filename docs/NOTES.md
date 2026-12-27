@@ -5,7 +5,7 @@ Measured from 25 to 27 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.17 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.18 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -813,6 +813,59 @@ All ten projects count: 288,480 requests, 178,655 of them inside the projects, n
 | commander.js, tests | 46 | 43 | 47 |
 | zlib, build | 14 | 19 | 16 |
 | jsoncpp, build | 32 | 33 | 32 |
+
+## Windows with 0.3.18: what we will measure
+
+Written on 27 December 2026, before the run. 0.3.18 takes away three excuses, and two of them work on Windows. That could make false alarms out of notes.
+
+- 16 projects from the lists in `tests/healthy.sh`, at the same commits, whose programs rewrite paths or check many names: flask, python-dotenv, tenacity,
+  pdm, jc, commander.js, express, react-cosmos, i18next, zlib, googletest, jsoncpp, sourcegit, CAP, PyShooter and Pack.
+- One run of "Healthy projects on Windows" with the program built from the branch and 60 seconds for each project. We look at every mismatch by hand.
+  A project counts when at least 100 requests were inside its folder, and a game with 20.
+
+## What the audit for 0.3.18 found
+
+We went through every reason for a note and asked which real mistake it could hide. For each we wrote a small program with that mistake. Three of them ended with
+"no mismatch" and code 0. The tests for them failed first.
+
+- "Only checked, and the program uses the real name too." A game loads every file of a folder, and then the level file asks whether `Door.png` is there. On Linux the
+  door is missing. Jekyll does the same with a folder `_Posts`: it reads the project and looks for `_posts`, and the site has no posts. The
+  rule was made for Mercurial, which asks for `.HG` after `.hg`, so it now wants every letter turned. In all earlier runs on Windows whose summary we still
+  have, and in 41 projects on Linux today, nothing else had needed it.
+- "Found in another folder", on Linux. We cannot tell every search from a game that goes on, but some. We tried this rule: the search is over when the main
+  thread reads another file of the project. It is wrong for Node. That remembers where it found a `package.json` and comes to the next one much later. So
+  the rule holds only for pictures, sounds, fonts, models and shaders. Compilers and Node do not search for those in several folders.
+- "The program rewrites whole paths in one case", on Windows. In the earlier runs only python.exe, cl.exe, link.exe and MSBuild.exe had this note. For these
+  it stays, for Python only with its modules when the user typed the folder in small letters. A program in the project has to
+  spell its own paths right.
+- The other reasons stay. What they can still hide is in the README.
+
+Git needed a new note. `git checkout` of a branch with `file.txt` looks whether that name is free while `File.txt` is still there, and so does `git mv Dir dir` for each file.
+A check counts as harmless when the same program then makes the file. If the old one stays, it is a second file and a mismatch.
+With `--keep-going` such a checkout still stops, because Git hears that the new name is taken. That was so before.
+
+To see whether the rules make false alarms, we set traps. In 27 projects on Linux we looked up which names a program misses in one folder and finds in
+another, and put an empty file there with one letter changed, 6,688 in all. A compiler that searches for `config.h` now passes a `Config.h`.
+
+| | Mismatches | Notes |
+|---|--:|--:|
+| 0.3.17 | 633 | 5,917 |
+| 0.3.18 | 687 | 5,863 |
+
+Many of the 633 are right. Python checks for `__init__.py`, and Windows would take our `__Init__.py`. So are most of the 54 new ones, for the same reason. In the
+others Node, tsc and go look for many files at once, and there 0.3.17 does not agree with itself in two runs either. No search of a compiler
+became a mismatch.
+
+Random runs, compared with the two versions before. Each has 40 opens, checks, new files, folders, deletions and renames, some under the name of Git or debhelper:
+
+| | Runs | Findings | 0.3.16 and 0.3.17 differ in | 0.3.17 and 0.3.18 differ in |
+|---|--:|--:|---|---|
+| Linux, half with `--keep-going` | 1,000 | 13,901 | the new notes for Git and debhelper | the first two rules above |
+| Windows program under Wine | 180 | 2,414 | those for Git, and the same name in another folder | the first two rules above |
+
+We changed 27 places in the new rules on purpose. Five went by unnoticed. One of them changes nothing, and there are tests for the other four now.
+
+The seven known bugs gave the same counts, both ways.
 
 ## What the audit for 0.3.17 found
 
