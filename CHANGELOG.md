@@ -2,6 +2,15 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.17, 27 December
+
+- Windows: when a program opened a file under a wrong name and later a file of the same name in another folder, such as `enemy/1.png` and then
+  `player/1.png`, the wrong name was only a note. It is a mismatch now, because Windows had given the program the first file already.
+- `--keep-going`: `git log HEAD` in a project with a file `head` stopped with "both revision and filename", because the tool gave Git the file.
+  Git only looks whether a branch or commit has the name of a file. That is a note now, also for `git log docs` next to a folder `Docs`.
+- Debian's packaging tools look for `configure` to guess the build system. OpenSSL has a `Configure`, and its package was reported. It is a note now.
+  A wrong name in the folder `debian` stays a mismatch.
+
 ## 0.3.16, 27 December
 
 - `cargo build` and Python's setuptools check for a `README.md`. With a `readme.md` on the disk every build of such a project failed under

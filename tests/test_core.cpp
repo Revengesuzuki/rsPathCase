@@ -168,8 +168,20 @@ static void rules() {
   CHECK(noteAfter({ask("Assets/none.png", false)}) == "0 findings");
 
   // gcc style search over folders
-  auto elsewhere = noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true)});
-  CHECK(elsewhere == "found in another folder");
+#ifdef _WIN32
+  // Windows gave it the first file, so nothing was left to search for. A game loads "enemy/1.png" and then "player/1.png".
+  CHECK(noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true)}).empty());
+  touch("Bare/hero");
+  touch("Bare/Hero.js");
+  CHECK(noteAfter({ask("Bare/Hero", false), ask("Bare/Hero.js", true)}).empty());
+  // It does not open a folder as a file, so the program looks on.
+  touch("inc/Part/a.h");
+  touch("inc2/part");
+  CHECK(noteAfter({ask("inc/part", false), ask("inc2/part", true)}) == "found in another folder");
+#else
+  CHECK(noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true)}) == "found in another folder");
+#endif
+  CHECK(noteAfter({ask("inc/Config.h", false, true), ask("inc2/Config.h", true)}) == "found in another folder");
   // same file name, but the wrong part was the folder
   CHECK(noteAfter({ask("assets/hero.png", false), ask("other/hero.png", true)}).empty());
   // another process finding it does not help this one
@@ -213,7 +225,7 @@ static void rules() {
     Disk d(toUtf8(gRoot));
     Recorder rec(d, {}, false);
     rec.add(ask("Assets/Hero.png", false));
-    rec.add(ask("inc/Config.h", false));
+    rec.add(ask("inc/Config.h", false, true));
     rec.add(ask("inc2/Config.h", true));
     auto f = rec.findings();
     CHECK(f.size() == 2 && f[0].asked == "Assets/Hero.png" && f[0].note.empty() && f[1].asked == "inc/Config.h" && !f[1].note.empty());
@@ -359,6 +371,35 @@ static void rules() {
   CHECK(harmless({by("cargo", "Make/README.md")}) && harmless({by("python3", "Make/README.md")}));
   CHECK(noteAfter({by("cargo", "Make/README.md", false)}).empty() && noteAfter({by("cargo", "make/README.md")}).empty());
   CHECK(noteAfter({by("cargo", "Make/Readme.md")}).empty() && noteAfter({by("automake-1.16", "Make/README.md")}).empty());
+  // debhelper guesses the build system. What lies in "debian" it needs, or leaves out without a word
+  touch("Make/Configure");
+  touch("Make/debian/Copyright");
+  CHECK(harmless({by("dh", "Make/configure")}) && harmless({by("dh_auto_clean", "Make/configure")}));
+  touch("debian/Copyright");
+  touch("olddebian/Configure");
+  CHECK(noteAfter({by("dh_installdocs", "Make/debian/copyright")}).empty() && noteAfter({by("dh_installdocs", "debian/copyright")}).empty());
+  CHECK(harmless({by("dh", "olddebian/configure")}) && noteAfter({by("dh", "make/Configure")}).empty());
+  CHECK(noteAfter({by("dh", "Make/configure", false)}).empty() && noteAfter({by("dhcpcd", "Make/configure")}).empty());
+  // Git looks whether a file has the name of a branch. After it has read its index it looks for the files in there
+  touch("Make/head");
+  touch(".git/index");
+  touch(".git/config");
+  for (const char* git : {"git", "git.exe"}) CHECK(harmless({by(git, "Make/HEAD")}) && harmless({by(git, "Make/test")}));
+  auto found = [](const char* path) { Request r = ask(path, true); r.program = "git"; return r; };
+  touch("Make/index");
+  CHECK(harmless({found(".git/config"), found("Make/index"), by("git", "Make/HEAD")}));
+  {   // both look on by themselves, so --keep-going does not help them
+    Disk d(toUtf8(gRoot));
+    Recorder rec(d, {}, false);
+    CHECK(rec.add(by("git", "Make/HEAD")).empty() && rec.add(by("dh", "Make/configure")).empty());
+  }
+  CHECK(noteAfter({found(".git/index"), by("git", "Make/HEAD")}).empty());
+  CHECK(noteAfter({by("git", "Make/HEAD", false)}).empty() && noteAfter({by("git", "make/head")}).empty());
+  CHECK(noteAfter({by("git", "Make/Hero.h")}).empty() && noteAfter({by("tig", "Make/HEAD")}).empty());
+  // "git log head" works on Windows only
+  touch(".git/HEAD");
+  touch("Make/.git/HEAD");
+  CHECK(noteAfter({by("git", ".git/head")}).empty() && noteAfter({by("git", "Make/.git/head")}).empty());
   // TeX Live finds a file under any letter case, but not a folder
   CHECK(harmless({by("pdflatex", "Make/Part.tex", false)}) && harmless({by("bibtex.exe", "Make/PART.tex")}));
   CHECK(noteAfter({by("pdflatex", "make/part.tex", false)}).empty() && noteAfter({by("game", "Make/Part.tex", false)}).empty());

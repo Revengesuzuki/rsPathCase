@@ -142,6 +142,20 @@ static bool makeTarget(const std::string& program, const std::string& asked, con
   return makes.count(plainName(program)) && sameFolder(asked, real) && asked.find('.', asked.rfind('/') + 1) == std::string::npos;
 }
 
+// debhelper looks for "configure" to guess the build system, and OpenSSL has a "Configure". It leaves out what is misspelled in "debian".
+static bool guessesBuild(const std::string& program, const std::string& asked, const std::string& real) {
+  return (program == "dh" || program.starts_with("dh_")) && sameFolder(asked, real) &&
+         !("/" + asked.substr(0, asked.rfind('/'))).ends_with("/debian");
+}
+
+// "git log HEAD" looks whether there is a file "HEAD", because the word could mean either. That comes before Git reads its index.
+// Afterwards it looks for the files in there.
+bool Recorder::branchName(const Process& p, const std::string& program, const std::string& asked, const std::string& real) {
+  auto inGit = [](const std::string& path) { return ("/" + path).find("/.git/") != std::string::npos; };
+  return plainName(program) == "git" && sameFolder(asked, real) && asked.find('.', asked.rfind('/') + 1) == std::string::npos && !inGit(asked) &&
+         std::none_of(p.used.begin(), p.used.end(), [&](auto& u) { return u.ends_with("/index") && inGit(u); });
+}
+
 // cargo and setuptools look for a README to pack, and do without one. automake insists on its own.
 static bool readme(const std::string& program, const std::string& asked, const std::string& real) {
   static const std::set<std::string> names{"README", "README.md", "README.rst", "README.txt"};
@@ -299,6 +313,12 @@ std::string Recorder::add(Request r) {
   } else if (r.checkOnly && makeTarget(r.program, asked, e.f.real)) {
     probe = true;
     harmless = "make looks whether its target is a file, and it need not be one";
+  } else if (r.checkOnly && guessesBuild(r.program, asked, e.f.real)) {
+    probe = true;
+    harmless = "debhelper only guesses the build system from this";
+  } else if (r.checkOnly && branchName(p, r.program, asked, e.f.real)) {
+    probe = true;
+    harmless = "Git looks whether a branch or commit has the name of a file";
   } else if (r.checkOnly && readme(r.program, asked, e.f.real)) {
     probe = true;
     harmless = "a check for a README, and nothing breaks without one";
@@ -327,6 +347,10 @@ std::string Recorder::add(Request r) {
     e.f.second = true;
     return "";
   }
+  std::error_code ec;
+  // Windows has given it the file, so it has no reason to look on, and the same name in another folder is another file. A folder does not
+  // open as a file.
+  if (kOpensAnyCase && !r.checkOnly && std::filesystem::is_regular_file(forSystem(s.real), ec)) return s.real;
   p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
                       toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests, kOpensAnyCase && !r.checkOnly});
   if (r.checkOnly) {

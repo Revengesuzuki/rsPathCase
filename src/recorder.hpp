@@ -102,6 +102,7 @@ class Recorder {
   };
 
   void explain(Process& p, const std::string& path);
+  static bool branchName(const Process& p, const std::string& program, const std::string& asked, const std::string& real);
   static bool changedItself(const Process& p, const std::string& asked, const std::string& real, bool checkOnly);
 
   Disk& disk_;

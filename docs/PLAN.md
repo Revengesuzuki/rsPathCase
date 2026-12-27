@@ -17,7 +17,9 @@ Windows support works and moved into 0.1. The first three points of 0.2 are done
 0.3.13 has those of an audit of the tests: we broke the source on purpose and wrote tests for what nobody noticed.
 0.3.14 leaves programs alone that only ask how the disk treats letters.
 0.3.15 was the first to compare `--keep-going` with normal runs of real projects, and fixes what that showed.
-0.3.16 accepts more names that build tools and TeX try on purpose, and compared `--keep-going` on games. Next: audit.
+0.3.16 accepts more names that build tools and TeX try on purpose, and compared `--keep-going` on games.
+0.3.17 lets `git log HEAD` work with `--keep-going` when a file is called `head`, sees more wrong names in games on Windows, and was measured on projects with
+names that could trip a build tool. Next: audit.
 
 ## The job
 
