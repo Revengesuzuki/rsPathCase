@@ -9,6 +9,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <bit>
@@ -17,6 +18,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 
 #ifndef FILE_DIRECTORY_FILE
 #define FILE_DIRECTORY_FILE 1
@@ -170,6 +172,7 @@ class Debugger {
   void know(const NameHash& hash, bool harmless);
   void remember(Process& p, const Request& q);
   void lookAround(Clock::time_point now);
+  bool childComing();
   void expectNext(Process& p, DWORD tid, int by) { if (p.page) p.page->pending[(tid >> 2) & 255] += (unsigned char)by; }
   void onRename(Process& p, const CONTEXT& ctx);
   void report(Process& p, Request& q);
@@ -194,6 +197,7 @@ class Debugger {
   WatchResult result_;
   std::unordered_map<DWORD, Process> processes_;
   std::unordered_map<DWORD, HANDLE> threads_;
+  std::set<DWORD> seen_;   // the numbers of all processes of the run
   struct FolderOpen { DWORD process; Request q; };
   std::unordered_map<DWORD, FolderOpen> folderOpens_;   // per thread, not reported yet
   struct PipeOpen { ULONG64 result, back; };          // where the handle goes, and the address the call returns to
@@ -286,6 +290,26 @@ void Debugger::lookAround(Clock::time_point now) {
   auto after = Clock::now();
   Clock::duration pause = now - socket_ < std::chrono::seconds(2) ? std::chrono::milliseconds(20) : std::chrono::milliseconds(1000);
   nextLook_ = after + std::max(pause, (after - now) * 10);
+}
+
+// Windows tells us about a new process when that one begins to run. The one that started it may have ended by then, and nobody seems
+// to be left. If we left too, Windows would end the new one.
+bool Debugger::childComing() {
+  HANDLE list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (list == INVALID_HANDLE_VALUE) return false;
+  bool found = false;
+  PROCESSENTRY32W e{};
+  e.dwSize = sizeof e;
+  for (BOOL more = Process32FirstW(list, &e); more && !found; more = Process32NextW(list, &e)) {
+    if (!seen_.count(e.th32ParentProcessID)) continue;
+    HANDLE p = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, e.th32ProcessID);
+    BOOL debugged = FALSE;
+    DWORD code = 0;
+    found = p && GetExitCodeProcess(p, &code) && code == STILL_ACTIVE && CheckRemoteDebuggerPresent(p, &debugged) && debugged;
+    if (p) CloseHandle(p);
+  }
+  CloseHandle(list);
+  return found;
 }
 
 void Debugger::know(const NameHash& hash, bool harmless) {
@@ -649,10 +673,12 @@ WatchResult Debugger::run() {
 
   auto begin = Clock::now(), checked = begin;
   std::optional<Clock::time_point> mainGone;
+  Clock::time_point last = begin;   // when we saw a process
   bool stopped = false, any = false;
 
-  while (!any || !processes_.empty()) {
+  while (!any || !processes_.empty() || (!stopped && Clock::now() - last < std::chrono::seconds(5) && childComing())) {
     auto now = Clock::now();
+    if (!processes_.empty()) last = now;
     if (!stopped && !mainGone && options_.timeLimit && now - begin >= std::chrono::seconds(options_.timeLimit)) {
       result_.timedOut = stopped = true;
       stopAll();
@@ -686,6 +712,7 @@ WatchResult Debugger::run() {
     switch (e.dwDebugEventCode) {
       case CREATE_PROCESS_DEBUG_EVENT: {
         any = true;
+        seen_.insert(e.dwProcessId);
         Process& p = processes_[e.dwProcessId];
         p.handle = e.u.CreateProcessInfo.hProcess;   // closed by the system
         p.id = ++nextId_;
