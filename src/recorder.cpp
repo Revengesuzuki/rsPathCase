@@ -347,6 +347,10 @@ std::string Recorder::add(Request r) {
     e.f.second = true;
     return "";
   }
+  std::error_code ec;
+  // Windows has given it the file, so it has no reason to look on, and the same name in another folder is another file. A folder does not
+  // open as a file.
+  if (kOpensAnyCase && !r.checkOnly && std::filesystem::is_regular_file(forSystem(s.real), ec)) return s.real;
   p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
                       toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests, kOpensAnyCase && !r.checkOnly});
   if (r.checkOnly) {
