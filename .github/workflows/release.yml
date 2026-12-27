@@ -41,7 +41,8 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "v$version" = "$GITHUB_REF_NAME"; fi
           name="rspathcase-$version-${{ matrix.system }}-x86_64"
           mkdir "$name"
-          cp ${{ matrix.program }} LICENSE NOTICE README.md "$name"
+          cp ${{ matrix.program }} LICENSE NOTICE "$name"
+          { echo "# rsPathCase"; grep -v "^<picture>" README.md; } | cat -s > "$name/README.md"   # the pictures are not in there
           if [ "$RUNNER_OS" = Windows ]; then 7z a "$name.zip" "$name" > /dev/null; else tar czf "$name.tar.gz" "$name"; fi
           sha256sum "$name".[tz]* | tee "$name.sha256"
       - name: Attach to the release
