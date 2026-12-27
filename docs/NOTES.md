@@ -5,7 +5,7 @@ Measured from 25 to 27 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.15 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.17 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -620,6 +620,62 @@ The tool then falls back by itself, so nothing in it knows about the test. It ru
 
 This is our Linux 6.18 with the notifications refused. We have still not seen an old kernel.
 
+## Projects whose names could trip a build tool, 0.3.16: what we will measure
+
+Written on 27 December 2026, before the tool ran on any of them. The false alarms about a README and about targets of make came from small
+projects of our own. None of the lists had shown them, because hardly any project there has such a name. This list has nothing else.
+
+- GitHub's search results by stars, from 9,000 down to 3,000, for Rust, for Python and for Makefiles (the languages Makefile, C and C++, merged
+  by stars), with a push since June 2026, at least a year old, not archived and not above 100 MB. We go down each list and take the first eight whose
+  top folder has a `readme.md`, a `Readme.md`, a `Test`, a `Docs` or an `INSTALL` in exactly these letters.
+- Rust needs a `Cargo.toml` in the top folder and Python a `pyproject.toml` or `setup.py`. A project for make has a `Makefile` there and
+  no CMake, Meson or configure script. Projects of the earlier lists are skipped.
+- Left out as before: attack tools and security scanners, bots, link lists, courses, and everything that needs an SDK or a system that Ubuntu
+  does not have.
+- The commands go where the names matter. Rust: `cargo package --list`, then `cargo build`. Python: `python -m build`, then `python -m pytest`.
+  make: `make`, then `make test` and `make install` into a folder of its own, whether the Makefile has these targets or not.
+- Such names are rare. The first 1,219 projects of these searches had ten with the build file, two of them in Rust. So we also go on below 3,000 stars, each search a
+  little further at a time, and stop when there are at least 20 together or eight of each. This was still before the tool ran.
+- Linux, 120 seconds for each project and at least 100 requests inside its folder to count. We look at every mismatch by hand.
+- The goal is the one from the plan: a false alarm in at most 1 of 20 projects that count.
+
+## Projects whose names could trip a build tool, 0.3.16: what came out
+
+22 projects ran and all of them count: 6,540,272 requests, 1,152,753 of them inside the projects, 0 mismatches and 6 notes. The goal is met.
+
+- Going down to 1,200 stars for Rust and C, and to 2,000 for Python and C++, gave eight projects in Rust, eight in Python and six for make.
+- Each of the 6 notes is one of the two rules that 0.3.16 added. realm, BoilR, EasyMocap and shelfmark have a `readme.md` or `Readme.md`, and cargo or setuptools
+  looks for `README.md`. `make install` in psycopg2 and uwsgi stands next to the file `INSTALL`. So such projects are not rare among those with such a name.
+- The other Rust projects name their README in `Cargo.toml`, letter for letter.
+- 11 ended with code 0, uiua and BoilR of them at the time limit. The other 11 ended with an error of their own. Among these are all eight in Python: some have no
+  tests for pytest or cannot be packed with `python -m build`, others miss a package or a server for their tests. So they say little apart from the packing.
+  ClassiCube has no target `test` and no `install`.
+- Left out by the rule: oryx, macmon, rustc_codegen_cranelift, Python-UIAutomation-for-Windows, r8152, sslscan, mintty and thc-ipv6. They need another system, a kernel or
+  another compiler, or are security tools.
+- Cargo builds what is in `tests`, `examples` and `benches`, and a `Tests` there is a mismatch, because Windows builds it and Linux does not. None of the 1,037
+  Rust projects in these searches has such a folder next to a `Cargo.toml`.
+
+## Windows with 0.3.17: what we will measure
+
+Written on 27 December 2026, before the run. On Windows a file of the same name in another folder no longer explains an open under a wrong name. That
+could make false alarms out of notes.
+
+- 14 projects from the lists in `tests/healthy.sh`, at the same commits, whose programs search several folders for a name: flask, python-dotenv, jc,
+  commander.js, react-cosmos, i18next, jsoncpp, zlib, ripgrep, cobra, sourcegit, CAP, php-code-coverage and cakephp.
+- One run of "Healthy projects on Windows" with the program built from the branch and the limits of the lists. We look at every mismatch by hand. A
+  project counts when at least 100 requests were inside its folder.
+- PyShooter with its wrong names again. All 39 should be mismatches.
+
+## Windows with 0.3.17: what came out
+
+All 14 projects count: 1,144,713 requests, 871,964 of them inside the projects, 0 mismatches and 566 notes. The goal is met. PyShooter had all of its 39
+wrong names reported as mismatches, and nothing else.
+
+- 9 ended with code 0, some of them at the time limit. flask has the test that also fails without the tool, and php-code-coverage ended with failed tests, as before.
+  python-dotenv and cakephp stopped before their first test.
+- commander.js ended with code 1. Two other projects ran beside it. Alone on the machine it passed with the same program, in 45 seconds, and in 37 without
+  the tool. We did not see which test had failed.
+
 ## `--keep-going` on real projects, 0.3.14: what we will measure
 
 Written on 27 December 2026, before the run. `--keep-going` changes what a program sees. The mistake with `git init` showed that we had never
@@ -705,6 +761,34 @@ under its new name and nothing is wrong. Masendor then stopped, because it uses 
 because the order of the files had changed. That happens without the tool too. For these three we did it again without the files in such
 folders, and the table has the second try.
 
+## Wrong names in games on Windows and with ptrace: what we will measure
+
+Written on 27 December 2026, before the run on Windows. So far we have renamed files of games only on Linux, where the kernel hands over the calls.
+
+- Linux, the slower way for old kernels: the same 15 games, the same renamed files and the same comparison as in "`--keep-going` on games". It runs with
+  0.3.16.
+- Windows: ten of these games that got ready there before, Python-Tetris-Game-Pygame, cosmic-heat-pygame, PyShooter, Pack, chess-engine,
+  livesim2_async, max-downforce, CurseOfTheArrow, GoldMiner-Rebirth and boxsmasher. One run on GitHub's machine with 60 seconds for each game and
+  without `--keep-going`, because Windows opens the files anyway.
+- The files to rename are those that the game opened on Linux. A game may open others on Windows. So we look at each renamed file that is not reported,
+  and at everything that is reported and was not renamed.
+
+## Wrong names in games on Windows and with ptrace: what came out
+
+With ptrace all 15 games gave what they gave the usual way: 404 of 404 renamed files reported, nothing else, and the same printed text. It is one file less than before,
+because Tiny-Boatball opened 84 files this time and not 86.
+
+On Windows all ten games ran for 60 seconds and opened every one of the 274 renamed files:
+
+| Windows | Renamed | Mismatches | Notes | Anything else |
+|---|--:|--:|--:|--:|
+| nine games | 235 | 235 | 0 | 0 |
+| PyShooter, before the fix | 39 | 27 | 12 | 0 |
+| PyShooter, 0.3.17 | 39 | 39 | 0 | 0 |
+
+The nine games ran before that fix. It can only make a mismatch out of a note, and they had no notes. The twelve were pictures with the same number in
+several folders. "What the audit for 0.3.17 found" says why, and what we changed.
+
 ## Windows with 0.3.14: what we will measure
 
 Written on 27 December 2026, before the run. 0.3.14 looks for a program that is just starting before it ends the run. That could keep a run
@@ -730,6 +814,28 @@ All ten projects count: 288,480 requests, 178,655 of them inside the projects, n
 | zlib, build | 14 | 19 | 16 |
 | jsoncpp, build | 32 | 33 | 32 |
 
+## What the audit for 0.3.17 found
+
+We looked for more programs that ask for files they can do without, ran them in small projects with odd names, and watched them with the tool.
+
+- poetry, uv, hatch, flit, maturin, npm, pnpm, yarn, bun, mkdocs, sphinx, jekyll, hugo and `cmake --install` need no new rule. Most of them read the folder. What
+  the tool reported there was right: Windows reads a `.NPMRC`, uses a `Content` for hugo and a `Tests` for cargo, and Linux leaves them out without a word.
+- pdm's builder checks for a folder `tests` to pack it, and a `Tests` is a mismatch. We left it. The folder is missing from the package on Linux.
+- debhelper guesses the build system and looks for `configure` and `CMakeLists.txt`. OpenSSL has a `Configure`, and `dpkg-buildpackage` in its Ubuntu
+  source ended with code 1. That is a note now. `debian/Copyright` stays a mismatch, because debhelper leaves it out of the package.
+- `git log HEAD`, `git show HEAD` and `git log docs` look whether there is also a file of that name. We had left this alone in 0.3.16, but it is worse than a false
+  alarm: with `--keep-going` Git got the file `head` and stopped with "both revision and filename". Now it is a note, and Git hears the truth.
+  It has to be a check, before Git reads its index, for a name without an ending. After that it looks for the files in the index, and a wrong name
+  among those stays a mismatch.
+- On Windows Git itself refuses `git log HEAD` next to a file `head`. There the run ends with code 3 and shows the note.
+- Windows: an open under a wrong name was a note when the program opened a file of the same name in another folder afterwards. A compiler searches like
+  that on Linux, where the first open fails. On Windows the first open has the file, so there was nothing left to search for. The games below showed
+  it: of the numbered pictures of an animation, such as `enemy/Idle/1.png` and then `player/Idle/1.png`, twelve of 39 came out as notes. Only a check
+  or the open of a folder can be explained like that on Windows now.
+- On Linux the same can happen without `--keep-going` when a game goes on after a missing picture. We cannot tell that from a search. With
+  `--keep-going` the program has the file, and all of them are reported.
+- We changed 15 places in the two new rules for Git and debhelper on purpose, and the tests noticed all of them.
+
 ## What the audit for 0.3.16 found
 
 We looked for more programs that try several spellings, ran them under strace in small projects, and then under the tool.
@@ -752,10 +858,7 @@ We looked for more programs that try several spellings, ran them under strace in
 - On GitHub's Windows machine gulp with a `Gulpfile.js`, grunt with a `gruntfile.js`, rake, cargo and make gave these notes and no mismatch.
 - We changed 43 places in the rules of 0.3.15 and 0.3.16 on purpose. The tests did not notice nine. Two of these change nothing, and there are
   tests for the other seven now.
-- We did not repeat the seven known bugs. The new rules look at the names of a few build tools and at checks for a README.
-
-What stays: `git log HEAD` in a project with a file `head` is a mismatch, because Git checks that no file has the name of the branch or
-commit. We left it, since we have not seen such a project.
+- The seven known bugs ran after the release, both ways, and gave the same counts.
 
 ## What the audit for 0.3.15 found
 
