@@ -79,7 +79,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.16
+- uses: Revengesuzuki/rsPathCase@v0.3.17
   with:
     run: python3 game.py
 ```
@@ -111,10 +111,13 @@ the same with their files, and rsPathCase accepts that. Any other program that t
 `--keep-going` it has the file at the first try, and that counts as a wrong name.
 
 Some wrong names do no harm on Linux and are notes too: `make test` next to a folder `Test`, a check by cargo or setuptools for a
-`README.md` when the file is `readme.md`, and file names in TeX, because TeX Live looks for other spellings by itself.
+`README.md` when the file is `readme.md`, and file names in TeX, because TeX Live looks for other spellings by itself. `git log docs`
+next to a folder `Docs` is one as well, and so is Debian's packaging tool when it looks for `configure` and finds OpenSSL's `Configure`.
 
 A real mistake can end up as a note when the program opens the same file under its right name within the next four
-requests, or when it only checks for the wrong name and uses the right one elsewhere. Read the notes once.
+requests, or when it only checks for the wrong name and uses the right one elsewhere. On Linux it can also happen when the program soon
+opens the same name in another folder, such as `player/1.png` after `enemy/1.png`, because compilers search like that. `--keep-going`
+reports these. Read the notes once.
 
 ## What it cannot see
 
@@ -175,17 +178,20 @@ healthy open-source projects. Some of them stopped at a missing library or a tes
 | Linux, sockets inside the project | 4 | 255,441 | 0 |
 | Windows, 14 from above with version 0.3.12 | 14 | 280,293 | 0 |
 | Windows, 10 from above with version 0.3.14 | 10 | 178,655 | 0 |
+| Windows, 14 from above with version 0.3.17 | 14 | 871,964 | 0 |
 | Linux, 21 from above with `--keep-going` | 21 | 676,967 | 2 |
 | Linux, 15 games from above with `--keep-going` | 15 | 27,532 | 0 |
+| Linux, with a `readme.md`, `Docs` or `INSTALL` on top | 22 | 1,152,753 | 0 |
 
 We changed the rules for those ten, and all ten are quiet now. Version 0.3.1 also fixed a false alarm that these runs did
 not show: Python's `pkg_resources` in a virtual environment on Windows.
 
 The games only showed their first screen or their demo, because nobody played them. We also gave 405 of their pictures, sounds and other
-files a wrong first letter. With `--keep-going` all 405 were reported and nothing else, and the games printed the same as before. In one more program, which is not in the
+files a wrong first letter. With `--keep-going` all 405 were reported and nothing else, and the games printed the same as before. On Windows, where the
+games open the files anyway, all 274 that we renamed in ten of them are reported since 0.3.17. In one more program, which is not in the
 table, the tool found a real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.15 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.17 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects, and
 [docs/NOTES.md](docs/NOTES.md) has the details.
 
