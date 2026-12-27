@@ -15,7 +15,6 @@
 set -u
 tool=$(realpath "$1"); mkdir -p "$2"; work=$(realpath "$2"); shift 2
 wanted=" $* "
-here=$(cd "$(dirname "$0")" && pwd)
 export PIP_BREAK_SYSTEM_PACKAGES=1 PIP_DISABLE_PIP_VERSION_CHECK=1 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null
 export CI=1 GIT_TERMINAL_PROMPT=0 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 shell=$BASH
@@ -48,10 +47,6 @@ prepare() {
       { [ ! -e .gitmodules ] || timeout 200 git submodule update -q --init --recursive --depth 1; } &&
       timeout "${SETUP_LIMIT:-400}" bash -c "${setups[$1]}"; } > "$dir.setup.log" 2>&1 < /dev/null
   echo $? > "$dir.ready"
-  while IFS=$'\t' read -r n a b; do
-    b=${b%$'\r'}
-    if [ "$n" = "${names[$1]}" ]; then mv "$dir/$a" "$dir/$b.tmp" && mv "$dir/$b.tmp" "$dir/$b"; fi
-  done < "$here/renames.tsv" 2> "$dir.renames.log"
   if timed "${names[$1]}"; then cp -a "$dir" "$dir.fresh"; fi
 }
 
@@ -424,4 +419,3 @@ in_turn "${JOBS:-1}" measure
   for n in "${names[@]}"; do cat "$work/$n.row"; done
 } | tee "$work/table.md"
 for n in "${names[@]}"; do cat "$work/$n.why" 2> /dev/null; done | tee "$work/details.txt"
-python -I "$here/renames.py" "$here/renames.tsv" "$work" | tee -a "$work/details.txt"
