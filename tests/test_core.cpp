@@ -163,6 +163,12 @@ static bool harmless(std::vector<Request> rs) {
   return !note.empty() && note != "0 findings";
 }
 
+#ifdef _WIN32
+constexpr bool kWindows = true;
+#else
+constexpr bool kWindows = false;
+#endif
+
 static void rules() {
   CHECK(noteAfter({ask("Assets/Hero.png", false)}).empty());
   CHECK(noteAfter({ask("Assets/none.png", false)}) == "0 findings");
@@ -231,11 +237,71 @@ static void rules() {
     CHECK(f.size() == 2 && f[0].asked == "Assets/Hero.png" && f[0].note.empty() && f[1].asked == "inc/Config.h" && !f[1].note.empty());
   }
 
-  // git style probe: only checked, real name already in use
-  auto probe = noteAfter({ask("Assets/hero.png", true), ask("Assets/HeRo.png", false, true)});
-  CHECK(probe == "only checked, and the program uses the real name too");
-  CHECK(noteAfter({ask("Assets/hero.png", true), ask("Assets/HeRo.png", false, false)}).empty());
-  CHECK(noteAfter({ask("Assets/hero.png", true), ask("Assets/HeRo.png", false, true)}, true).empty());
+  // a check with every letter turned, real name already in use
+  auto probe = noteAfter({ask("Assets/hero.png", true), ask("Assets/HERO.PNG", false, true)});
+  CHECK(probe == "only checked, with every letter turned, and the program uses the real name too");
+  CHECK(noteAfter({ask("Assets/hero.png", true), ask("Assets/HERO.PNG", false, false)}).empty());
+  CHECK(noteAfter({ask("Assets/hero.png", true), ask("Assets/HERO.PNG", false, true)}, true).empty());
+  // A game loads the whole folder, and then the level file asks for "Hero.png". It goes on without the picture.
+  CHECK(noteAfter({ask("Assets/hero.png", true), ask("Assets/Hero.png", false, true)}).empty());
+  touch("Assets/1.png");
+  CHECK(noteAfter({ask("Assets/1.png", true), ask("Assets/1.PNG", false, true)}).empty());   // the ending alone says nothing
+  touch(".hg/x");
+  CHECK(harmless({ask(".hg", true, true), ask(".HG", false, true)}));
+
+  // Git looks whether the new name is free, takes the old one away and makes the new one.
+  auto creates = [](const char* rel, int process = 1) { Request r = ask(rel, false, false, process); r.creates = true; return r; };
+  {
+    const std::string kMade = "only checked, and the program then made it";
+    for (int maker : {1, 2}) {
+      touch("Free/File.txt");
+      Disk d(toUtf8(gRoot));
+      Recorder rec(d, {}, false);
+      rec.add(ask("Free/File.txt", true));
+      rec.add(ask("Free/file.txt", false, true));
+      fs::remove(gRoot / "Free/File.txt");
+      rec.add(creates("Free/file.tx", maker));
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note.empty());
+      rec.add(creates("Free/file.txt", maker));
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note == (maker == 1 ? kMade : ""));   // whoever else made it
+      rec.add(creates("Free/file.txt", 3 - maker));
+      CHECK(!rec.findings()[0].note.empty());
+      touch("Free/File.txt");
+      rec.add(ask("Free/file.txt", false, true, 3));   // this one goes without it
+      CHECK(rec.findings()[0].note.empty());
+      fs::remove(gRoot / "Free/File.txt");
+    }
+    touch("Free/Dir/a");
+    Disk d(toUtf8(gRoot));
+    Recorder rec(d, {}, false);
+    rec.add(ask("Free/dir/a", false, true));
+    fs::rename(gRoot / "Free/Dir", gRoot / "Free/other");
+    rec.add(creates("Free/dir"));
+    CHECK(rec.findings().size() == 1 && rec.findings()[0].note == kMade);
+    fs::rename(gRoot / "Free/other", gRoot / "Free/Dir");
+  }
+  touch("Free/save.dat");
+  CHECK(noteAfter({ask("Free/save.dat", true), ask("Free/Save.dat", false, true), creates("Free/Save.dat")}).empty());   // a second file
+
+  // A program that reads another file of the project has stopped looking.
+  auto mainly = [](Request r) { r.mainThread = true; return r; };
+  touch("enemy/2.PNG");
+  touch("player/2.png");
+  touch("player/1.png");
+  for (bool only : {true, false}) {
+    Request miss = mainly(ask("enemy/2.png", false, only)), hit = mainly(ask("player/2.png", true)), next = mainly(ask("player/1.png", true));
+    Request look = next, writes = next, side = miss, far = next;
+    CHECK(noteAfter({miss, next, hit}).empty());
+    look.checkOnly = writes.creates = true;
+    side.mainThread = false;
+    far.path = "/usr/bin/env";
+    CHECK(harmless({miss, look, writes, far, mainly(ask("player", true)), hit}) == (only || !kWindows));
+    CHECK(harmless({side, next, hit}) == (only || !kWindows));   // several threads look for several files
+    next.mainThread = false;
+    CHECK(harmless({miss, next, hit}) == (only || !kWindows));
+    // Node remembers where it found "package.json", and comes to the next one much later
+    CHECK(harmless({mainly(ask("inc/Config.h", false, only)), mainly(ask("player/1.png", true)), mainly(ask("inc2/Config.h", true))}) == (only || !kWindows));
+  }
 
   // new file in a misspelled folder
   Request make = ask("assets/save.dat", false);
@@ -419,6 +485,46 @@ static void rules() {
   pdb = ask("obj/dlss tool.dll", false);
   pdb.program = "XamlCompiler.exe";
   CHECK(harmless({pdb}));
+
+#ifdef _WIN32
+  {
+    // Python and Microsoft's tools change whole paths. When the game does, or somebody typed the folder like that, Linux finds nothing.
+    touch("Proj/Assets/Hero.png");
+    touch("Proj/Lib/site-packages/X.py");
+    const std::string root = toUtf8(gRoot / "Proj");
+    auto small = [&](const char* rel, const char* program) {
+      Request r;
+      r.process = 1;
+      r.program = program;
+      r.path = foldCase(root + "/" + rel);
+      return r;
+    };
+    auto isNote = [&](const Request& r) {
+      Disk d(root);
+      Recorder rec(d, {}, false);
+      rec.add(r);
+      return !rec.findings().at(0).note.empty();
+    };
+    auto given = [&](Request r, const std::string& what) {
+      r.given = [what](const std::string& path) { return what.find(path) != std::string::npos; };
+      return isNote(r);
+    };
+    const std::string typed = foldCase(root), whole = typed + "/assets/hero.png";
+    auto game = small("Assets/Hero.png", "game.exe"), python = small("Assets/Hero.png", "python3.12.exe"), cl = small("Assets/Hero.png", "CL.exe");
+    CHECK(isNote(game) && given(game, "") && !given(game, typed) && given(game, whole));
+    CHECK(given(python, "") && !given(python, typed) && given(cl, typed));
+    std::string drive = typed;   // "D:\\game" for "D:\\Game"
+    drive[0] = (char)std::toupper((unsigned char)drive[0]);
+    game.path = drive + "/assets/hero.png";
+    CHECK(isNote(game) && !given(game, drive));
+    for (const char* rel : {"Assets/Tool.py", "Lib", "Lib/site-packages/X.py", "Lib/site-packages"}) {
+      if (rel[0] == 'A') touch("Proj/Assets/Tool.py");
+      CHECK(given(small(rel, "python.exe"), typed) && !given(small(rel, "game.exe"), typed));
+    }
+    game.own = python.own = cl.own = true;
+    CHECK(!given(game, "") && !given(game, whole) && given(python, "") && given(cl, ""));
+  }
+#endif
 
   // NuGet on Linux knows three spellings of its settings file
   touch("net/nuget.config");

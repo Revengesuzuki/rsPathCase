@@ -418,6 +418,23 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"old/a.txt\", \"on_disk\": \"Old/a.txt\""));
   fs::remove_all("Old");
 
+  // A game that goes on without a picture, and a check for a name that another part of the program has right
+  for (const char* file : {"enemy/2.PNG", "player/1.png", "player/2.png"}) touch(file);
+  o = ask("open enemy/2.png open player/1.png open player/2.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  o = ask("stat enemy/2.png open player/1.png open player/2.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  o = ask("stat enemy/2.png open player/2.png");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  o = ask("thread enemy/2.png open player/1.png open player/2.png");   // the threads may each look for something
+#ifdef _WIN32
+  SEE(o, o.code == 1);
+#else
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+#endif
+  o = ask("open Assets/hero.png stat Assets/Hero.png");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
   // A project folder that is reached by another name, and a program that writes whole paths.
 #ifdef _WIN32
   if (DefineDosDeviceA(0, "Q:", work.string().c_str()) && fs::exists("Q:/Assets")) {   // Wine cannot do this
@@ -613,6 +630,14 @@ int main(int argc, char** argv) {
   o = ask("cd \"" + small + "\" open lib/PyYAML/x.py");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
   o = ask("open \"" + small + "/lib/PyYAML/x.py\"");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  // A program outside of the project may change whole paths, as Python does. When the game does it, or the user typed the folder like
+  // that, the open fails on Linux.
+  o = ask("folded Assets:hero.png");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  o = ask("start \"" + (work / "tools/helper.exe").string() + ",folded,Assets:hero.png\"");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1 && has(o.json, "\"asked\": \"assets/hero.png\""));
+  o = ask("cd \"" + small + "\" folded Assets:hero.png");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
   // nor does one where only the current folder has them
   o = ask("cd \"" + small + "\" start \"" + (work / "tools/helper.exe").string() + ",open,lib/PyYAML/x.py\"");
