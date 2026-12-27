@@ -306,6 +306,18 @@ static void rules() {
     CHECK(rec.add(ask("tiny/XY", false, true)).empty() && rec.add(ask("TINY", false, true)).empty());
     CHECK(rec.add(ask("tiny/XY", false)) == at("tiny/xy"));
     CHECK(rec.add(ask("Mixed/Readme.txt", false, true)) == at("Mixed/ReadMe.txt"));
+    // "git mv" looks at the right name first, and whoever asks again gets the same answer
+    rec.add(ask("Mixed/client.mjs", true));
+    CHECK(rec.add(ask("Mixed/Client.mjs", false, true)).empty() && rec.add(ask("Mixed/Client.mjs", false, true)).empty());
+    CHECK(rec.add(ask("Mixed/Client.mjs", false)) == at("Mixed/client.mjs"));
+    rec.add(ask("Mixed/ReadMe.txt", true));
+    CHECK(rec.add(ask("Mixed/Readme.txt", false, true)) == at("Mixed/ReadMe.txt"));
+    // build tools try both spellings, but not every spelling
+    for (const char* name : {"Rakefile", "Gulpfile.js", "gruntfile.js", "Jakefile", "taskfile.yml", "sconstruct"}) touch(std::string("Build/") + name);
+    for (const char* name : {"rakefile", "gulpfile.js", "Gruntfile.js", "jakefile", "Taskfile.yml", "SConstruct"})
+      CHECK(rec.add(ask(std::string("Build/") + name, false, true)).empty());
+    for (const char* name : {"RAKEFILE", "gulpfile.JS", "GruntFile.js", "build/Jakefile"})
+      CHECK(!rec.add(ask(name[0] == 'b' ? name : std::string("Build/") + name, false, true)).empty());
   }
 
   // Microsoft's tools and the files they make for themselves
