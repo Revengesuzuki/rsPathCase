@@ -7,7 +7,7 @@ permissions:
 jobs:
   test:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
       - name: Build
@@ -62,71 +62,37 @@ jobs:
           echo x > data.json
           "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- npm run hello 2>&1 | tee ../script.txt || true
           grep "^mismatch .* Data.json" ../script.txt
-      - name: Many connections (only on this branch)
+      - name: Background programs (only on this branch)
         shell: bash
         run: |
-          git fetch -q --depth 1 origin tag v0.3.13
-          git worktree add -q ../before v0.3.13
-          cmake -S ../before -B ../before/b -DBUILD_TESTING=OFF > /dev/null && cmake --build ../before/b --config Release -j 4 > /dev/null
-          mkdir linger; cd linger
-          asker="$(cygpath -w "$PWD/../build/tests/Release/asker.exe")"
-          printf '@for /L %%%%i in (1,1,400) do @"%s" exit 7\r\n' "$asker" > linger.cmd; cat linger.cmd
-          for which in before now; do
-            tool="$PWD/../build/Release/rspathcase.exe"
-            if [ $which = before ]; then tool="$PWD/../../before/b/Release/rspathcase.exe"; fi
+          cp -r src ../psrc; mkdir ../patched; cp -r CMakeLists.txt src tests ../patched/
+          python - <<'P'
+          p = "../patched/src/watch_windows.cpp"
+          s = open(p, encoding="utf-8").read()
+          a = "      case EXIT_PROCESS_DEBUG_EVENT:\n"
+          assert s.count(a) == 1
+          s = s.replace(a, a + '        std::fprintf(stderr, "end %s %lx\\n", processes_[e.dwProcessId].program.c_str(), (unsigned long)e.u.ExitProcess.dwExitCode);\n')
+          b = "        answer = DBG_EXCEPTION_NOT_HANDLED;\n"
+          assert s.count(b) == 1
+          s = s.replace(b, b + '        if (x.ExceptionCode != EXCEPTION_BREAKPOINT) std::fprintf(stderr, "exception %lx at %p in %s\\n", (unsigned long)x.ExceptionCode, x.ExceptionAddress, p.program.c_str());\n')
+          open(p, "w", encoding="utf-8").write(s)
+          P
+          cmake -S ../patched -B ../patched/b -DBUILD_TESTING=OFF > /dev/null && cmake --build ../patched/b --config Release -j 4 | grep -i error || true
+          mkdir marks; cd marks
+          printf '@echo x>>marks.txt\r\n' > mark.cmd
+          count() { if [ -e marks.txt ]; then wc -l < marks.txt; else echo 0; fi; }
+          for which in plain tool plain tool; do
+            tool=("$PWD/../../patched/b/Release/rspathcase.exe" --)
+            if [ $which = plain ]; then tool=(); fi
             good=0
-            for i in $(seq 25); do
-              "$tool" -- cmd //c start //b linger.cmd > out.txt 2>&1 < /dev/null || true
-              if grep -q "in the background were stopped" out.txt; then good=$((good + 1)); else cat out.txt; fi
+            for i in $(seq 60); do
+              rm -f marks.txt
+              "${tool[@]}" cmd //c start //b mark.cmd > out.txt 2>&1 < /dev/null || true
+              sleep 0.3
+              if [ "$(count)" = 1 ]; then good=$((good + 1)); else echo "-- $which"; grep -a . out.txt || true; fi
             done
-            echo "| background, $which | $good of 25 |" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "| background, $which | $good of 60 |" | tee -a "$GITHUB_STEP_SUMMARY"
           done
-          cd ..
-          mkdir -p many/project; cd many; echo x > project/hero.png
-          cat > daemon.py <<'P'
-          import os, socket, sys, threading, time
-          s = socket.create_server(("127.0.0.1", 0), backlog=2000)
-          open("port", "w").write(str(s.getsockname()[1]))
-          home = os.getcwd(); keep = []
-          def talk(c):
-              while True:
-                  b = c.recv(1)
-                  if not b: return
-                  if b == b"q": os._exit(0)
-                  if b == b"w":
-                      os.chdir("project"); time.sleep(0.1); os.chdir(home)
-                      c.sendall(b"w")
-          while True:
-              c, _ = s.accept(); keep.append(c)
-              hello = c.recv(1)
-              if hello == b"t": threading.Thread(target=talk, args=(c,), daemon=True).start()
-          P
-          cat > client.py <<'P'
-          import socket, sys, time
-          port = int(open("../port").read()); n = int(sys.argv[1]); keep = []
-          open("hero.png").read()
-          def go(hello):
-              c = socket.create_connection(("127.0.0.1", port)); c.sendall(hello); keep.append(c); return c
-          t = go(b"t")
-          for i in range(n): go(b"i")
-          time.sleep(0.3 + float(sys.argv[2])); t.sendall(b"w"); t.recv(1); time.sleep(0.05)
-          P
-          for n in 0 1000 4000; do
-            for which in before now; do
-              tool="$PWD/../build/Release/rspathcase.exe"
-              if [ $which = before ]; then tool="$PWD/../../before/b/Release/rspathcase.exe"; fi
-              found=0
-              for i in 0 1 2 3 4 5 6 7 8 9; do
-                rm -f port; python daemon.py & d=$!
-                while [ ! -s port ]; do sleep 0.1; done
-                code=0; (cd project; "$tool" -- python ../client.py $n 0.0$i > ../out.txt 2>&1) || code=$?
-                if grep -q "did part of the work" out.txt 2> /dev/null; then found=$((found + 1)); fi
-                kill $d; wait $d || true
-              done
-              echo "| $n connections | $which | $found of 10 |" | tee -a "$GITHUB_STEP_SUMMARY"
-            done
-          done
-          tail -3 out.txt
       - name: The action finds nothing in a clean command
         uses: ./
         with:
