@@ -168,8 +168,20 @@ static void rules() {
   CHECK(noteAfter({ask("Assets/none.png", false)}) == "0 findings");
 
   // gcc style search over folders
-  auto elsewhere = noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true)});
-  CHECK(elsewhere == "found in another folder");
+#ifdef _WIN32
+  // Windows gave it the first file, so nothing was left to search for. A game loads "enemy/1.png" and then "player/1.png".
+  CHECK(noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true)}).empty());
+  touch("Bare/hero");
+  touch("Bare/Hero.js");
+  CHECK(noteAfter({ask("Bare/Hero", false), ask("Bare/Hero.js", true)}).empty());
+  // It does not open a folder as a file, so the program looks on.
+  touch("inc/Part/a.h");
+  touch("inc2/part");
+  CHECK(noteAfter({ask("inc/part", false), ask("inc2/part", true)}) == "found in another folder");
+#else
+  CHECK(noteAfter({ask("inc/Config.h", false), ask("inc2/Config.h", true)}) == "found in another folder");
+#endif
+  CHECK(noteAfter({ask("inc/Config.h", false, true), ask("inc2/Config.h", true)}) == "found in another folder");
   // same file name, but the wrong part was the folder
   CHECK(noteAfter({ask("assets/hero.png", false), ask("other/hero.png", true)}).empty());
   // another process finding it does not help this one
@@ -213,7 +225,7 @@ static void rules() {
     Disk d(toUtf8(gRoot));
     Recorder rec(d, {}, false);
     rec.add(ask("Assets/Hero.png", false));
-    rec.add(ask("inc/Config.h", false));
+    rec.add(ask("inc/Config.h", false, true));
     rec.add(ask("inc2/Config.h", true));
     auto f = rec.findings();
     CHECK(f.size() == 2 && f[0].asked == "Assets/Hero.png" && f[0].note.empty() && f[1].asked == "inc/Config.h" && !f[1].note.empty());
