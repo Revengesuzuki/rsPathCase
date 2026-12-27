@@ -79,7 +79,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.15
+- uses: Revengesuzuki/rsPathCase@v0.3.16
   with:
     run: python3 game.py
 ```
@@ -106,9 +106,12 @@ look for a header in several folders. Microsoft's build tools pass paths around 
 the way to a package into small letters. rsPathCase prints these as notes and does not fail. `--strict` turns notes into
 mismatches. With `--keep-going` Git still hears that there is no `CoNfIg`.
 
-rake looks for `rakefile` and then for `Rakefile`. SCons, gulp, grunt, jake and task do the same with their files, and rsPathCase
-accepts both spellings there. Any other program that tries two spellings gets a note in a normal run. With `--keep-going` it has the
-file at the first try, and that counts as a wrong name.
+rake looks for `rakefile` and then for `Rakefile`. SCons, gulp, grunt, jake, task, doxygen, Docker, Snakemake, Capistrano and bmake do
+the same with their files, and rsPathCase accepts that. Any other program that tries two spellings gets a note in a normal run. With
+`--keep-going` it has the file at the first try, and that counts as a wrong name.
+
+Some wrong names do no harm on Linux and are notes too: `make test` next to a folder `Test`, a check by cargo or setuptools for a
+`README.md` when the file is `readme.md`, and file names in TeX, because TeX Live looks for other spellings by itself.
 
 A real mistake can end up as a note when the program opens the same file under its right name within the next four
 requests, or when it only checks for the wrong name and uses the right one elsewhere. Read the notes once.
@@ -173,11 +176,13 @@ healthy open-source projects. Some of them stopped at a missing library or a tes
 | Windows, 14 from above with version 0.3.12 | 14 | 280,293 | 0 |
 | Windows, 10 from above with version 0.3.14 | 10 | 178,655 | 0 |
 | Linux, 21 from above with `--keep-going` | 21 | 676,967 | 2 |
+| Linux, 15 games from above with `--keep-going` | 15 | 27,532 | 0 |
 
 We changed the rules for those ten, and all ten are quiet now. Version 0.3.1 also fixed a false alarm that these runs did
 not show: Python's `pkg_resources` in a virtual environment on Windows.
 
-The games only showed their first screen or their demo, because nobody played them. In one more program, which is not in the
+The games only showed their first screen or their demo, because nobody played them. We also gave 405 of their pictures, sounds and other
+files a wrong first letter. With `--keep-going` all 405 were reported and nothing else, and the games printed the same as before. In one more program, which is not in the
 table, the tool found a real mistake: it asks for a picture whose name has capital letters on the disk.
 
 In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.15 found the bug before
