@@ -16,7 +16,6 @@ jobs:
           cmake --build build --config Release -j 4
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
-        continue-on-error: true
       - name: Say which tests this machine left out
         shell: bash
         run: |
@@ -65,33 +64,23 @@ jobs:
       - name: Background programs (only on this branch)
         shell: bash
         run: |
-          cp -r src ../psrc; mkdir ../patched; cp -r CMakeLists.txt src tests ../patched/
-          python - <<'P'
-          p = "../patched/src/watch_windows.cpp"
-          s = open(p, encoding="utf-8").read()
-          a = "      case EXIT_PROCESS_DEBUG_EVENT:\n"
-          assert s.count(a) == 1
-          s = s.replace(a, a + '        std::fprintf(stderr, "end %s %lx\\n", processes_[e.dwProcessId].program.c_str(), (unsigned long)e.u.ExitProcess.dwExitCode);\n')
-          b = "        answer = DBG_EXCEPTION_NOT_HANDLED;\n"
-          assert s.count(b) == 1
-          s = s.replace(b, b + '        if (x.ExceptionCode != EXCEPTION_BREAKPOINT) std::fprintf(stderr, "exception %lx at %p in %s\\n", (unsigned long)x.ExceptionCode, x.ExceptionAddress, p.program.c_str());\n')
-          open(p, "w", encoding="utf-8").write(s)
-          P
-          cmake -S ../patched -B ../patched/b -DBUILD_TESTING=OFF > /dev/null && cmake --build ../patched/b --config Release -j 4 | grep -i error || true
+          git fetch -q --depth 1 origin tag v0.3.13
+          git worktree add -q ../before v0.3.13
+          cmake -S ../before -B ../before/b -DBUILD_TESTING=OFF > /dev/null && cmake --build ../before/b --config Release -j 4 > /dev/null
           mkdir marks; cd marks
           printf '@echo x>>marks.txt\r\n' > mark.cmd
           count() { if [ -e marks.txt ]; then wc -l < marks.txt; else echo 0; fi; }
-          for which in plain tool plain tool; do
-            tool=("$PWD/../../patched/b/Release/rspathcase.exe" --)
-            if [ $which = plain ]; then tool=(); fi
+          for which in before now before now; do
+            tool="$PWD/../build/Release/rspathcase.exe"
+            if [ $which = before ]; then tool="$PWD/../../before/b/Release/rspathcase.exe"; fi
             good=0
-            for i in $(seq 60); do
+            for i in $(seq 100); do
               rm -f marks.txt
-              "${tool[@]}" cmd //c start //b mark.cmd > out.txt 2>&1 < /dev/null || true
-              sleep 0.3
-              if [ "$(count)" = 1 ]; then good=$((good + 1)); else echo "-- $which"; grep -a . out.txt || true; fi
+              "$tool" -- cmd //c start //b mark.cmd > out.txt 2>&1 < /dev/null || true
+              sleep 0.1
+              if [ "$(count)" = 1 ]; then good=$((good + 1)); fi
             done
-            echo "| background, $which | $good of 60 |" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "| background, $which | $good of 100 |" | tee -a "$GITHUB_STEP_SUMMARY"
           done
       - name: The action finds nothing in a clean command
         uses: ./
