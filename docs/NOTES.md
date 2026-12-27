@@ -1,11 +1,11 @@
 # Notes
 
-Measured on 25 and 26 December 2026. Each section says which version it used.
+Measured from 25 to 27 December 2026. Each section says which version it used.
 
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.13 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.15 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -619,6 +619,83 @@ The tool then falls back by itself, so nothing in it knows about the test. It ru
 | the same inside | 0.04 | 1.2 | 7.2 |
 
 This is our Linux 6.18 with the notifications refused. We have still not seen an old kernel.
+
+## `--keep-going` on real projects, 0.3.14: what we will measure
+
+Written on 27 December 2026, before the run. `--keep-going` changes what a program sees. The mistake with `git init` showed that we had never
+compared that on real projects.
+
+- Linux, projects from the lists in `tests/healthy.sh` whose own tests run without a server: flask, click, jinja, python-dotenv, tenacity,
+  jc, express, commander.js, node-cron, node-glob, i18next, cobra, gorush, DLX, rake, whenever, pundit, DeepCopy, cakephp and http-foundation.
+  The README advises against `--keep-going` for compilers, so of the builds only zlib, jsoncpp, iperf and ctags are in it.
+- Each project runs three times from the same copy of its folder: twice without the tool and once with `--keep-going`.
+- We compare the exit code, what the tests say at the end, and every file that is there afterwards. A difference counts when the
+  two runs without the tool agree with each other.
+- A script with a day of git commands is compared in the same way.
+
+## `--keep-going` on real projects: what came out
+
+| Version | Projects that ran | Requests | Inside the projects | False alarms |
+|---|--:|--:|--:|--:|
+| 0.3.14 | 21 | 2,216,848 | 676,967 | 2 |
+| 0.3.15 | 23 | 2,249,325 | 685,510 | 0 |
+
+- The two false alarms were whenever and pundit, both because of `Rakefile`. "What the audit for 0.3.15 found" says why.
+- Every project ended with the same exit code, the same results of its tests and the same files as without the tool, with both versions. Between
+  0 and 241 files per project already differ between two runs without the tool, and those say nothing.
+- cakephp and python-dotenv stop here before their first test, and http-foundation did not get ready. So the comparison rests on 21 projects.
+  flask, jc, cobra and gorush have tests that fail here without the tool as well.
+- flask and jinja did not get ready the first time, because four setups ran at once and pip got in its own way. For 0.3.15 the
+  setups ran one after the other.
+- Go keeps the results of tests outside of the project, so cobra, gorush and DLX ran only a part of theirs again.
+- The day with git stopped at `git mv` with 0.3.14. With 0.3.15 it ends normally, says the same, and leaves the same files, both ways.
+
+## Windows with 0.3.14: what we will measure
+
+Written on 27 December 2026, before the run. 0.3.14 looks for a program that is just starting before it ends the run. That could keep a run
+open for too long, or call it incomplete.
+
+- Ten projects from the lists in `tests/healthy.sh`, at the same commits: flask, commander.js, node-glob, jsoncpp, ripgrep, cobra, sourcegit, CAP,
+  php-code-coverage and PeerBanHelper. .NET and Gradle leave programs in the background, npm starts through `cmd`.
+- One run of "Healthy projects on Windows" with the program from the release files of 0.3.14 and 60 seconds for each project. We look at every
+  mismatch and every "incomplete" by hand. A project counts when at least 100 requests were inside its folder.
+- commander.js, zlib and jsoncpp are timed as well: without the tool, with 0.3.13 and with 0.3.14.
+
+## Windows with 0.3.14: what came out
+
+All ten projects count: 288,480 requests, 178,655 of them inside the projects, no mismatch and 16 notes.
+
+- Seven were still running at the time limit or ended normally. flask, node-glob and php-code-coverage ended with an error of their
+  own, as they did with 0.3.12.
+- No run was called incomplete because of a program in the background. The new rule kept none of them open.
+
+| Seconds, one run each | Without the tool | 0.3.13 | 0.3.14 |
+|---|--:|--:|--:|
+| commander.js, tests | 46 | 43 | 47 |
+| zlib, build | 14 | 19 | 16 |
+| jsoncpp, build | 32 | 33 | 32 |
+
+## What the audit for 0.3.15 found
+
+- `git mv File.txt file.txt` with `--keep-going` ended with "destination exists". Git looks at the new name first, and we answered that check
+  with the old file. `git mv Dir dir` failed in the same way. Now a check gets the true answer when the program asked for the real name right
+  before it, and also when the program asks again. A check that comes later is helped as before.
+- `git mv Dir dir` was a mismatch without `--keep-going` too: Git opens the old folder afterwards to see whether anything is left. For
+  a program that changed the letters of a name itself, a check of the old name is a note now, and so is an open when it is a folder. An
+  open of the old name of a file is still a mismatch.
+- rake looks for `rakefile` first and for `Rakefile` next. With `--keep-going` it had the file at the first try, and every project with
+  a `Rakefile` was reported. We ran SCons, gulp, grunt, jake and task under strace, and each tries two or three spellings like
+  that. For these names both spellings are accepted now, and the program hears the truth.
+- Linux: does a run end too early when the command ends before the program that it left in the background has asked for anything? No. Five kinds
+  of start, 300 runs each, both ways: the finding was there in all 3,000 runs. The kernel makes a new process ours before its parent goes on.
+- The test about a process number that goes to another process had stopped working on GitHub's Windows machine, because it waited for each process to
+  end. It goes through them fast again, and finds the number there.
+- The seven known bugs gave the same counts with 0.3.14 and 0.3.15, both ways.
+- 400 random runs with 30 calls each, half of them with `--keep-going`, gave the same mismatches as 0.3.14.
+
+What stays: `--keep-going` acts like a disk that ignores case. When `File.txt` was renamed to `file.txt` outside of Git, `git status` does
+not show the old file as deleted, and `git add -A` then adds the new one next to it. The run reports the name. A tool that tries two spellings and is not on our
+list is reported too.
 
 ## What the audit for 0.3.14 found
 

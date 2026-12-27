@@ -15,7 +15,8 @@ Windows support works and moved into 0.1. The first three points of 0.2 are done
 0.3.10 checks the paths of sockets and the first line of scripts on Linux. 0.3.11 has the fixes of one more audit.
 0.3.12 has those of an audit of the report, the options and the action.
 0.3.13 has those of an audit of the tests: we broke the source on purpose and wrote tests for what nobody noticed.
-0.3.14 leaves programs alone that only ask how the disk treats letters. Next: audit.
+0.3.14 leaves programs alone that only ask how the disk treats letters.
+0.3.15 was the first to compare `--keep-going` with normal runs of real projects, and fixes what that showed. Next: audit.
 
 ## The job
 
