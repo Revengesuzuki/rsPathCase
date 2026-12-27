@@ -5,7 +5,7 @@ Measured from 25 to 27 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.18 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.19 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -841,6 +841,47 @@ of them inside the projects, 0 mismatches and 19 notes.
 - Too few requests inside: php-code-coverage, perfetto, qoi, susse and valkey. golflike, TerraCraft and TheLifeOfPy do not count either, because a library is missing or
   does not fit.
 
+## Wrong names in games without `--keep-going`
+
+The 15 games of "`--keep-going` on games" again, with 0.3.18 and half of their data files renamed. With `--keep-going` 403 of 403 were reported, with
+ptrace 404 of 404, and nothing else. The numbers differ because a game does not open the same files in every run.
+
+Without `--keep-going` each game met one missing file and got no further: 15 mismatches, no note. That says nothing about a game that goes on
+without its pictures, and there a real mistake can become a note. So we changed our copies: a picture, sound or font that is missing is replaced by an
+empty one. Only such files were renamed.
+
+| | Games | Renamed files they asked for | Mismatches | Notes |
+|---|--:|--:|--:|--:|
+| All pictures, sounds and fonts asked for | 11 | 154 | 154 | 0 |
+| Stopped at the first one all the same, CurseOfTheArrow and boxsmasher | 2 | 2 | 2 | 0 |
+
+livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
+mismatches.
+
+## What the audit for 0.3.19 found
+
+`--keep-going` and Git. A branch with `file.txt` instead of `File.txt` could not be checked out, because Git asks whether the new name is free and got the
+old file. We ran 65 git commands around such branches three times, alone, with the tool and with `--keep-going`, and compared the exit code, the text, the
+files, the index and the history.
+
+- 0.3.18 without `--keep-going` changed nothing. With it 44 of the 65 went differently, and not only checkouts. `git add new.txt` for a file `New.txt` put
+  the wrong name into the index instead of stopping. `git add -A` after a rename outside of Git left both names there.
+- A rule for checks before a checkout would have left the others. Git is made to keep names, so now it hears the truth about all of them, and all 65 are
+  the same. The report is the one of a run without `--keep-going`.
+- 400 random runs, each one git command on branches with random changes of letters: 155 went differently with 0.3.18, and none now.
+- Mercurial and Subversion had the same trouble with `hg mv`, `hg add`, `svn mv` and `svn add`. 11 commands of the one and 8 of the other are the same now.
+- Programs that Git starts, such as hooks, still get help.
+
+What stays: three commands are fine on Linux and are reported, with and without `--keep-going`. `git restore --source=low --staged --worktree .` makes the new
+folder before the old one is gone. With `checkout.workers` one process of Git checks the name and another one makes the file. `hg mv File.txt file.txt`
+makes the new file first.
+
+The parts of 0.3.18 in the Windows source, broken on purpose under Wine: whether a program lies in the project, and which thread is the main one. The
+tests noticed six of eight. One needed a check in a thread of its own, and has a test now. The other needs a second way to the project, which Wine does not
+have. Its test only runs on GitHub's machine.
+
+The seven known bugs gave the same counts, both ways.
+
 ## What the audit for 0.3.18 found
 
 We went through every reason for a note and asked which real mistake it could hide. For each we wrote a small program with that mistake. Three of them ended with
@@ -860,7 +901,7 @@ We went through every reason for a note and asked which real mistake it could hi
 
 Git needed a new note. `git checkout` of a branch with `file.txt` looks whether that name is free while `File.txt` is still there, and so does `git mv Dir dir` for each file.
 A check counts as harmless when the same program then makes the file. If the old one stays, it is a second file and a mismatch.
-With `--keep-going` such a checkout still stops, because Git hears that the new name is taken. That was so before.
+With `--keep-going` such a checkout still stops, because Git hears that the new name is taken. That was so before, and 0.3.19 ended it.
 
 To see whether the rules make false alarms, we set traps. In 27 projects on Linux we looked up which names a program misses in one folder and finds in
 another, and put an empty file there with one letter changed, 6,688 in all. A compiler that searches for `config.h` now passes a `Config.h`.
@@ -949,7 +990,7 @@ We looked for more programs that try several spellings, ran them under strace in
 - The seven known bugs gave the same counts with 0.3.14 and 0.3.15, both ways.
 - 400 random runs with 30 calls each, half of them with `--keep-going`, gave the same mismatches as 0.3.14.
 
-What stays: `--keep-going` acts like a disk that ignores case. When `File.txt` was renamed to `file.txt` outside of Git, `git status` does
+What stays (0.3.19 ended it for Git): `--keep-going` acts like a disk that ignores case. When `File.txt` was renamed to `file.txt` outside of Git, `git status` does
 not show the old file as deleted, and `git add -A` then adds the new one next to it. The run reports the name. A tool that tries two spellings and is not on our
 list is reported too.
 
@@ -1262,7 +1303,31 @@ The first two again with 0.3.18 on 27 December, middle of five and of three. The
 on the same core. Without that last flag the new method is as slow as the old one (7.0 s against 7.3 s in a separate
 test), so kernels before 6.6 should gain little. We have not tried one.
 
+## What counts as a note
+
+The report gives the reason with each note. `--strict` turns all of them into mismatches. In the first two rows an open is a mismatch on
+Windows, because the program has the file already.
+
+| Who asks | What for | Why it is a note |
+|---|---|---|
+| any program | a name that it then finds in another folder or with an extension | compilers and Node search like that |
+| any program | a name, and the real one within four requests | it tries both |
+| any program | a check with odd letters, such as `CoNfIg` or `hERO.PNG`, for a file the run made just before, or for `.HG` when it uses `.hg` too | it learns how the disk behaves |
+| any program | a check for a name that it then makes, or whose letters it changed itself | `git checkout` and `git mv` do this |
+| rake, SCons, gulp, grunt, jake, task, doxygen, Docker, Snakemake, Capistrano, bmake | their own file, in the order in which they try the spellings | they take either one |
+| make, ninja, bmake | a check for a target without an ending, such as `test` next to a folder `Test` | a target need not be a file |
+| cargo, setuptools and others, but not automake | a check for `README`, `README.md`, `README.rst` or `README.txt` | nothing breaks without one |
+| Git | a check for a branch or commit, such as `HEAD` or `docs`, before it reads its index | the word could mean a file as well |
+| Debian's packaging tools | a check for `configure` and the like outside of `debian` | they guess the build system |
+| TeX and BibTeX | a file name, but not a folder | TeX Live finds other spellings by itself |
+| NuGet | `nuget.config`, `NuGet.config`, `NuGet.Config` | it takes all three on Linux too |
+| Windows only: Microsoft's build tools, Python, programs outside of the project | whole paths in one case | they rewrite paths, the project does not |
+| Windows only: Microsoft's build tools | files that they make for each other, such as .pdb and .obj | these do not exist on Linux |
+| Windows only: any program | `npm.CMD` for `npm.cmd`, and a .dll that Windows itself loads | Linux never asks for these |
+
 ## Decisions
+
+- Git, Mercurial and Subversion get no help from `--keep-going`. They keep the names of files themselves, so a wrong one would end up in their records.
 
 - A name that is missing under every spelling goes by without a look on Windows until something of that name appears. All processes of
   a run share this. Right names are kept per process, because a note can depend on who used the real name.
