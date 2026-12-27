@@ -1,5 +1,6 @@
 // Runs the real tool on a small program: test_cli TOOL ASKER WORKDIR
 #include <cctype>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -202,6 +203,56 @@ int main(int argc, char** argv) {
   o = ask("open Assets/hero.png half begun");
   SEE(o, o.code == 0 && has(o.text, "begun\nrspathcase: no mismatch"));
 
+  // a program that changes only the case of a name, as "git mv" does. It has to hear the truth, with --keep-going too
+#ifdef _WIN32
+  for (const char* option : {""}) {
+#else
+  for (const char* option : {"", "--keep-going"}) {
+#endif
+    touch("Assets/song.ogg");
+    o = ask("stat Assets/song.ogg stat Assets/Song.ogg rename Assets/song.ogg:Assets/Song.ogg open Assets/hero.png stat Assets/tree.png stat Assets/song.ogg",
+            option);
+    if (std::any_of(fs::directory_iterator("Assets"), fs::directory_iterator(), [](auto& f) { return f.path().filename() == "Song.ogg"; }))
+      SEE(o, o.code == 0 && count(o.json, kNote) == 2);
+    else
+      std::puts("this system does not change the case of a name, that test is left out");   // Wine
+#ifndef _WIN32
+    SEE(o, has(o.program, "stat Assets/Song.ogg no") && has(o.program, "stat Assets/song.ogg no"));
+#endif
+    fs::remove("Assets/Song.ogg");
+  }
+#ifndef _WIN32
+  // the same for a folder. The old one is opened to see whether anything is left.
+  touch("Songs/a.ogg");
+  for (const char* option : {"", "--keep-going"}) {
+    o = ask("stat Songs stat songs stat songs stat Songs/a.ogg stat songs/a.ogg rename Songs:songs open Assets/hero.png cd Songs open Assets/hero.png "
+            "stat Songs/a.ogg", option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0 && count(o.program, " no") == 5);
+    fs::rename("songs", "Songs");
+  }
+  // whoever was helped once is helped again: "shutil.move" asks whether the new name is the same folder
+  o = ask("stat songs stat Songs stat songs", "--keep-going");
+  SEE(o, count(o.program, " yes") == 3);
+  // but the old name of a file is a mistake
+  o = ask("rename Songs/a.ogg:Songs/A.ogg open Assets/hero.png open Songs/a.ogg");
+  SEE(o, o.code == 1);
+  fs::remove_all("Songs");
+#endif
+
+  // rake tries "rakefile" first
+  touch("Rakefile.rb");
+  o = ask("stat rakefile.rb open Assets/hero.png");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+#ifndef _WIN32
+  o = ask("stat rakefile.rb open Assets/hero.png", "--keep-going");
+  SEE(o, o.code == 0 && has(o.program, "stat rakefile.rb no"));
+#endif
+  o = ask("open rakefile.rb");   // gulp opens it as a folder
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  o = ask("stat RAKEFILE.rb open Assets/hero.png");
+  SEE(o, o.code == 1);
+  fs::remove("Rakefile.rb");
+
   // same file twice, written two ways
   o = ask("open Assets/Hero.png open ./Assets/Hero.png");
   SEE(o, count(o.json, kBad) == 1 && has(o.json, "\"times\": 2"));
@@ -313,7 +364,7 @@ int main(int argc, char** argv) {
   while (!fs::exists("socket3")) Sleep(1);
   fs::current_path(work);
   o = ask("open Assets/hero.png inherit ../socket3");
-  SEE(o, !has(o.text, "already running"));
+  SEE(o, !has(o.text, "already running") && has(o.program, "inherit ../socket3 "));
   if (has(o.program, "inherit ../socket3 no")) std::puts("no process got the number, that test says nothing");
   outside("named ../socket2=.");
   o = ask("open Assets/hero.png tell n:../socket2 tell q:../socket2");
@@ -853,6 +904,10 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 3 && has(o.text, "signal 11"));
   o = ask("open Assets/hero.png daemon busy");
   SEE(o, o.code == 3 && has(o.text, "in the background were stopped: asker"));
+  for (const char* first : {"", "sleep 0.1; "}) {   // the shell is gone before the one it started asks for anything
+    o = run("", "sh -c '(" + std::string(first) + "cat Assets/Hero.png; true) &'");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  }
   o = ask("open Assets/hero.png daemon idle");
   SEE(o, o.code == 0);
   o = ask("open Assets/hero.png daemon early sleep 300");   // it worked before, not now
@@ -970,6 +1025,14 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 0 && count(o.json, kNote) == 1 && !has(o.program, "blind"));
   o = run("", "sh -c 'touch conftest.cif; cat CONFTEST.CIF; rm conftest.cif'");
   SEE(o, o.code == 1);
+  // a file gets other letters by another program, and then the old name is wrong
+  touch("Assets/song.ogg");
+  o = run("--keep-going", "sh -c 'mv Assets/song.ogg Assets/Song.ogg; cat Assets/song.ogg'");
+  SEE(o, o.code == 1 && has(o.program, "x"));
+  // a check that has nothing to do with the name before it is helped as always
+  o = ask("open Assets/Song.ogg open Assets/hero.png stat Assets/song.ogg", "--keep-going");
+  SEE(o, has(o.program, "stat Assets/song.ogg yes"));
+  fs::remove("Assets/Song.ogg");
   o = run("", "sh -c 'cat Assets/hero.png; cat Assets/Hero.png; true'");
   SEE(o, o.code == 1);
 #endif

@@ -203,17 +203,18 @@ static bool inherit(const std::string& note) {
   std::wstring line = L"asker be " + std::to_wstring(pid);
   GetModuleFileNameW(nullptr, self, MAX_PATH);
   bool got = false;
-  // Under Wine the whole test can stop for good when a new process is ended from outside.
+  // Windows gives a free number out again only after many others, so we go through them fast. Under Wine the whole test can stop
+  // for good when a new process is ended from outside.
   const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
-  const ULONGLONG end = GetTickCount64() + 8000;   // a busy machine may need a minute for 300
+  const ULONGLONG end = GetTickCount64() + (wine ? 8000 : 60000);
   for (int i = 0; i < 300 && !got && GetTickCount64() < end; ++i) {
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(self, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
     got = pi.dwProcessId == pid;
-    if (!got && !wine) TerminateProcess(pi.hProcess, 0);
-    WaitForSingleObject(pi.hProcess, INFINITE);
+    if (got || wine) WaitForSingleObject(pi.hProcess, INFINITE);
+    else TerminateProcess(pi.hProcess, 0);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
   }

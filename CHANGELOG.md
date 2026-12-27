@@ -2,6 +2,14 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.15, 27 December
+
+- `--keep-going`: a program that changes only the case of a name is no longer told that the new name is taken. `git mv File.txt file.txt`
+  and `git mv Dir dir` failed because of it.
+- `git mv Dir dir` was reported as a mismatch without `--keep-going` too, because Git opens the old folder afterwards to see what is left.
+- Build tools that try two spellings of their file get a note: rake, SCons, gulp, grunt, jake and task. With `--keep-going` every
+  project with a `Rakefile` was reported.
+
 ## 0.3.14, 27 December
 
 - Linux: with `--keep-going`, `git init` and `git clone` wrote `ignorecase = true` into the new repository, because the tool gave Git the

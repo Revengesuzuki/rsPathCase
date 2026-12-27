@@ -109,6 +109,15 @@ static bool nugetSettings(const std::string& asked, const std::string& real) {
          names.count(asked.substr(cut)) && names.count(real.substr(cut));
 }
 
+// rake looks for "rakefile" and then for "Rakefile", and takes either. SCons, gulp, grunt, jake and task do the same.
+static bool buildScript(const std::string& asked, const std::string& real) {
+  static const std::set<std::string> names{"rakefile",  "Rakefile",  "SConstruct", "Sconstruct", "sconstruct", "gulpfile", "Gulpfile",
+                                           "Gruntfile", "gruntfile", "jakefile",   "Jakefile",   "Taskfile",   "taskfile"};
+  size_t cut = asked.rfind('/') + 1, dot = std::min(asked.find('.', cut), asked.size());
+  return asked.size() == real.size() && asked.compare(0, cut, real, 0, cut) == 0 && asked.compare(dot, std::string::npos, real, dot) == 0 &&
+         names.count(asked.substr(cut, dot - cut)) && names.count(real.substr(cut, dot - cut));
+}
+
 void Recorder::Process::use(const std::string& path) {
   if (used.insert(path).second) useFolder(path);
 }
@@ -137,6 +146,17 @@ void Recorder::explain(Process& p, const std::string& path) {
     it->entry->why = why;
     it = p.recent.erase(it);
   }
+}
+
+// Is this the old name of something that the program itself gave other letters? "git mv Dir dir" checks afterwards that all of it
+// is gone, and opens the old folder to see whether anything is left. Opening an old file is a mistake.
+bool Recorder::changedItself(const Process& p, const std::string& asked, const std::string& real, bool checkOnly) {
+  if (p.recased.empty()) return false;
+  std::error_code ec;
+  if (!checkOnly) return p.recased.count(asked) && std::filesystem::is_directory(forSystem(real), ec);
+  for (size_t cut = asked.size(); cut != std::string::npos && cut; cut = asked.rfind('/', cut - 1))
+    if (p.recased.count(asked.substr(0, cut))) return true;
+  return false;
 }
 
 std::string Recorder::add(Request r) {
@@ -177,7 +197,11 @@ std::string Recorder::add(Request r) {
 
   if (good) {
     if (r.starts) return "";
-    if (covered) p.use(disk_.shorten(r.path));
+    if (covered) {
+      p.last = disk_.shorten(r.path);
+      p.lastAt = p.requests;
+      p.use(p.last);
+    }
     if (!p.recent.empty()) {
       std::string path = toUtf8(toNative(r.path).lexically_normal());
       explain(p, path);
@@ -201,8 +225,10 @@ std::string Recorder::add(Request r) {
   }
   if (s.kind != Spelling::CaseOnly) return "";
   // Changing only the case of a name leaves one file.
-  if (second && !r.from.empty() && toUtf8(toNative(r.from).lexically_normal()) == toUtf8(toNative(s.real).lexically_normal()))
+  if (second && !r.from.empty() && toUtf8(toNative(r.from).lexically_normal()) == toUtf8(toNative(s.real).lexically_normal())) {
+    p.recased.insert(disk_.shorten(s.real));
     return "";
+  }
 
   std::string asked = disk_.shorten(r.path);
   for (auto& g : ignore_)
@@ -230,7 +256,10 @@ std::string Recorder::add(Request r) {
   else if (microsoftBuildFile(r.program, r.path)) harmless = "a file Microsoft's build tools make for themselves";
   else if (kOpensAnyCase && commandEnding(asked, e.f.real)) harmless = "only the ending of a Windows command differs";
   else if (nugetSettings(asked, e.f.real)) harmless = "NuGet accepts this spelling on Linux too";
-  else if (r.checkOnly && everyLetterTurned(asked, e.f.real) &&
+  else if (buildScript(asked, e.f.real)) {
+    probe = true;
+    harmless = "build tools try both spellings of this name";
+  } else if (r.checkOnly && everyLetterTurned(asked, e.f.real) &&
            std::any_of(made_.begin(), made_.end(), [&](auto& m) { return m.first == e.f.real; })) {
     probe = true;
     harmless = "the run made this file just before, to see how the disk treats letters";
@@ -239,6 +268,9 @@ std::string Recorder::add(Request r) {
                                                             !(r.given && r.given(way))))) {
     probe = true;
     harmless = "a check with odd letters, to see how the disk treats them";
+  } else if (changedItself(p, asked, s.real, r.checkOnly)) {
+    probe = true;
+    harmless = "the program itself changed the letters of this name";
   } else if (r.loads && !isAssembly(forSystem(s.real))) { harmless = kLoaded; ++e.loads; }
   if (!harmless.empty()) {
     ++e.explained;
@@ -251,8 +283,13 @@ std::string Recorder::add(Request r) {
   }
   p.recent.push_back({&e, toUtf8(toNative(r.path).lexically_normal()),
                       toUtf8(toNative(s.real).lexically_normal()), s.tail, p.requests, kOpensAnyCase && !r.checkOnly});
-  // Mercurial asks for ".HG" after ".hg".
-  if (r.checkOnly && everyLetterTurned(asked, e.f.real, 1) && (p.used.count(e.f.real) || p.folders.count(e.f.real))) return "";
+  if (r.checkOnly) {
+    // Mercurial asks for ".HG" after ".hg".
+    if (everyLetterTurned(asked, e.f.real, 1) && (p.used.count(e.f.real) || p.folders.count(e.f.real))) return "";
+    // "git mv File.txt file.txt" looks at the one, wants to hear that there is no other, and renames it. Whoever asks again gets
+    // the same answer.
+    if (p.told.try_emplace(asked, p.last == e.f.real && p.requests == p.lastAt + 1).first->second) return "";
+  }
   waits_ = true;
   return s.real;
 }

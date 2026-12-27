@@ -93,11 +93,16 @@ class Recorder {
     std::deque<Miss> recent;
     std::unordered_set<std::string> used;      // files under the root it reached
     std::unordered_set<std::string> folders;   // those that they are in, and those that it made new files in
+    std::unordered_set<std::string> recased;   // the old names of what it gave other letters itself
+    std::unordered_map<std::string, bool> told;   // names it checked, and whether it heard that they are missing
+    std::string last;                          // the right name it asked for last, and at which request
+    std::uint64_t lastAt = 0;
     void use(const std::string& path);
     void useFolder(std::string path);
   };
 
   void explain(Process& p, const std::string& path);
+  static bool changedItself(const Process& p, const std::string& asked, const std::string& real, bool checkOnly);
 
   Disk& disk_;
   std::vector<std::string> ignore_;
