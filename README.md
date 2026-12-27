@@ -79,7 +79,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.17
+- uses: Revengesuzuki/rsPathCase@v0.3.18
   with:
     run: python3 game.py
 ```
@@ -114,10 +114,10 @@ Some wrong names do no harm on Linux and are notes too: `make test` next to a fo
 `README.md` when the file is `readme.md`, and file names in TeX, because TeX Live looks for other spellings by itself. `git log docs`
 next to a folder `Docs` is one as well, and so is Debian's packaging tool when it looks for `configure` and finds OpenSSL's `Configure`.
 
-A real mistake can end up as a note when the program opens the same file under its right name within the next four
-requests, or when it only checks for the wrong name and uses the right one elsewhere. On Linux it can also happen when the program soon
-opens the same name in another folder, such as `player/1.png` after `enemy/1.png`, because compilers search like that. `--keep-going`
-reports these. Read the notes once.
+A real mistake can still end up as a note, so read the notes once. It happens when the program opens the same file under its right name
+within the next four requests. On Linux it also happens when the program soon opens the same name in another folder, such as
+`player/config.txt` after `enemy/config.txt`, because compilers search like that. For pictures, sounds, fonts and models that counts only when
+the main thread has read no other project file in between. `--keep-going` reports the opens among these.
 
 ## What it cannot see
 
@@ -139,12 +139,11 @@ reports these. Read the notes once.
 There is no macOS version. We have not tried it on a Steam Deck, on ARM, or on Linux systems other than Ubuntu 24.04 and
 Alpine 3.25.
 
-Watching costs time. With Linux 6.18 the flask tests went from 1.5 to 1.7 seconds and a googletest build from 5.5 to
-5.9. `--keep-going` costs about the same. Opening the same file again costs next to nothing on Windows: 100,000 opens took 1.8
+Watching costs time. With Linux 6.18 the flask tests took 1.7 seconds instead of 1.6, and a googletest build 6.2 with and
+without the tool. `--keep-going` costs about the same. Opening the same file again costs next to nothing on Windows: 100,000 opens took 1.8
 seconds with and without the tool. Whole Gradle builds on GitHub's Windows machine took 74 to 97 seconds without the tool and 79 to 113 with it, twice
 even more than two minutes. The machine itself varies too much to say how much of that is ours. Linux kernels before 5.19 need a
-slower method. We have no such machine, but with that method switched on here the flask tests took 2.3 seconds, against 1.5 with the
-usual one and 1.4 without the tool.
+slower method. We have no such machine, but with that method switched on here the flask tests took 2.3 seconds.
 
 While a program is watched on Linux it cannot gain extra rights through `sudo`, and io_uring is switched off for it.
 Programs that filter system calls for others with seccomp notifications fail under it, and so do gdb and strace.
@@ -161,27 +160,16 @@ is 3.
 A false alarm is a wrong name reported in a program whose names are fine. We looked for them in the builds and tests of
 healthy open-source projects. Some of them stopped at a missing library or a test server, or at our time limit.
 
-| | Projects | Requests inside them | Projects with a false alarm |
+| | Runs | Requests inside the projects | Runs with a false alarm |
 |---|--:|--:|--:|
-| Linux, chosen by hand | 25 | 686,225 | 0 |
-| Linux, picked by a fixed rule | 24 | 718,977 | 0 |
-| Linux, the next ones by that rule | 30 | 3,476,995 | 1 |
-| Windows, chosen by hand | 14 | 186,746 | 3 |
-| Windows, picked by a fixed rule | 24 | 266,935 | 1 |
-| Windows, the next ones by that rule | 22 | 503,588 | 0 |
-| Windows, Ruby with a compiler for gems | 10 | 493,208 | 1 |
-| Linux, PHP, Gradle, autotools, Meson and Makefiles | 27 | 1,418,718 | 1 |
-| Windows, PHP and Gradle | 7 | 241,392 | 1 |
-| Linux, games and more Gradle | 21 | 890,339 | 0 |
-| Windows, games and more Gradle | 20 | 44,570 | 0 |
-| Linux, Unix sockets and AddressSanitizer | 14 | 879,332 | 0 |
-| Linux, sockets inside the project | 4 | 255,441 | 0 |
-| Windows, 14 from above with version 0.3.12 | 14 | 280,293 | 0 |
-| Windows, 10 from above with version 0.3.14 | 10 | 178,655 | 0 |
-| Windows, 14 from above with version 0.3.17 | 14 | 871,964 | 0 |
-| Linux, 21 from above with `--keep-going` | 21 | 676,967 | 2 |
-| Linux, 15 games from above with `--keep-going` | 15 | 27,532 | 0 |
-| Linux, with a `readme.md`, `Docs` or `INSTALL` on top | 22 | 1,152,753 | 0 |
+| Linux | 167 | 9,478,780 | 2 |
+| Windows | 97 | 1,736,439 | 6 |
+| Linux with `--keep-going`, the same projects | 36 | 704,499 | 2 |
+| Linux, the same projects with version 0.3.18 | 85 | 3,144,657 | 0 |
+| Windows, the same projects with newer versions | 54 | 2,001,226 | 0 |
+
+They are games, libraries, apps and build tools in Python, JavaScript, Lua, C, C++, Rust, Go, Ruby, PHP, Java, Kotlin and C#. A fixed rule
+picked most of them from GitHub's search, so that we could not choose the easy ones. [docs/NOTES.md](docs/NOTES.md) has every list.
 
 We changed the rules for those ten, and all ten are quiet now. Version 0.3.1 also fixed a false alarm that these runs did
 not show: Python's `pkg_resources` in a virtual environment on Windows.
@@ -191,9 +179,8 @@ files a wrong first letter. With `--keep-going` all 405 were reported and nothin
 games open the files anyway, all 274 that we renamed in ten of them are reported since 0.3.17. In one more program, which is not in the
 table, the tool found a real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.17 found the bug before
-the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects, and
-[docs/NOTES.md](docs/NOTES.md) has the details.
+In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.18 found the bug before
+the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects.
 
 ## License
 
