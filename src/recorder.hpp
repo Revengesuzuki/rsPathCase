@@ -43,7 +43,7 @@ class Recorder {
  public:
   Recorder(Disk& disk, std::vector<std::string> ignore, bool strict);
 
-  // Returns the on-disk path when the request was wrong only in case.
+  // Returns the on-disk path when the request was wrong only in case and --keep-going may correct it.
   std::string add(Request r);
   // The program just got the real file for its last wrong open, so nothing it does later explains that open.
   void served(int process) {
@@ -104,6 +104,7 @@ class Recorder {
     void useFolder(std::string path);
   };
 
+  std::string judge(Request& r);   // the same for every program
   void explain(Process& p, const std::string& path);
   bool rewritesPaths(const Request& r, const Spelling& s) const;
   void wasFree(int process, const std::string& made);

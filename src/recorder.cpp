@@ -248,7 +248,18 @@ void Recorder::wasFree(int process, const std::string& made) {
     if ((it->first.size() == made.size() || it->first[made.size()] == '/') && it->second.processes.count(process)) it->second.makers.insert(process);
 }
 
+// With --keep-going a program gets the real file for a wrong name. These keep the names themselves. "git checkout" would stop, because
+// it believes that the new "file.txt" is there already, and "git add" would write down a name that no file has.
+static bool keepsNames(const std::string& program) {
+  static const std::set<std::string> programs{"git", "hg", "svn"};
+  return programs.count(plainName(program)) > 0;
+}
+
 std::string Recorder::add(Request r) {
+  std::string real = judge(r);
+  return keepsNames(r.program) ? "" : real;
+}
+std::string Recorder::judge(Request& r) {
   ++requests_;
   waits_ = false;
   Process& p = processes_[r.process];
@@ -364,7 +375,6 @@ std::string Recorder::add(Request r) {
     probe = true;
     harmless = "debhelper only guesses the build system from this";
   } else if (r.checkOnly && branchName(p, r.program, asked, e.f.real)) {
-    probe = true;
     harmless = "Git looks whether a branch or commit has the name of a file";
   } else if (r.checkOnly && readme(r.program, asked, e.f.real)) {
     probe = true;
