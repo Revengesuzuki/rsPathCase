@@ -5,7 +5,7 @@ Measured from 25 to 27 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.17 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.18 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -814,6 +814,77 @@ All ten projects count: 288,480 requests, 178,655 of them inside the projects, n
 | zlib, build | 14 | 19 | 16 |
 | jsoncpp, build | 32 | 33 | 32 |
 
+## Windows with 0.3.18: what we will measure
+
+Written on 27 December 2026, before the run. 0.3.18 takes away three excuses, and two of them work on Windows. That could make false alarms out of notes.
+
+- 16 projects from the lists in `tests/healthy.sh`, at the same commits, whose programs rewrite paths or check many names: flask, python-dotenv, tenacity,
+  pdm, jc, commander.js, express, react-cosmos, i18next, zlib, googletest, jsoncpp, sourcegit, CAP, PyShooter and Pack.
+- One run of "Healthy projects on Windows" with the program built from the branch and 60 seconds for each project. We look at every mismatch by hand.
+  A project counts when at least 100 requests were inside its folder, and a game with 20.
+
+## Windows with 0.3.18: what came out
+
+All 16 projects count: 928,788 requests, 670,314 of them inside the projects, 0 mismatches and 876 notes. The goal is met. PyShooter and Pack had no note either.
+
+- The notes have the same reasons as before: whole paths by python.exe, cl.exe, link.exe and MSBuild.exe, `mocha.CMD` and its like, and `cLiEnT.mjs`.
+- 11 hit the time limit and two ended normally. flask has the test that also fails without the tool. python-dotenv and pdm stopped at an import
+  error, as before.
+
+## Linux with 0.3.18
+
+The lists `picked`, `systems`, `games`, `names` and `inside`, 60 seconds for each project and up to 500 for its setup. 85 projects count: 14,152,123 requests, 3,144,657
+of them inside the projects, 0 mismatches and 19 notes.
+
+- 28 ended with an error of their own, 27 hit the time limit.
+- 22 setups failed. Most need .NET, another version of Java, Python or PHP, or a file that we could not download.
+- Too few requests inside: php-code-coverage, perfetto, qoi, susse and valkey. golflike, TerraCraft and TheLifeOfPy do not count either, because a library is missing or
+  does not fit.
+
+## What the audit for 0.3.18 found
+
+We went through every reason for a note and asked which real mistake it could hide. For each we wrote a small program with that mistake. Three of them ended with
+"no mismatch" and code 0. The tests for them failed first.
+
+- "Only checked, and the program uses the real name too." A game loads every file of a folder, and then the level file asks whether `Door.png` is there. On Linux the
+  door is missing. Jekyll does the same with a folder `_Posts`: it reads the project and looks for `_posts`, and the site has no posts. The
+  rule was made for Mercurial, which asks for `.HG` after `.hg`, so it now wants every letter turned. In all earlier runs on Windows whose summary we still
+  have, and in 41 projects on Linux today with a build that says more about its notes, nothing else had needed it.
+- "Found in another folder", on Linux. We cannot tell every search from a game that goes on, but some. We tried this rule: the search is over when the main
+  thread reads another file of the project. It is wrong for Node. That remembers where it found a `package.json` and comes to the next one much later. So
+  the rule holds only for pictures, sounds, fonts, models and shaders. Compilers and Node do not search for those in several folders.
+- "The program rewrites whole paths in one case", on Windows. In the earlier runs only python.exe, cl.exe, link.exe and MSBuild.exe had this note. For these
+  it stays, for Python only with its modules when the user typed the folder in small letters. A program in the project has to
+  spell its own paths right.
+- The other reasons stay. What they can still hide is in the README.
+
+Git needed a new note. `git checkout` of a branch with `file.txt` looks whether that name is free while `File.txt` is still there, and so does `git mv Dir dir` for each file.
+A check counts as harmless when the same program then makes the file. If the old one stays, it is a second file and a mismatch.
+With `--keep-going` such a checkout still stops, because Git hears that the new name is taken. That was so before.
+
+To see whether the rules make false alarms, we set traps. In 27 projects on Linux we looked up which names a program misses in one folder and finds in
+another, and put an empty file there with one letter changed, 6,688 in all. A compiler that searches for `config.h` now passes a `Config.h`.
+
+| | Mismatches | Notes |
+|---|--:|--:|
+| 0.3.17 | 633 | 5,917 |
+| 0.3.18 | 687 | 5,863 |
+
+Many of the 633 are right. Python checks for `__init__.py`, and Windows would take our `__Init__.py`. So are most of the 54 new ones, for the same reason. In the
+others Node, tsc and go look for many files at once, and there 0.3.17 does not agree with itself in two runs either. No search of a compiler
+became a mismatch.
+
+Random runs, compared with the two versions before. Each has 40 opens, checks, new files, folders, deletions and renames, some under the name of Git or debhelper:
+
+| | Runs | Findings | 0.3.16 and 0.3.17 differ in | 0.3.17 and 0.3.18 differ in |
+|---|--:|--:|---|---|
+| Linux, half with `--keep-going` | 1,000 | 13,901 | the new notes for Git and debhelper | the first two rules above |
+| Windows program under Wine | 180 | 2,414 | those for Git, and the same name in another folder | the first two rules above |
+
+We changed 27 places in the new rules on purpose. Five went by unnoticed. One of them changes nothing, and there are tests for the other four now.
+
+The seven known bugs gave the same counts, both ways.
+
 ## What the audit for 0.3.17 found
 
 We looked for more programs that ask for files they can do without, ran them in small projects with odd names, and watched them with the tool.
@@ -1179,6 +1250,13 @@ slower in the second one, so compare only inside a half.
 | googletest build | 7.6 s | 9.3 s | 7.8 s | 8.1 s |
 | zlib build | 1.8 s | 3.4 s | 2.7 s | 2.7 s |
 | 200,000 checks of a missing file outside the project | 0.04 s | 4.7 s | 0.52 s | 0.49 s |
+
+The first two again with 0.3.18 on 27 December, middle of five and of three. These numbers are in the README:
+
+| Job | Without | 0.3.18 | `--keep-going` | ptrace |
+|---|--:|--:|--:|--:|
+| flask tests | 1.58 s | 1.68 s | 1.65 s | 2.25 s |
+| googletest build | 6.18 s | 6.24 s | 6.00 s | |
 
 0.1.0 stopped the program with ptrace. Since 0.2.0 the kernel hands over the calls (SECCOMP_RET_USER_NOTIF) and wakes us
 on the same core. Without that last flag the new method is as slow as the old one (7.0 s against 7.3 s in a separate

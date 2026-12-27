@@ -2,6 +2,20 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.18, 27 December
+
+Real mistakes that were only notes, with exit code 0:
+
+- A program that only checks whether `Door.png` exists, and opens `door.png` somewhere else. A game does that when it loads a whole folder and
+  then looks for the names in its level file. It is a mismatch now, unless every letter is turned (`.HG` for `.hg`).
+- Linux: a game that goes on without a missing picture. When it opened a picture of the same name in another folder soon after, the first one
+  counted as a search. Now that ends as soon as the main thread reads another file of the project. It is so for pictures, sounds, fonts, models
+  and shaders.
+- Windows: a program that turns whole paths into small letters. Python and Microsoft's build tools do that without harm. When the program lies in
+  the project itself, or when the user typed the folder in small letters (`python d:\game\main.py`), the names are mismatches now.
+
+A new note: `git checkout` and `git mv` look whether the new name is free before they make it.
+
 ## 0.3.17, 27 December
 
 - Windows: when a program opened a file under a wrong name and later a file of the same name in another folder, such as `enemy/1.png` and then

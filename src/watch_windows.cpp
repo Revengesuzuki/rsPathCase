@@ -148,7 +148,9 @@ class Debugger {
   struct Process {
     HANDLE handle = nullptr;
     int id = 0;
+    DWORD mainThread = 0;
     std::string program;
+    bool own = false;        // it lies in the project
     bool started = false;    // the loader's own breakpoint has passed
     bool armed = false;
     ULONG64 code = 0;        // where the filter is in the program
@@ -382,6 +384,7 @@ void Debugger::report(Process& p, Request& q) {
   if (!disk_.covers(q.path)) { recorder_.pass(p.id); return; }
   q.process = p.id;
   q.program = p.program;
+  q.own = p.own;
   q.given = [this, &p](const std::string& folder) { return given(p, folder); };
   recorder_.add(q);
   remember(p, q);
@@ -563,6 +566,7 @@ void Debugger::onCall(Process& p, DWORD tid, const Call& c, const CONTEXT& ctx) 
   q.path = path;
   q.call = c.name;
   constexpr ULONG64 kJustLooking = FILE_READ_ATTRIBUTES | SYNCHRONIZE | READ_CONTROL;
+  q.mainThread = tid == p.mainThread;
   q.checkOnly = c.accessArg < 0 || !(args[c.accessArg] & ~kJustLooking & 0xffffffff);
   // Programs open files with NtCreateFile. NtOpenFile for reading is the system's own loader.
   constexpr ULONG64 kReads = FILE_READ_DATA | FILE_EXECUTE | GENERIC_READ;
@@ -717,9 +721,13 @@ WatchResult Debugger::run() {
         p.handle = e.u.CreateProcessInfo.hProcess;   // closed by the system
         p.id = ++nextId_;
         threads_[e.dwThreadId] = e.u.CreateProcessInfo.hThread;
+        p.mainThread = e.dwThreadId;
         wchar_t buf[2048];
         DWORD n = 2048;
-        if (QueryFullProcessImageNameW(p.handle, 0, buf, &n)) p.program = toUtf8(std::filesystem::path(buf).filename());
+        if (QueryFullProcessImageNameW(p.handle, 0, buf, &n)) {
+          p.program = toUtf8(std::filesystem::path(buf).filename());
+          p.own = disk_.covers(disk_.throughRoot(slashed(buf)));
+        }
         if (e.u.CreateProcessInfo.hFile) CloseHandle(e.u.CreateProcessInfo.hFile);
         if (stopped) {   // it started while we stopped the others
           p.armed = true;

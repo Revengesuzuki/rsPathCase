@@ -25,6 +25,8 @@ struct Request {
   std::string from;         // the old name when this is the new name of a rename
   bool follows = true;      // Windows: a link at the end of the path counts as well
   bool found = false;       // the system found something under that name
+  bool mainThread = false;  // others may look for several files at once
+  bool own = false;         // Windows: the program lies in the project itself
   std::function<bool(const std::string&)> given;   // did the program get this spelling of a folder from outside
 };
 
@@ -80,13 +82,14 @@ class Recorder {
     bool onlyChecks = true;
     std::uint64_t explained = 0, loads = 0, checks = 0;
     std::string why;
-    std::set<int> processes;
+    std::set<int> processes, makers;   // who asked for it, and who made it after that
   };
   struct Miss {               // a recent mismatch that may still be explained
     Entry* entry;
     std::string asked, real, tail;
     std::uint64_t at;
     bool got;                 // the program has the file already, so it had no reason to try another name
+    bool lone;                // nobody else searches meanwhile, so it ends when the program reads another file
   };
   struct Process {
     std::uint64_t requests = 0, marked = 0;
@@ -102,6 +105,8 @@ class Recorder {
   };
 
   void explain(Process& p, const std::string& path);
+  bool rewritesPaths(const Request& r, const Spelling& s) const;
+  void wasFree(int process, const std::string& made);
   static bool branchName(const Process& p, const std::string& program, const std::string& asked, const std::string& real);
   static bool changedItself(const Process& p, const std::string& asked, const std::string& real, bool checkOnly);
 

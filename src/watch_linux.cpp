@@ -492,6 +492,7 @@ void Tracer::ask(pid_t tid, const Group& g, Request& q, int dir, const std::stri
   q.process = g.id;
   q.program = g.program;
   q.found = exists(q.path, follow);
+  q.mainThread = tid == task(tid).group;
   if (!q.found) {
     std::string to = disk_.throughRoot(behindLinks(q.path));
     if (to != q.path && disk_.covers(to)) {
