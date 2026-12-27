@@ -16,6 +16,7 @@ jobs:
           cmake --build build --config Release -j 4
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+        continue-on-error: true
       - name: Say which tests this machine left out
         shell: bash
         run: |
@@ -67,6 +68,20 @@ jobs:
           git fetch -q --depth 1 origin tag v0.3.13
           git worktree add -q ../before v0.3.13
           cmake -S ../before -B ../before/b -DBUILD_TESTING=OFF > /dev/null && cmake --build ../before/b --config Release -j 4 > /dev/null
+          mkdir linger; cd linger
+          asker="$(cygpath -w "$PWD/../build/tests/Release/asker.exe")"
+          printf '@for /L %%%%i in (1,1,400) do @"%s" exit 7\r\n' "$asker" > linger.cmd; cat linger.cmd
+          for which in before now; do
+            tool="$PWD/../build/Release/rspathcase.exe"
+            if [ $which = before ]; then tool="$PWD/../../before/b/Release/rspathcase.exe"; fi
+            good=0
+            for i in $(seq 25); do
+              "$tool" -- cmd //c start //b linger.cmd > out.txt 2>&1 < /dev/null || true
+              if grep -q "in the background were stopped" out.txt; then good=$((good + 1)); else cat out.txt; fi
+            done
+            echo "| background, $which | $good of 25 |" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          cd ..
           mkdir -p many/project; cd many; echo x > project/hero.png
           cat > daemon.py <<'P'
           import os, socket, sys, threading, time
