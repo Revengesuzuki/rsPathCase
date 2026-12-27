@@ -7,7 +7,7 @@ permissions:
 jobs:
   test:
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
       - name: Build
@@ -61,27 +61,6 @@ jobs:
           echo x > data.json
           "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- npm run hello 2>&1 | tee ../script.txt || true
           grep "^mismatch .* Data.json" ../script.txt
-      - name: Background programs (only on this branch)
-        shell: bash
-        run: |
-          git fetch -q --depth 1 origin tag v0.3.13
-          git worktree add -q ../before v0.3.13
-          cmake -S ../before -B ../before/b -DBUILD_TESTING=OFF > /dev/null && cmake --build ../before/b --config Release -j 4 > /dev/null
-          mkdir marks; cd marks
-          printf '@echo x>>marks.txt\r\n' > mark.cmd
-          count() { if [ -e marks.txt ]; then wc -l < marks.txt; else echo 0; fi; }
-          for which in before now before now; do
-            tool="$PWD/../build/Release/rspathcase.exe"
-            if [ $which = before ]; then tool="$PWD/../../before/b/Release/rspathcase.exe"; fi
-            good=0
-            for i in $(seq 100); do
-              rm -f marks.txt
-              "$tool" -- cmd //c start //b mark.cmd > out.txt 2>&1 < /dev/null || true
-              sleep 0.1
-              if [ "$(count)" = 1 ]; then good=$((good + 1)); fi
-            done
-            echo "| background, $which | $good of 100 |" | tee -a "$GITHUB_STEP_SUMMARY"
-          done
       - name: The action finds nothing in a clean command
         uses: ./
         with:
