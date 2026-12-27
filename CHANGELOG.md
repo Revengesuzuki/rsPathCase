@@ -9,7 +9,8 @@ Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind 
   run `git config core.ignorecase false` in it.
 - Such a question is a note and no mismatch when nobody could write the name by mistake: every letter turned in `Hero.png`, in the way to the
   project, or in a folder that the program uses under its real name.
-- Windows: a daemon is noticed faster when the program holds thousands of connections.
+- Windows: a program that `start /b` or a script leaves in the background was sometimes stopped before it began, and the run ended with "no
+  mismatch". This happened in 25 of 320 tries on GitHub's machine.
 
 ## 0.3.13, 26 December
 
