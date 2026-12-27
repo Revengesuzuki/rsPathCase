@@ -49,6 +49,7 @@ prepare() {
       timeout "${SETUP_LIMIT:-400}" bash -c "${setups[$1]}"; } > "$dir.setup.log" 2>&1 < /dev/null
   echo $? > "$dir.ready"
   while IFS=$'\t' read -r n a b; do
+    b=${b%$'\r'}
     if [ "$n" = "${names[$1]}" ]; then mv "$dir/$a" "$dir/$b.tmp" && mv "$dir/$b.tmp" "$dir/$b"; fi
   done < "$here/renames.tsv" 2> "$dir.renames.log"
   if timed "${names[$1]}"; then cp -a "$dir" "$dir.fresh"; fi
