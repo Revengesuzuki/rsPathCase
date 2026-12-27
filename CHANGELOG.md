@@ -2,6 +2,13 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.19, 27 December
+
+- `--keep-going`: Git, Mercurial and Subversion now hear the truth about every name. They got the real file before. So `git checkout`, `merge`,
+  `rebase` and `stash` stopped with "untracked working tree files would be overwritten" when only letters differed between two branches,
+  and `git add new.txt` put a name into the index that no file has. The report still names the wrong spellings.
+- The list of what counts as a note moved from the README to [docs/NOTES.md](docs/NOTES.md#what-counts-as-a-note).
+
 ## 0.3.18, 27 December
 
 Real mistakes that were only notes, with exit code 0:
