@@ -45,7 +45,7 @@ It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/install-light.webp"><img align="right" width="110" src="docs/images/art/install-dark.webp" alt=""></picture>
 
 The [release page](https://github.com/Revengesuzuki/rsPathCase/releases) has the program ready to run. Unpack the file
-for your system and call `rspathcase` from that folder, or put it on your `PATH`. The Linux file needs no libraries. We
+for your system and start `./rspathcase` in that folder, or put it on your `PATH`. The Linux file needs no libraries. We
 ran it on Ubuntu 24.04 and Alpine 3.25. The Windows file is not signed, so Windows may ask before it starts it.
 
 To build it yourself you need CMake 3.20 and a C++20 compiler. We build it with GCC 13 on Ubuntu 24.04 and with Visual
@@ -79,18 +79,18 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.13
+- uses: Revengesuzuki/rsPathCase@v0.3.14
   with:
     run: python3 game.py
 ```
 
-The step fails when a name is wrong and lists the names on the run page. Other inputs are `root`, `working-directory`,
+The step fails when a name is wrong and lists the names on the run page. It also fails when your program does. Other inputs are `root`, `working-directory`,
 `keep-going`, `time-limit`, `ignore` and `json`. The action builds the tool first, so the machine needs a compiler;
 `ubuntu-24.04` and `windows-2025` have one.
 
 ## Exit codes
 
-| | |
+| Code | Meaning |
 |--:|---|
 | 0 | the run ended normally and no wrong name was seen |
 | 1 | at least one wrong name |
@@ -104,10 +104,10 @@ Code 3 is there so that a crash on the first line never looks like a clean resul
 Some programs ask for a wrong name on purpose. Git checks for `.git/CoNfIg` to learn how the disk behaves, and compilers
 look for a header in several folders. Microsoft's build tools pass paths around in capitals, and Python on Windows turns
 the way to a package into small letters. rsPathCase prints these as notes and does not fail. `--strict` turns notes into
-mismatches.
+mismatches. With `--keep-going` Git still hears that there is no `CoNfIg`.
 
 A real mistake can end up as a note when the program opens the same file under its right name within the next four
-requests. Read the notes once.
+requests, or when it only checks for the wrong name and uses the right one elsewhere. Read the notes once.
 
 ## What it cannot see
 
@@ -130,9 +130,8 @@ There is no macOS version. We have not tried it on a Steam Deck, on ARM, or on L
 Alpine 3.25.
 
 Watching costs time. With Linux 6.18 the flask tests went from 1.5 to 1.7 seconds and a googletest build from 5.5 to
-5.9. `--keep-going` costs about the same. On GitHub's Windows machine the build took 21 seconds instead of 18, and the
-tests 3 seconds either way. Since 0.3.6 opening the same file again costs next to nothing on Windows: 100,000 opens took 1.8
-seconds with and without the tool. Whole Gradle builds there took 74 to 97 seconds without the tool and 79 to 113 with it, twice
+5.9. `--keep-going` costs about the same. Opening the same file again costs next to nothing on Windows: 100,000 opens took 1.8
+seconds with and without the tool. Whole Gradle builds on GitHub's Windows machine took 74 to 97 seconds without the tool and 79 to 113 with it, twice
 even more than two minutes. The machine itself varies too much to say how much of that is ours. Linux kernels before 5.19 need a
 slower method. We have no such machine, but with that method switched on here the flask tests took 2.3 seconds, against 1.5 with the
 usual one and 1.4 without the tool.

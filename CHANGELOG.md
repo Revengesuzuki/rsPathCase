@@ -2,6 +2,15 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.14, 27 December
+
+- Linux: with `--keep-going`, `git init` and `git clone` wrote `ignorecase = true` into the new repository, because the tool gave Git the
+  real file for `.git/CoNfIg`. A program that asks how the disk treats letters now hears the truth. When you made a repository that way,
+  run `git config core.ignorecase false` in it.
+- Such a question is a note and no mismatch when nobody could write the name by mistake: every letter turned in `Hero.png`, in the way to the
+  project, or in a folder that the program uses under its real name.
+- Windows: a daemon is noticed faster when the program holds thousands of connections.
+
 ## 0.3.13, 26 December
 
 - A run is no longer called incomplete when a background program worked for a moment, ended by itself, and another one that did nothing had
