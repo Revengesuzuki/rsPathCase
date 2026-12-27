@@ -823,6 +823,24 @@ Written on 27 December 2026, before the run. 0.3.18 takes away three excuses, an
 - One run of "Healthy projects on Windows" with the program built from the branch and 60 seconds for each project. We look at every mismatch by hand.
   A project counts when at least 100 requests were inside its folder, and a game with 20.
 
+## Windows with 0.3.18: what came out
+
+All 16 projects count: 928,788 requests, 670,314 of them inside the projects, 0 mismatches and 876 notes. The goal is met. PyShooter and Pack had no note either.
+
+- The notes have the same reasons as before: whole paths by python.exe, cl.exe, link.exe and MSBuild.exe, `mocha.CMD` and its like, and `cLiEnT.mjs`.
+- 11 hit the time limit and two ended normally. flask has the test that also fails without the tool. python-dotenv and pdm stopped at an import
+  error, as before.
+
+## Linux with 0.3.18
+
+The lists `picked`, `systems`, `games`, `names` and `inside`, 60 seconds for each project and up to 500 for its setup. 85 projects count: 14,152,123 requests, 3,144,657
+of them inside the projects, 0 mismatches and 19 notes.
+
+- 28 ended with an error of their own, 27 hit the time limit.
+- 22 setups failed. Most need .NET, another version of Java, Python or PHP, or a file that we could not download.
+- Too few requests inside: php-code-coverage, perfetto, qoi, susse and valkey. golflike, TerraCraft and TheLifeOfPy do not count either, because a library is missing or
+  does not fit.
+
 ## What the audit for 0.3.18 found
 
 We went through every reason for a note and asked which real mistake it could hide. For each we wrote a small program with that mistake. Three of them ended with
@@ -831,7 +849,7 @@ We went through every reason for a note and asked which real mistake it could hi
 - "Only checked, and the program uses the real name too." A game loads every file of a folder, and then the level file asks whether `Door.png` is there. On Linux the
   door is missing. Jekyll does the same with a folder `_Posts`: it reads the project and looks for `_posts`, and the site has no posts. The
   rule was made for Mercurial, which asks for `.HG` after `.hg`, so it now wants every letter turned. In all earlier runs on Windows whose summary we still
-  have, and in 41 projects on Linux today, nothing else had needed it.
+  have, and in 41 projects on Linux today with a build that says more about its notes, nothing else had needed it.
 - "Found in another folder", on Linux. We cannot tell every search from a game that goes on, but some. We tried this rule: the search is over when the main
   thread reads another file of the project. It is wrong for Node. That remembers where it found a `package.json` and comes to the next one much later. So
   the rule holds only for pictures, sounds, fonts, models and shaders. Compilers and Node do not search for those in several folders.
@@ -1232,6 +1250,13 @@ slower in the second one, so compare only inside a half.
 | googletest build | 7.6 s | 9.3 s | 7.8 s | 8.1 s |
 | zlib build | 1.8 s | 3.4 s | 2.7 s | 2.7 s |
 | 200,000 checks of a missing file outside the project | 0.04 s | 4.7 s | 0.52 s | 0.49 s |
+
+The first two again with 0.3.18 on 27 December, middle of five and of three. These numbers are in the README:
+
+| Job | Without | 0.3.18 | `--keep-going` | ptrace |
+|---|--:|--:|--:|--:|
+| flask tests | 1.58 s | 1.68 s | 1.65 s | 2.25 s |
+| googletest build | 6.18 s | 6.24 s | 6.00 s | |
 
 0.1.0 stopped the program with ptrace. Since 0.2.0 the kernel hands over the calls (SECCOMP_RET_USER_NOTIF) and wakes us
 on the same core. Without that last flag the new method is as slow as the old one (7.0 s against 7.3 s in a separate
