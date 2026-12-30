@@ -292,6 +292,57 @@ int main(int argc, char** argv) {
     o = as("git", "stat Test/LEVEL.txt open Test/LEVEL.txt", option);
     SEE(o, o.code == 1 && count(o.json, kBad) == 1 && count(o.program, " no") == 2);
   }
+
+  const std::string kBusy = "open Assets/hero.png stat Assets/tree.png open Assets/hero.png stat Assets/tree.png open Assets/hero.png ";
+  auto again = [] {
+    fs::remove_all("Test");
+    touch("Test/Old/a.txt");
+    touch("Test/level.txt");
+  };
+  for (const char* option : {"", "--keep-going"}) {
+    // "git restore" makes the new folder first and takes the old one away at the end
+    const std::string restore = "remove Test/Old/a.txt stat Test/old mkdir Test/old make Test/old/a.txt " + kBusy + "remove Test/Old " + kBusy;
+    again();
+    o = as("git", restore, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0 && has(o.json, "took the old one away") && !fs::exists("Test/Old"));
+    // the last thing it does
+    again();
+    o = as("git", "mkdir Test/old remove Test/Old/a.txt remove Test/Old", option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0);
+    // something else is in the old folder, so both stay
+    again();
+    touch("Test/Old/mine.txt");
+    o = as("git", restore, option);
+    SEE(o, o.code == 1 && count(o.json, "\"second_file\": true") == 1);
+    // Windows has one file under both names. Another program would delete there what it just wrote.
+    again();
+    o = ask("make Test/Level.txt remove Test/level.txt", option);
+    SEE(o, o.code == 1 && count(o.json, "\"second_file\": true") == 1);
+
+    // "hg mv File.txt file.txt" copies the file and then deletes the old one
+    const std::string move = "stat Test/Level.txt stat Test/level.txt " + kBusy + "stat Test/Level.txt " + kBusy + "make Test/Level.txt remove Test/level.txt ";
+    again();
+    o = as("hg", move + kBusy, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0 && has(o.program, "make Test/Level.txt yes"));
+    // somebody wanted to read the new name before
+    again();
+    o = as("hg", "open Test/Level.txt " + kBusy + move, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
+    // "git checkout" with checkout.workers looks whether the name is free, and another process of Git makes the file
+    const std::string looks = "stat Test/Level.txt " + kBusy, child = "remove Test/level.txt " + kBusy + "childmakes Test/Level.txt";
+    again();
+    o = as("git", looks + child, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0 && has(o.program, "make Test/Level.txt yes"));
+    again();
+    o = ask(looks + child, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    // the first Git heard a wrong name, whatever the next one does
+    again();
+    as("git", "stat Test", option);   // leaves the program there
+    o = run(option, "sh -c 'tools/git " + looks + "; tools/git remove Test/level.txt make Test/Level.txt'");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  }
 #endif
   fs::remove_all("Test");
   fs::remove_all("tools");

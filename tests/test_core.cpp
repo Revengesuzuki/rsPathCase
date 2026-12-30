@@ -280,6 +280,62 @@ static void rules() {
     CHECK(rec.findings().size() == 1 && rec.findings()[0].note == kMade);
     fs::rename(gRoot / "Free/other", gRoot / "Free/Dir");
   }
+#ifndef _WIN32
+  {
+    const std::string kMade = "only checked, and the program then made it", kAway = "the program made it and then took the old one away";
+    // With checkout.workers one Git looks, and one that it starts makes the file.
+    struct { const char *looks, *makes; int parent; bool fine; } pairs[] = {
+        {"git", "git", 1, true}, {"p", "git", 1, false}, {"git", "sh", 1, false}, {"git", "git", 0, false}, {"git", "git", 3, false}};
+    for (auto& t : pairs) {
+      touch("Free/File.txt");
+      Disk d(toUtf8(gRoot));
+      Recorder rec(d, {}, false);
+      Request look = ask("Free/file.txt", false, true), make = creates("Free/file.txt", 2), other = ask("Assets/hero.png", true, false, 3);
+      look.program = t.looks;
+      make.program = t.makes;
+      make.parent = t.parent;
+      other.program = "git";
+      rec.add(other);
+      rec.add(look);
+      fs::remove(gRoot / "Free/File.txt");
+      rec.add(make);
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note == (t.fine ? kMade : ""));
+    }
+    // "git restore" and "hg mv" make the new one first
+    auto git = [&](Request r) { r.program = "git"; return r; };
+    auto deletes = [&](Recorder& rec, const char* rel, bool works = true) {
+      Request r = git(ask(rel, true));
+      r.removes = true;
+      rec.add(r);
+      if (works) fs::remove(gRoot / rel);
+    };
+    enum { Fine, Later, Fails, Other, Reader, Again };
+    for (int how : {Fine, Later, Fails, Other, Reader, Again}) {
+      touch("Free/File.txt");
+      touch("Free/more.txt");
+      Disk d(toUtf8(gRoot));
+      Recorder rec(d, {}, false);
+      if (how == Reader) rec.add(ask("Free/file.txt", false, true, 2));   // another program looked for it
+      if (how == Again) {   // once it was right, and the next time both stay
+        rec.add(git(ask("Free/file.txt", false, true)));
+        fs::remove(gRoot / "Free/File.txt");
+        rec.add(git(creates("Free/file.txt")));
+        CHECK(rec.findings()[0].note == kMade);
+        touch("Free/File.txt");
+      }
+      rec.add(git(creates("Free/file.txt")));
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note.empty() && rec.findings()[0].second);
+      if (how != Again) deletes(rec, how == Other ? "Free/more.txt" : "Free/File.txt", how != Fails);
+      if (how == Later) {   // what happens afterwards is another matter
+        rec.add(git(ask("Assets/hero.png", true)));
+        touch("Free/File.txt");
+      }
+      bool fine = how == Fine || how == Later;
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note == (fine ? kAway : "") && rec.findings()[0].second == !fine);
+    }
+    for (const char* file : {"Free/File.txt", "Free/more.txt"}) fs::remove(gRoot / file);
+  }
+#endif
   touch("Free/save.dat");
   CHECK(noteAfter({ask("Free/save.dat", true), ask("Free/Save.dat", false, true), creates("Free/Save.dat")}).empty());   // a second file
 

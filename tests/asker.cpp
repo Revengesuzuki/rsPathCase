@@ -692,6 +692,11 @@ static void act(const std::string& verb, const std::string& arg) {
     pid_t p = fork();
     if (!p) { act("open", arg); std::fflush(stdout); _exit(0); }
     waitpid(p, nullptr, 0);
+  } else if (verb == "childmakes") {   // as a worker of "git checkout" does
+    std::fflush(stdout);
+    pid_t p = fork();
+    if (!p) { act("make", arg); std::fflush(stdout); _exit(0); }
+    waitpid(p, nullptr, 0);
   } else if (verb == "daemon") {
     if (!fork()) {
       std::fclose(stdout);
