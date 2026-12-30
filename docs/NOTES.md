@@ -1,6 +1,6 @@
 # Notes
 
-Measured from 25 to 27 December 2026. Each section says which version it used.
+Measured from 25 to 31 December 2026. Each section says which version it used.
 
 ## Known bugs
 
@@ -858,6 +858,28 @@ empty one. Only such files were renamed.
 livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
 mismatches.
 
+## What the audit for 0.3.20 found
+
+Three commands that 0.3.19 still reported, although nothing goes wrong on Linux. Each has a test that failed before the change.
+
+- `git restore --source=low --staged --worktree .` and `hg mv File.txt file.txt` make the new name first and delete the old one later. For Git, Mercurial
+  and Subversion this is a note when the same process deletes the old name and it is gone afterwards. If the old folder keeps a file of yours, the two folders
+  stay a mismatch.
+- Other programs get no such note. On Windows `File.txt` and `file.txt` are one file, so a program that writes the one and deletes the other loses what it
+  wrote. That is a real difference between the two systems.
+- With `checkout.workers` one process of Git checks the name and one that it starts makes the file. The note now counts both, but only when both are Git and
+  the one started the other. A Git that asked for a wrong name earlier in the same run stays a mismatch.
+
+The 65 git commands and the 19 of Mercurial and Subversion from 0.3.19 again: none went differently with the tool. The reports of 0.3.19 and 0.3.20 differ in
+these commands only. 1400 new random runs of one git command, half of them with `checkout.workers`: none went differently, with and without `--keep-going`.
+In 53 of them 0.3.20 reports fewer mismatches. In 52 only the new name was left. In one, a rebase that stopped at a conflict left both names, and the
+report still has them as a second file.
+
+The new conditions, each broken on purpose: the tests noticed 6 of 14 at first. Eight have a test of their own now, and all 14 are noticed.
+
+The seven known bugs did not run again. The change only concerns programs named `git`, `hg` and `svn`. The Windows program compiles with MinGW and did not
+run.
+
 ## What the audit for 0.3.19 found
 
 `--keep-going` and Git. A branch with `file.txt` instead of `File.txt` could not be checked out, because Git asks whether the new name is free and got the
@@ -872,7 +894,7 @@ files, the index and the history.
 - Mercurial and Subversion had the same trouble with `hg mv`, `hg add`, `svn mv` and `svn add`. 11 commands of the one and 8 of the other are the same now.
 - Programs that Git starts, such as hooks, still get help.
 
-What stays: three commands are fine on Linux and are reported, with and without `--keep-going`. `git restore --source=low --staged --worktree .` makes the new
+What stayed until 0.3.20: three commands are fine on Linux and were reported, with and without `--keep-going`. `git restore --source=low --staged --worktree .` makes the new
 folder before the old one is gone. With `checkout.workers` one process of Git checks the name and another one makes the file. `hg mv File.txt file.txt`
 makes the new file first.
 
@@ -1314,6 +1336,7 @@ Windows, because the program has the file already.
 | any program | a name, and the real one within four requests | it tries both |
 | any program | a check with odd letters, such as `CoNfIg` or `hERO.PNG`, for a file the run made just before, or for `.HG` when it uses `.hg` too | it learns how the disk behaves |
 | any program | a check for a name that it then makes, or whose letters it changed itself | `git checkout` and `git mv` do this |
+| Linux only: Git, Mercurial, Subversion | a new name next to the old one, when the same process then deletes the old one | `git restore` and `hg mv` work in this order |
 | rake, SCons, gulp, grunt, jake, task, doxygen, Docker, Snakemake, Capistrano, bmake | their own file, in the order in which they try the spellings | they take either one |
 | make, ninja, bmake | a check for a target without an ending, such as `test` next to a folder `Test` | a target need not be a file |
 | cargo, setuptools and others, but not automake | a check for `README`, `README.md`, `README.rst` or `README.txt` | nothing breaks without one |
@@ -1357,8 +1380,8 @@ Windows, because the program has the file already.
   waits for our answer we ask ptrace for a stop, and it comes when the call returns. Only calls with a wrong name pay for it.
 - A machine without notifications falls back to ptrace for every call.
 - Every call is judged before it runs. Only then can we tell a new file from one that was there.
-- A new name counts as a second file when the folder is spelled right and holds the same name in another case. It is always
-  a mismatch, because both files stay. A rename that only changes the case of a name is fine.
+- A new name counts as a second file when the folder is spelled right and holds the same name in another case. It is a mismatch,
+  because both files stay. Only Git, Mercurial and Subversion may delete the old one afterwards. A rename that only changes the case of a name is fine.
 - `--keep-going` does not touch second files or deletions. Handing over the old file would overwrite or delete it.
 - Deleting a file under a wrong name is a mismatch: Windows deletes it, Linux leaves it there. A program that removes both
   spellings gets a note.
