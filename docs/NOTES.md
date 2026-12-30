@@ -877,6 +877,20 @@ report still has them as a second file.
 
 The new conditions, each broken on purpose: the tests noticed 6 of 14 at first. Eight have a test of their own now, and all 14 are noticed.
 
+Mercurial shares a large update between several processes. In a project of 3000 files, `hg update` to a commit in which each name starts with a small letter
+gave 3001 mismatches with 0.3.19. 3000 of them are the case of `checkout.workers` again. The last one was for the project folder itself: Mercurial asks for `R`
+to learn whether the disk ignores case, and our rule wanted three letters. All are notes now, and only for a check of the folder's own name by Mercurial,
+Git or Subversion.
+
+35 everyday commands that change the letters of a name, alone and with the tool: `mv`, `cp` and `rm`, `ln`, `install`, rsync, patch, tar, unzip, sed, make,
+loops in bash, and the same in Python, Node, Perl and Ruby. Three have a real mistake in them, and it was reported. A plain rename was never a mismatch.
+
+- Copying to the new name and deleting the old one stays a mismatch: `cp` and `rm`, `ln` and `rm`, `install` and `rm`, `rsync --delete-after`, `patch` and
+  the like. On Windows both names are the same file.
+- `[ -e file.txt ] || mv File.txt file.txt` in bash is reported although nothing goes wrong on Linux. The shell checks the name and `mv` makes it. We leave that:
+  a script that looks for a wrong name early on and renames the file later would get the same note, and there the check was a mistake.
+- With `--keep-going` six of them ended differently, all of them because they look first whether the new name is there and hear yes, as they would on Windows.
+
 The seven known bugs did not run again. The change only concerns programs named `git`, `hg` and `svn`. The Windows program compiles with MinGW and did not
 run.
 
