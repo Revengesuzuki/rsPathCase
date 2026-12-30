@@ -14,11 +14,13 @@
 
 struct Request {
   int process = 0;          // unique per process, never reused
+  int parent = 0;           // Linux: the watched process that started it, 0 when there is none
   std::string program;
   std::string path;         // absolute, spelled as the program asked
   const char* call = "";
   bool checkOnly = false;   // stat, access and friends
   bool creates = false;     // would make the file if its folder were there
+  bool removes = false;     // Linux: deletes the file or the folder
   bool loads = false;       // Windows itself opens a library for the program
   bool starts = false;      // Windows itself opens a program to run it, so a right name here explains nothing
   std::string link;         // what the program asked for, when a link led from there to path
@@ -70,7 +72,7 @@ class Recorder {
     auto it = processes_.find(process);
     return it != processes_.end() && it->second.requests > it->second.marked;
   }
-  std::vector<Finding> findings() const;   // mismatches first, then notes
+  std::vector<Finding> findings();   // mismatches first, then notes
 
   std::uint64_t requests() const { return requests_; }
   std::uint64_t inRoot() const { return inRoot_; }
@@ -80,9 +82,10 @@ class Recorder {
   struct Entry {
     Finding f;
     bool onlyChecks = true;
-    std::uint64_t explained = 0, loads = 0, checks = 0;
+    std::uint64_t explained = 0, loads = 0, checks = 0, opens = 0;
     std::string why;
     std::set<int> processes, makers;   // who asked for it, and who made it after that
+    std::set<int> twins;               // who made it next to the old one and left that there
   };
   struct Miss {               // a recent mismatch that may still be explained
     Entry* entry;
@@ -100,6 +103,9 @@ class Recorder {
     std::unordered_map<std::string, bool> told;   // names it checked, and whether it heard that they are missing
     std::string last;                          // the right name it asked for last, and at which request
     std::uint64_t lastAt = 0;
+    int parent = 0;
+    bool keepsNames = false;                   // Git and its kind
+    std::string removing;                      // what it wanted to delete just now
     void use(const std::string& path);
     void useFolder(std::string path);
   };
@@ -108,6 +114,7 @@ class Recorder {
   void explain(Process& p, const std::string& path);
   bool rewritesPaths(const Request& r, const Spelling& s) const;
   void wasFree(int process, const std::string& made);
+  void tookAway(int process, Process& p);
   static bool branchName(const Process& p, const std::string& program, const std::string& asked, const std::string& real);
   static bool changedItself(const Process& p, const std::string& asked, const std::string& real, bool checkOnly);
 

@@ -10,7 +10,7 @@ static std::string codeText(int code) {
   return code < 0 ? hex : std::to_string(code);
 }
 
-Report makeReport(const Options& o, const Disk& disk, const Recorder& rec, const WatchResult& run) {
+Report makeReport(const Options& o, const Disk& disk, Recorder& rec, const WatchResult& run) {
   Report r;
   r.root = disk.root();
   r.findings = rec.findings();

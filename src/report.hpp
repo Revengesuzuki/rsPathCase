@@ -17,7 +17,7 @@ struct Report {
   ExitCode code = kClean;
 };
 
-Report makeReport(const Options& o, const Disk& disk, const Recorder& rec, const WatchResult& run);
+Report makeReport(const Options& o, const Disk& disk, Recorder& rec, const WatchResult& run);
 std::string asText(const Report& r);
 std::string asJson(const Report& r);
 std::string asAnnotations(const Report& r);   // GitHub workflow commands

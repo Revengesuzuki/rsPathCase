@@ -242,10 +242,28 @@ bool Recorder::changedItself(const Process& p, const std::string& asked, const s
 }
 
 // "git checkout" looks whether "file.txt" is free, takes "File.txt" away and makes the new one. When the old one stays, the new one
-// is reported as a second file.
+// is reported as a second file. With checkout.workers it leaves the making to a Git that it starts.
 void Recorder::wasFree(int process, const std::string& made) {
-  for (auto it = entries_.lower_bound(made); it != entries_.end() && it->first.starts_with(made); ++it)
-    if ((it->first.size() == made.size() || it->first[made.size()] == '/') && it->second.processes.count(process)) it->second.makers.insert(process);
+  const Process& p = processes_[process];
+  auto parent = p.keepsNames ? processes_.find(p.parent) : processes_.end();
+  bool both = parent != processes_.end() && parent->second.keepsNames;
+  for (auto it = entries_.lower_bound(made); it != entries_.end() && it->first.starts_with(made); ++it) {
+    if (it->first.size() != made.size() && it->first[made.size()] != '/') continue;
+    for (int id : {process, both ? p.parent : process})
+      if (it->second.processes.count(id)) it->second.makers.insert(id);
+  }
+}
+
+// "git restore" makes "dir" while "Dir" is still there, and "hg mv" copies a file before it deletes the old one. One name is left in
+// the end. Only for programs that know what they do with names: on Windows any other would delete the file it just wrote.
+void Recorder::tookAway(int process, Process& p) {
+  std::string path = std::move(p.removing);
+  p.removing.clear();
+  std::error_code ec;
+  if (path.empty() || std::filesystem::exists(std::filesystem::symlink_status(forSystem(path), ec))) return;
+  std::string real = disk_.shorten(path);
+  for (auto& [asked, e] : entries_)
+    if (e.f.real == real && e.twins.erase(process)) e.makers.insert(process);
 }
 
 // With --keep-going a program gets the real file for a wrong name. These keep the names themselves. "git checkout" would stop, because
@@ -256,8 +274,12 @@ static bool keepsNames(const std::string& program) {
 }
 
 std::string Recorder::add(Request r) {
+  Process& p = processes_[r.process];
+  p.parent = r.parent;
+  p.keepsNames = keepsNames(r.program);
+  if (!p.removing.empty()) tookAway(r.process, p);
   std::string real = judge(r);
-  return keepsNames(r.program) ? "" : real;
+  return p.keepsNames ? "" : real;
 }
 std::string Recorder::judge(Request& r) {
   ++requests_;
@@ -304,6 +326,7 @@ std::string Recorder::judge(Request& r) {
       p.last = disk_.shorten(r.path);
       p.lastAt = p.requests;
       p.use(p.last);
+      if (r.removes && p.keepsNames) p.removing = toUtf8(toNative(r.path).lexically_normal());
     }
     if (!p.recent.empty()) {
       std::string path = toUtf8(toNative(r.path).lexically_normal());
@@ -358,6 +381,7 @@ std::string Recorder::judge(Request& r) {
   }
   ++e.f.times;
   e.checks += r.checkOnly;
+  e.opens += !r.checkOnly && !second;
   e.processes.insert(r.process);
   std::string harmless;
   bool probe = false;   // it asks how the disk treats letters, so with --keep-going it still has to hear the truth
@@ -402,6 +426,7 @@ std::string Recorder::judge(Request& r) {
   }
   if (second) {   // both files are there now, so nothing later explains it
     e.f.second = true;
+    e.twins.insert(r.process);
     return "";
   }
   std::error_code ec;
@@ -421,12 +446,14 @@ std::string Recorder::judge(Request& r) {
   return s.real;
 }
 
-std::vector<Finding> Recorder::findings() const {
+std::vector<Finding> Recorder::findings() {
+  for (auto& [id, p] : processes_)
+    if (!p.removing.empty()) tookAway(id, p);
   std::vector<Finding> out;
   for (auto& [asked, e] : entries_) {
     Finding f = e.f;
     if (f.second) {
-      // always a mismatch
+      if (e.twins.empty() && !e.opens && e.makers == e.processes) f.note = "the program made it and then took the old one away";
     } else if (e.explained == f.times) {
       f.note = e.why;
     } else if (e.loads && e.loads + e.checks == f.times) {
@@ -451,6 +478,7 @@ std::vector<Finding> Recorder::findings() const {
         f.note = "only checked, with every letter turned, and the program uses the folder's real name";
     }
     if (strict_) f.note.clear();
+    if (!f.note.empty()) f.second = false;
     out.push_back(std::move(f));
   }
   std::stable_partition(out.begin(), out.end(), [](const Finding& f) { return f.note.empty(); });
