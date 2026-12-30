@@ -9,6 +9,9 @@ Three commands that are fine on Linux were mismatches. They are notes now:
 - `git restore --source=... --staged --worktree .` makes `dir` while `Dir` is still there, and removes that at the end.
 - `hg mv File.txt file.txt` copies the file and then deletes the old one. When the old name stays, both are still a mismatch.
 - `git checkout` with `checkout.workers`: one process of Git looks whether the new name is free, and another one makes the file.
+  A large `hg update` works like that without any setting.
+
+Mercurial also turns the letters of the project folder to learn how the disk behaves. For a folder with a name of one or two letters that was a mismatch.
 
 ## 0.3.19, 27 December
 
