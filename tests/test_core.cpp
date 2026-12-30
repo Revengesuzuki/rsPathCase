@@ -425,6 +425,16 @@ static void rules() {
   CHECK(noteAfter({own}) == kLearns);
   turned.checkOnly = false;
   CHECK(noteAfter({turned}).empty());
+  // Mercurial turns the name of the project folder, however short it is
+  touch("q7/x");
+  for (auto [program, path, looks, fine] : {std::tuple{"hg", "Q7", true, true}, {"p", "Q7", true, false}, {"hg", "Q7", false, false}, {"hg", "Q7/x", true, false}}) {
+    Disk d(at("q7"));
+    Recorder rec(d, {}, false);
+    Request r = ask(path, false, looks);
+    r.program = program;
+    CHECK(rec.add(r).empty() || !fine);
+    CHECK(rec.findings().size() == 1 && rec.findings()[0].note == (fine ? kLearns : ""));
+  }
 #endif
   touch("tiny/abc");
   touch("tiny/xy");
