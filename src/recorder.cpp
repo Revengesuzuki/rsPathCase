@@ -411,8 +411,9 @@ std::string Recorder::judge(Request& r) {
     probe = true;
     harmless = "the run made this file just before, to see how the disk treats letters";
   } else if (std::string way = r.path.substr(0, disk_.root().size());
-           r.checkOnly && (oddLetters(asked, e.f.real) || ((everyLetterTurned(way, disk_.root()) || lettersTurned(way, disk_.root()) >= 3) &&
-                                                            !(r.given && r.given(way))))) {
+           r.checkOnly && (oddLetters(asked, e.f.real) || (r.path.size() == way.size() && keepsNames(r.program) && everyLetterTurned(way, disk_.root(), 1)) ||
+                           ((everyLetterTurned(way, disk_.root()) || lettersTurned(way, disk_.root()) >= 3) &&
+                            !(r.given && r.given(way))))) {
     probe = true;
     harmless = "a check with odd letters, to see how the disk treats them";
   } else if (changedItself(p, asked, s.real, r.checkOnly)) {
