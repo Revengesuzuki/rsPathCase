@@ -2,6 +2,14 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.20, 31 December
+
+Three commands that are fine on Linux were mismatches. They are notes now:
+
+- `git restore --source=... --staged --worktree .` makes `dir` while `Dir` is still there, and removes that at the end.
+- `hg mv File.txt file.txt` copies the file and then deletes the old one. When the old name stays, both are still a mismatch.
+- `git checkout` with `checkout.workers`: one process of Git looks whether the new name is free, and another one makes the file.
+
 ## 0.3.19, 27 December
 
 - `--keep-going`: Git, Mercurial and Subversion now hear the truth about every name. They got the real file before. So `git checkout`, `merge`,
