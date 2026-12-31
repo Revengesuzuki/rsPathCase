@@ -65,14 +65,14 @@ rspathcase --time-limit 30 --keep-going -- ./mygame
 ```
 
 `--time-limit` stops programs that never end by themselves. `--keep-going` hands the program the real file each time, so
-a program that quits at the first missing file still shows you the rest. Leave it off for compilers, because a header
+a program that quits at the first missing file still shows you the rest. As on Windows, it can then also rename or empty that file. Leave it off for compilers, because a header
 search would then stop in the wrong folder. Git, Mercurial and Subversion still hear which names are missing, since they would
 write down the wrong ones. `--keep-going` works on Linux only; Windows does not need it.
 
 It also finds a link whose target is spelled wrong, and names the link in the report.
 
 By default only files under the current folder count. `--root DIR` picks another folder, `--ignore "old/*"` skips paths,
-`--json FILE` writes the report for other programs, and `--help` lists everything.
+`--json FILE` writes the report for other programs and replaces nothing but an older report, and `--help` lists everything.
 
 ## In GitHub Actions
 
@@ -80,7 +80,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.20
+- uses: Revengesuzuki/rsPathCase@v3.0.0
   with:
     run: python3 game.py
 ```
