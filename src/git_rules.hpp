@@ -2,6 +2,7 @@
 #pragma once
 #include <bitset>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,6 +16,7 @@ class GitRules {
   // For a new name alone Git LFS does no harm: what it takes away it puts back.
   const char* refuses(const std::string& path, const std::string& bytes, bool onlyName = false);
   // Why this file must not get that name, or nullptr. Git LFS puts back what it took away only when it knows both names.
+  // Looks at letters exactly, whatever core.ignorecase says here, because the next machine may have Linux.
   const char* refusesName(const std::string& path, const std::string& newPath);
   bool ignores(const std::string& path);
   // What git does to the line ends that the patch does not mention. inPatch says whether a line of the patch has a Windows end.
@@ -53,6 +55,7 @@ class GitRules {
   Handling handlingOf(const std::string& path);
   void readSettings(const std::string& file, int depth = 0);
   bool isOn(const std::string& name) const;
+  std::shared_ptr<GitRules> exact_;   // the same with core.ignorecase off
   const Rules& rulesIn(const std::string& file, bool macros, bool followsLink);
   static bool takeApart(std::string pattern, bool anyCase, Line& l);
   static bool matches(const Line& l, std::string_view path);

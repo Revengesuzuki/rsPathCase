@@ -479,6 +479,15 @@ const char* GitRules::refuses(const std::string& path, const std::string& bytes,
 }
 
 const char* GitRules::refusesName(const std::string& path, const std::string& newPath) {
+  if (isOn("core.ignorecase")) {
+    if (!exact_) {
+      exact_ = std::make_shared<GitRules>(*this);
+      exact_->settings_["core.ignorecase"] = "false";
+      exact_->read_.clear();
+      exact_->ignores_.clear();
+    }
+    return exact_->refusesName(path, newPath);
+  }
   if (valueOf(attributesOf(path), "filter") != valueOf(attributesOf(newPath), "filter")) return "Git LFS looks after only one of the two names, or another filter does";
   if (ignores(newPath) && !ignores(path)) return ".gitignore leaves out files with the new name";
   return nullptr;
