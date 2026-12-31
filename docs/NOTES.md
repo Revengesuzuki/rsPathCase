@@ -5,7 +5,7 @@ Measured from 25 to 31 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 3.0.3 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.21 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -856,7 +856,11 @@ empty one. Only such files were renamed.
 livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
 mismatches.
 
-## What the audit for 3.0.3 found
+## What the audits for 0.3.21 found
+
+There were four, each with a build of its own. The last one comes first here. The fourth build is what came out as 0.3.21.
+
+### Fourth audit
 
 A last look for harm, on Ubuntu 24.04 and on GitHub's machines. The changelog has what we changed. What we tried:
 
@@ -871,13 +875,13 @@ A last look for harm, on Ubuntu 24.04 and on GitHub's machines. The changelog ha
   patterns with 60 stars, 5,000 options, 300 processes at once and broken UTF-8: no crash and no endless loop.
 - Names, options and inputs with line breaks, `::error::`, quotes and `$(...)`: nothing ran and nothing became a command for GitHub.
 
-The seven known bugs with 3.0.3: the counts of the table at the top.
+The seven known bugs with the fourth build: the counts of the table at the top.
 
-Not tried for 3.0.3: `--keep-going` on games and the lists of healthy projects, since only the start of a run changed. For the rest see 3.0.2.
+Not tried in the fourth audit: `--keep-going` on games and the lists of healthy projects, since only the start of a run changed. For the rest see the third audit.
 
-## What the audit for 3.0.2 found
+### Third audit
 
-We ran what 3.0.1 had left out, on Ubuntu 24.04 with Linux 6.18. It found two mistakes. Both checks failed before the fix.
+We ran what the second audit had left out, on Ubuntu 24.04 with Linux 6.18. It found two mistakes. Both checks failed before the fix.
 
 - NuGet asks for its current folder and then for the same path in small letters. We knew that check only from projects whose path has three or more capital
   letters in front of them. In `/home/me/MyApp`, or in `src/MyApp` below a path in small letters, it was a mismatch, so every `dotnet build` there ended with
@@ -885,7 +889,7 @@ We ran what 3.0.1 had left out, on Ubuntu 24.04 with Linux 6.18. It found two mi
   Linux with 0.3.3, and we did not find out why. A check in `test_cli` makes the same two requests.
 - `src/watch_linux.cpp` used a type that only glibc has, so it did not compile on Alpine. `linux.yml` builds it there now and lets it find a wrong name.
 
-The five lists, with 3.0.1 and the time limits of `tests/healthy.sh`:
+The five lists, with the second build and the time limits of `tests/healthy.sh`:
 
 | List | Ran | Setup failed | Requests inside | Mismatches | Notes |
 |---|--:|--:|--:|--:|--:|
@@ -899,16 +903,16 @@ The five lists, with 3.0.1 and the time limits of `tests/healthy.sh`:
 15 of the 48 ended with an error of their own. We ran nine of these again, with and without the tool: seven ended with an error both times, and scientist and
 broadcast-channel, whose tests depend on the time, passed both times.
 
-- sourcegit had the two false mismatches of NuGet. With 3.0.2 they are notes.
+- sourcegit had the two false mismatches of NuGet. With the third build they are notes.
 - espeak-ng asks for a voice `annie` when the file is `Annie`, and then finds it in its list of voices. That was a note in 0.3.11. It is a mismatch
   since the rules for such checks got stricter, and the name is wrong, so we left it.
 - The setups failed for want of another version of Node, Ruby, Java or .NET, because the command does not fit the project, or because our machine was too small
   for the build.
 
-The 15 games of "`--keep-going` on games", with 3.0.1, new copies and another choice of files: 412 of 412 renamed files were reported, nothing else, no note, and all 15
+The 15 games of "`--keep-going` on games", with the second build, new copies and another choice of files: 412 of 412 renamed files were reported, nothing else, no note, and all 15
 printed the same as with the right names. Without `--keep-going` each game had one or two mismatches and then stopped asking for the others.
 
-The seven known bugs with 3.0.2: the counts of the table at the top.
+The seven known bugs with the third build: the counts of the table at the top.
 
 Alpine 3.25, in a chroot on the same machine: the static program for Ubuntu and our own build with musl both find a wrong name, with and without
 `--keep-going`. `test_core` passes there. Four of the 278 checks of `test_cli` fail, because of what they expect from the system: musl calls `open` where glibc calls
@@ -916,17 +920,17 @@ Alpine 3.25, in a chroot on the same machine: the static program for Ubuntu and 
 
 What stays: with `TMPDIR` inside the project, NuGet's check of its own `NuGetScratch...` folder is still a mismatch.
 
-Not tried for 3.0.2: a real kernel before 5.19, Windows other than GitHub's windows-2025, Alpine on a machine of its own, and the lists on Windows.
+Not tried in the third audit: a real kernel before 5.19, Windows other than GitHub's windows-2025, Alpine on a machine of its own, and the lists on Windows.
 
-## What the audit for 3.0.1 found
+### Second audit
 
-First what 3.0.0 had left out.
+First what the first audit had left out.
 
-- The seven known bugs, with 3.0.1, and with 3.0.0 also by the slower method for old kernels: the counts of the table at the top.
-- Windows, one run with the release files of 3.0.0 and 60 seconds for each project: python-dotenv, tenacity, jc, pdm, i18next, react-cosmos, node-glob,
+- The seven known bugs, with the second build, and with the first build also by the slower method for old kernels: the counts of the table at the top.
+- Windows, one run with the release files of the first build and 60 seconds for each project: python-dotenv, tenacity, jc, pdm, i18next, react-cosmos, node-glob,
   jsoncpp, sourcegit, CAP, dlss-swapper, php-code-coverage, cakephp, gorush, alertmanager, traccar, PeerBanHelper, PyShooter and Pack. All 19 count:
   2,979,545 requests, 2,455,366 of them inside the projects, 0 mismatches and 829 notes with the same reasons as before. Five ended with an error of their own.
-- Linux, the lists `picked`, `systems`, `games`, `names` and `inside` with 60 seconds for each project, the first with 3.0.0 and the others with 3.0.1
+- Linux, the lists `picked`, `systems`, `games`, `names` and `inside` with 60 seconds for each project, the first with the first build and the others with the second build
   before its last fix, which only refuses to start. 82 projects count: 10,184,237 requests, 2,296,478 of them inside the projects, 0 mismatches and 16 notes.
   28 ended with an error of their own. 26 setups failed, most for want of .NET, another Java, or a file that could not be downloaded.
 
@@ -945,10 +949,10 @@ Then we looked at how the tool itself is started. This found three mistakes, all
 What came out clean: SIGCHLD and SIGTERM ignored by the caller, standard input and output closed, 16 open files at most, a `--json` file that may not grow, a stopped child of
 the shell, the tool as process 1 of a namespace with its own `/proc`, and `--json` on a link, a folder, a pipe, `/dev/null` and a foreign JSON file.
 
-Not tried for 3.0.1: the renamed files in games, the lists `sockets`, `asan`, `next`, `extra` and `ruby`, Alpine, a real kernel before 5.19, Windows other
+Not tried in the second audit: the renamed files in games, the lists `sockets`, `asan`, `next`, `extra` and `ruby`, Alpine, a real kernel before 5.19, Windows other
 than GitHub's windows-2025.
 
-## What the audits for 3.0.0 found
+### First audit
 
 The first one looked for harm to the user's files and computer. It found four things. The first three have a test that failed before the change, and the
 first two went into 0.3.20.
@@ -976,7 +980,7 @@ sentence of the changelog had no test, the one about an argument with a line bre
 The third one looked at the ends of a run. Nothing came out: the tool inside itself, four runs at once, a folder of 60,000 files, SIGTERM and SIGHUP for the tool,
 a program that ignores SIGTERM, one that goes on in the background, a full disk, `--root /` and the tool run by root. No process was left behind.
 
-Not tried for 3.0.0: the long lists of healthy projects, the games and the seven known bugs, a kernel before 5.19, Windows other than GitHub's windows-2025.
+Not tried in the first audit: the long lists of healthy projects, the games and the seven known bugs, a kernel before 5.19, Windows other than GitHub's windows-2025.
 
 Two checks of `test_cli` fail in the emulated machine, because it is about twenty times slower than a real one. They pass on GitHub's.
 
@@ -1464,16 +1468,16 @@ slower in the second one, so compare only inside a half.
 | zlib build | 1.8 s | 3.4 s | 2.7 s | 2.7 s |
 | 200,000 checks of a missing file outside the project | 0.04 s | 4.7 s | 0.52 s | 0.49 s |
 
-The first two again with 0.3.18 on 27 December, middle of five and of three. These numbers were in the README until 3.0.0:
+The first two again with 0.3.18 on 27 December, middle of five and of three. These numbers were in the README until 0.3.20:
 
 | Job | Without | 0.3.18 | `--keep-going` | ptrace |
 |---|--:|--:|--:|--:|
 | flask tests | 1.58 s | 1.68 s | 1.65 s | 2.25 s |
 | googletest build | 6.18 s | 6.24 s | 6.00 s | |
 
-Again with 3.0.1 on 31 December, middle of five and of three, on a slower machine with the same kernel. These are in the README now:
+Again with the second build on 31 December, middle of five and of three, on a slower machine with the same kernel. These are in the README now:
 
-| Job | Without | 3.0.1 | `--keep-going` | ptrace |
+| Job | Without | Second build | `--keep-going` | ptrace |
 |---|--:|--:|--:|--:|
 | flask tests | 2.58 s | 2.96 s | 2.83 s | 4.52 s |
 | googletest build | 8.88 s | 9.34 s | 9.93 s | |
