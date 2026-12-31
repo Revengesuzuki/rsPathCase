@@ -12,11 +12,15 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            system: linux
+            system: linux-x86_64
+            options: -DCMAKE_EXE_LINKER_FLAGS=-static
+            program: build/rspathcase
+          - os: ubuntu-24.04-arm
+            system: linux-aarch64
             options: -DCMAKE_EXE_LINKER_FLAGS=-static
             program: build/rspathcase
           - os: windows-2025
-            system: windows
+            system: windows-x86_64
             options: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
             program: build/Release/rspathcase.exe
     runs-on: ${{ matrix.os }}
@@ -39,7 +43,7 @@ jobs:
           version=$(${{ matrix.program }} --version | tr -d '\r' | cut -d' ' -f2)
           # A tag made before the number in CMakeLists.txt was raised would get files of the wrong version.
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "v$version" = "$GITHUB_REF_NAME"; fi
-          name="rspathcase-$version-${{ matrix.system }}-x86_64"
+          name="rspathcase-$version-${{ matrix.system }}"
           mkdir "$name"
           cp ${{ matrix.program }} LICENSE NOTICE "$name"
           { echo "# rsPathCase"; grep -v "^<picture>" README.md; } | cat -s > "$name/README.md"   # the pictures are not in there
