@@ -17,3 +17,4 @@ std::map<int, int> hanging(int pid);
 int sleeps(int tid);
 std::vector<int> allProcesses();
 bool watched(int pid);
+bool anyWatched();

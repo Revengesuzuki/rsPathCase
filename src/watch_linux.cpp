@@ -685,6 +685,12 @@ void Tracer::signalAll(int sig) {
 }
 
 bool Tracer::start(int& errorPipe) {
+  // Under "unshare -p" the numbers in /proc may still be those of other processes. We would read their folders, and with
+  // --keep-going write into their memory.
+  if (readLink("/proc/self") != std::to_string(getpid())) {
+    result_.error = "/proc is missing or shows the processes of another namespace, so nothing can be watched here (unshare has --mount-proc for that)";
+    return false;
+  }
   int go[2], err[2], link[2];
   if (pipe2(go, O_CLOEXEC) || pipe2(err, O_CLOEXEC) || socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, link)) {
     result_.error = std::string("pipe: ") + std::strerror(errno);
@@ -750,6 +756,12 @@ WatchResult Tracer::run() {
   sigaction(SIGQUIT, &ignore, nullptr);
   sigaction(SIGALRM, &tick, nullptr);
   sigaction(SIGTERM, &term, nullptr);
+  // Whoever started us may have blocked them. The program keeps what it got.
+  sigset_t needed;
+  sigemptyset(&needed);
+  sigaddset(&needed, SIGALRM);
+  sigaddset(&needed, SIGTERM);
+  sigprocmask(SIG_UNBLOCK, &needed, nullptr);
   std::thread answers;
   if (calls_ >= 0) {
     struct sigaction wake{};
@@ -810,8 +822,10 @@ WatchResult Tracer::run() {
     pid_t tid = waitpid(-1, &st, __WALL);
     lock.lock();
     if (tid < 0) {
-      if (errno == EINTR) continue;
-      break;
+      if (errno != EINTR) break;
+      // A shell that ran "server & exec rspathcase -- ..." left us a child that nobody watches. It must not keep us here.
+      if (mainGone && tasks_.empty() && !anyWatched()) break;
+      continue;
     }
     if (WIFEXITED(st) || WIFSIGNALED(st)) {
       if (tid == main_) {

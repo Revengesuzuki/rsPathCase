@@ -7,6 +7,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -202,4 +203,9 @@ std::vector<int> allProcesses() {
   for (fs::directory_iterator it("/proc", ec), end; !ec && it != end; it.increment(ec))
     if (int pid = std::atoi(it->path().filename().c_str())) out.push_back(pid);
   return out;
+}
+
+bool anyWatched() {
+  auto all = allProcesses();
+  return std::any_of(all.begin(), all.end(), watched);
 }
