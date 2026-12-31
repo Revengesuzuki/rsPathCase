@@ -2,6 +2,22 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 1.0.0, 31 December
+
+New: `rspathcase --read` looks for wrong names without running anything. A run only sees the files it opens, so a wrong name in level two stays hidden until somebody
+plays level two. `--read` goes through the text files of the project and reports every name that fits a file there in other letters only, with the file and the line.
+
+- It reads code in any language, level files, web pages, project files and documents, and also puts `join("Assets", "hero.png")` together.
+- Names in comments, in running text and in tests are notes.
+- On GitHub the mark stands at the line itself. The action has a new input `read`, and `run` may be left out with it.
+- `--ignore`, `--root`, `--json`, `--strict` and `--github` work with it. `--ignore` also skips text files.
+- It opens files for reading only and starts no program. It does not follow links and does not look into `.git`, `node_modules` and virtual environments.
+
+In 65 projects that we had never looked at it had one false alarm, and it found names in six of them that Linux cannot open. A run is still the stronger proof, because it also sees names that a program
+puts together.
+
+Watching a program works as in 0.3.21.
+
 ## 0.3.21, 31 December
 
 These fixes were out for a few hours as 3.0.0 to 3.0.3. If you use one of those, please change to this version. If you use the action, please update it.

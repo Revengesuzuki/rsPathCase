@@ -8,8 +8,8 @@ It is for people who write games, apps or tests on Windows or macOS that also ha
 own command after the `--`:
 
 ```sh
-curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v0.3.21/rspathcase-0.3.21-linux-x86_64.tar.gz | tar xz
-rspathcase-0.3.21-linux-x86_64/rspathcase -- npm test
+curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v1.0.0/rspathcase-1.0.0-linux-x86_64.tar.gz | tar xz
+rspathcase-1.0.0-linux-x86_64/rspathcase -- npm test
 ```
 
 For Windows there is a zip on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
@@ -28,8 +28,8 @@ rspathcase: 2 mismatches (9 requests under /home/me/game)
 rspathcase: the program may have stopped asking after this, --keep-going shows more
 ```
 
-The game above builds its file names from a text file and ignores missing pictures, so it ends without any error. Tools
-that search source code for paths cannot see those names. They exist only while the program runs, which is also why it
+The game above builds its file names from a text file and ignores missing pictures, so it ends without any error. Nobody
+can find those names by searching the source code. They exist only while the program runs, which is also why it
 does not matter what language the program is written in.
 
 It also catches the opposite problem. A program that saves `Save.dat` next to an existing `save.dat` overwrites it on
@@ -46,6 +46,25 @@ rspathcase: 1 mismatch (7 requests under /home/me/game)
 ```
 
 It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem.
+
+## Look without running
+
+A run only sees the files it opens. If nobody plays level two, a wrong name in there stays. `--read` runs nothing. It goes through the text files of
+the project and reports the names that fit a file there, but in other letters:
+
+```console
+$ rspathcase --read
+
+mismatch  written    assets/Tree.png
+          on disk    assets/tree.png
+          in         levels/two.json:3
+rspathcase: 1 mismatch (3 names of files in 5 text files under /home/me/game)
+rspathcase: nothing was run, so names that the program puts together were not seen
+```
+
+It reads code in any language, level files, web pages, project files and links in documents, and it understands `os.path.join("Assets", "tree.png")`.
+Names in comments, in running text and in tests are only notes. It cannot see the `door` from the first sentence, because the ending is missing there. A run
+can. So use both: `--read` for the whole project, and a run for the names that exist only while the program runs.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
@@ -89,7 +108,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.21
+- uses: Revengesuzuki/rsPathCase@v1.0.0
   with:
     run: python3 game.py
 ```
@@ -98,14 +117,22 @@ The step fails when a name is wrong and lists the names on the run page. It also
 are `root`, `working-directory`, `keep-going`, `time-limit`, `ignore` and `json`. The action builds the tool first, so the
 machine needs a compiler; `ubuntu-24.04` and `windows-2025` have one.
 
+With `read: true` it also looks through your files, and the mark stands at the line with the wrong name. That needs no `run`:
+
+```yaml
+- uses: Revengesuzuki/rsPathCase@v1.0.0
+  with:
+    read: true
+```
+
 ## Exit codes
 
 | Code | Meaning |
 |--:|---|
-| 0 | the run ended normally or at your `--time-limit`, and no wrong name was seen |
+| 0 | the run ended normally or at your `--time-limit`, or `--read` could read everything, and no wrong name was seen |
 | 1 | at least one wrong name |
 | 2 | the command or the tool could not start |
-| 3 | no wrong name was seen, but the program failed or part of it could not be watched |
+| 3 | no wrong name was seen, but the program failed, or something could not be watched or read |
 
 Code 3 is there so that a crash on the first line never looks like a clean result.
 
@@ -124,7 +151,9 @@ no other project file in between. `--keep-going` reports the opens among these.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/limits-light.webp"><img align="right" width="110" src="docs/images/art/limits-dark.webp" alt=""></picture>
 
-- Files your run did not touch. If the test never enters level two, level two is unchecked.
+- Files your run did not touch. If the test never enters level two, level two is unchecked. `--read` sees the names that are written out there.
+- With `--read`: names without an ending, such as `door` or `"Images/Hero"`, names that the program puts together, aliases of build tools such as `@assets/`, and text files over 8 MB.
+  When any file of the project has exactly the written name, it counts as right, even if another one was meant.
 - Names inside packed archives such as `.zip`, `.pak`, `.pck` or `.love`.
 - Work given to a program that was running before, such as a Gradle daemon. When we see it come to the project, the run ends
   with code 3 and names it, so stop it and run again. If it was sitting in the project all along, the report only mentions
@@ -186,7 +215,11 @@ anyway, all 274 that we renamed in ten of them are reported since 0.3.17. In one
 real mistake: it asks for a picture whose name has capital letters on the disk.
 
 In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.21 found the bug before
-the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects.
+the fix and stayed quiet after it. Watching has not changed since. `tests/healthy.sh` repeats the runs on healthy projects.
+
+`--read` was measured on its own. In 65 projects that we had never looked at, picked by a fixed rule, it reported 13 names. 11 of them are wrong for Linux, two were false alarms in
+one text file. Two earlier groups had too many false alarms, 6 in 71 projects and 4 in 72, so we changed the rules after each of them. In 19 games we gave 798 files whose names stand in some text another first letter, and 777 were
+reported. We did not try `--read` on the seven known bugs above.
 
 ## License
 
