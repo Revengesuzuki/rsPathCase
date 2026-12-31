@@ -97,7 +97,8 @@ static std::vector<std::pair<size_t, size_t>> commentParts(const std::string& li
       else if (line[i] == quoted) quoted = 0;
       continue;
     }
-    if (at(i, open)) { inBlock = true; from = i; i += open.size() - 1; continue; }
+    // The "/\/*$/" of JavaScript opens none.
+    if (at(i, open) && (i == 0 || line[i - 1] != '\\')) { inBlock = true; from = i; i += open.size() - 1; continue; }
     if (windows ? start && (foldCase(line.substr(i, 4)) == first || at(i, second)) : at(i, first) || at(i, second)) {
       // "a#b" and "http://x" are no comments, and neither is the "--x" of a decrement.
       if (start || blank(line[i - 1]) || oneOf(std::string(1, line[i - 1]), {";", "{", "}", ")", ","})) {
