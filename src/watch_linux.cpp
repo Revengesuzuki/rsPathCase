@@ -227,6 +227,18 @@ bool writeMemory(pid_t pid, unsigned long at, const std::string& bytes) {
   return ok;
 }
 
+// Memory that a file or another process shares. A name corrected there would be in that file until the call is over, and for good if
+// we are killed before that.
+bool isShared(pid_t pid, unsigned long at) {
+  std::ifstream maps("/proc/" + std::to_string(pid) + "/maps");
+  unsigned long from = 0, to = 0;
+  char dash = 0;
+  std::string rights;
+  for (std::string rest; maps >> std::hex >> from >> dash >> to >> rights && std::getline(maps, rest);)
+    if (at >= from && at < to) return rights.size() < 4 || rights[3] == 's';
+  return true;
+}
+
 std::string readLink(const std::string& p) {
   char buf[4096];
   ssize_t n = readlink(p.c_str(), buf, sizeof buf);
@@ -515,7 +527,7 @@ void Tracer::ask(pid_t tid, const Group& g, Request& q, int dir, const std::stri
   size_t start = belowProc(tid, raw, folder);   // "/proc/self/cwd" is not in the real name
   if (!start && raw[0] == '/' && q.path != raw) real = disk_.theOtherWay(real);
   std::string old = raw.substr(start), fixed = respell(old, real);
-  if (fixed.empty() || !writeMemory(tid, at + start, fixed)) return;
+  if (fixed.empty() || isShared(tid, at + start) || !writeMemory(tid, at + start, fixed)) return;
   if (!q.checkOnly) recorder_.served(q.process);
   task(tid).patches.push_back({at + start, old});
 }
