@@ -1008,6 +1008,21 @@ static void reading() {
   CHECK(says("main.lua", "require('Lib.player') require 'lib.Player' require('lib.player')", {"Lib/player.lua", "lib/Player.lua"}));
   CHECK(says("main.lua", "require('lib.box')", {}));   // init.lua is right, Box.lua does not matter
 
+  // folders that build tools shorten, addresses of WPF, lists for pip
+  CHECK(says("a.js", "import x from '@other/Tree.png'; import z from '~/other/Tree.png'", {"Tree.png"}));
+  CHECK(says("a.js", "import x from '@scope/Tree.png'", {"Tree.png"}) && says("a.js", "import x from '@scope/tree.png'", {}));
+  CHECK(says("a.js", "import x from '@types/Config.h'", {}));
+  // WPF finds its resources in any case and runs on Windows only. Avalonia does neither.
+  CHECK(says("a.xaml", "<Image Source=\"pack://application:,,,/assets/Hero.png\"/>", {}) && says("a.axaml", "<Image Source=\"avares://Tool/assets/Hero.png\"/>", {"assets/Hero.png"}));
+  write("read/reqs/base.txt", "");
+  CHECK(says("reqs/dev.txt", "-r Base.txt\n--constraint=Base.txt", {"Base.txt"}) && says("dev.txt", "-r reqs/Base.txt # x", {"reqs/Base.txt"}) && says("dev.txt", "use -r Base.txt", {}));
+  fs::remove_all(gRoot / "read/reqs");
+  // running text in a .txt file
+  write("read/a.txt", "This part has the files, src/Config.h, that nobody needs any more.\n");
+  CHECK(look().findings.size() == 1 && look().findings[0].note());
+  fs::remove(gRoot / "read/a.txt");
+  CHECK(says("a.txt", "door, assets/Hero.png, 3, 4", {"assets/Hero.png"}));
+
   // notes: nothing opens a file under that name there
   auto note = [&](const std::string& file, const std::string& text, const std::string& why) {
     write("read/" + file, text);
@@ -1156,6 +1171,22 @@ static void patches() {
 #endif
   // what we wrote ourselves is not read
   CHECK(patch("old.patch", kPatchStart + " \n-'Hero.png'\n").files == 6 && patch("old.json", asJson(r, false)).files == 6 && patch("other.json", "{\n  \"version\": \"1\", \"x\": \"Hero.png\"}").findings.size() == 1);
+  // git settings that make "git apply" do more, or refuse. We read them, git is not started.
+  write("patch/.git/config", "[core]\n\tautocrlf = true ; x\n");
+  r = patch("a.py", "'Hero.png'\n");
+  CHECK(r.gitNotes.size() == 1 && has(asText(r, false, "p"), "core.autocrlf or eol gives Windows line ends to 1 file") && has(asJson(r, false, true), "core.autocrlf or eol"));
+  CHECK(patch("a.py", "'Hero.png'\r\n").gitNotes.empty() && patch("a.py", "'hero.png'\n").gitNotes.empty());
+  write("patch/.git/config", "[core]\n\tautocrlf = input\n[other]\n autocrlf = true\n");
+  CHECK(patch("a.py", "'Hero.png'\n").gitNotes.empty());
+  write("patch/.gitattributes", "# x\n*.py text eol=crlf\n*.rc working-tree-encoding=UTF-16LE-BOM eol=lf\nsub/*.rc -working-tree-encoding\n");
+  CHECK(patch("a.py", "'Hero.png'\n").gitNotes.size() == 1 && patch("a.js", "'Hero.png'\n").gitNotes.empty() && patch("sub/a.py", "a\r\n'Hero.png'\n").gitNotes.size() == 1);
+  // git would refuse the whole patch because of this file, so it is not in there
+  const std::string wide("\xff\xfe'\0H\0e\0r\0o\0.\0p\0n\0g\0'\0", 22);
+  r = patch("a.rc", wide);
+  CHECK(r.patch.empty() && !r.patchedNames && !r.findings[0].places[0].patched && r.gitNotes.size() == 1 && has(r.gitNotes[0], "working-tree-encoding") && has(r.gitNotes[0], "a.rc"));
+  CHECK(!patch("sub/a.rc", wide).patch.empty());
+  write("patch/sub/.gitattributes", "*.rc working-tree-encoding=UTF-16\n");
+  CHECK(patch("sub/a.rc", wide).patch.empty());
   fs::remove_all(gRoot / "patch");
 }
 
