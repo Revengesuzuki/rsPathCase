@@ -931,6 +931,52 @@ that watches programs is the one of 0.3.21.
 180,000 random files with address and undefined-behaviour checks: no error. The slowest project had 15,660 text files and took 6.5 seconds.
 `tests/read.sh` repeats 64 projects of the fourth group.
 
+## `--patch` on real projects, 2.0.0: what we will measure
+
+Written before the code ran on any project.
+
+- Projects: the 19 games of the list `games` in `tests/healthy.sh` and the 64 projects of `tests/read.sh`, at the commits named there. Only downloaded, nothing of them is started.
+- As they are: `--read --patch` on every project. If there is a patch, `git apply` has to take it.
+- Renamed files: a script that uses nothing of our code gives every picture, sound, font, model and data file whose name some text has another first letter on the disk. In a second round it
+  gives folders another first letter instead. Then `--read --patch`, `git apply`, and `--read` again.
+- After `git apply`, every place that the report called corrected has to be right, and the second `--read` may only show what the first one had said is not in the patch.
+- The script compares every file byte by byte with the one before. Sizes stay the same, every byte that differs is a letter in its other case, and it belongs to the name of something that
+  was renamed or that was already reported without our renaming. One other difference and `--patch` does not come out.
+- At least 9 in 10 of the reported mismatches have to be in the patch. What is left out has to say why.
+- Hard texts, made by hand: Windows and mixed line ends, UTF-16 in both byte orders, UTF-8 with a mark at the start, no line end at the end, one very long line, spaces, quotes, letters outside A to Z
+  and control characters in the name of the text file, a project in a folder of a repository and one in no repository, and `core.autocrlf` switched on.
+
+## `--patch` on real projects: what came out
+
+| Round | Projects | Renamed | Mismatches | Lines | In the patch | Files changed |
+|---|--:|--:|--:|--:|--:|--:|
+| as they are | 83 | 0 | 18 | 34 | 34 | 21 |
+| files with another first letter | 83 | 2,472 | 2,139 | 3,421 | 3,418 | 908 |
+| folders with another first letter | 83 | 2,225 | 5,852 | 10,934 | 10,932 | 2,132 |
+
+- `git apply` took every patch. No size changed, every other byte is a letter in its other case, and all of them belong to a renamed name or to one that was wrong before.
+- The five lines that are left out fit two files that are spelled differently. The report says so. The second `--read` showed these and nothing else.
+- The same three rounds on the ten Gradle projects of the list `games`, which the rule did not ask for, left nothing out.
+- The patch says what `--read` believes. Where `--read` has a false alarm, the correction is wrong too, so read the patch. We did not build or start the projects afterwards.
+- The findings of `--read` on all 93 projects are the same as those of 1.0.0, letter for letter.
+
+Hard texts: all kinds of the rule passed, except where git itself changes more:
+
+- `core.autocrlf=true` or an attribute `eol=crlf`: git writes Windows line ends into a changed file that had others, as it does on every checkout.
+- `apply.whitespace=fix` or `error`: blanks at the end of a corrected line are cut or refused. So the command that we print has `--whitespace=nowarn`.
+- An attribute `working-tree-encoding`: git turns the file into UTF-8 before it compares, and the patch does not fit. Nothing is changed then.
+- `git apply` writes a changed file anew. The executable bit stays, `0600` and `0444` become the usual rights.
+
+760 random projects with 40 hard files each, 194,093 corrections: git took every patch, only letters had changed, the second `--read` was quiet. 60 more with address and undefined-behaviour
+checks, 15,218 corrections: no error.
+
+Decisions:
+
+- The patch has no `diff --git` lines. With them git reads the names from the top of the repository, and in a subfolder it skips what does not fit without a word and says that all is well.
+  Without them it counts from the folder where it is started. `-p1` keeps it from guessing how many folders to drop.
+- An existing empty file is not replaced, unlike with `--json`, because an empty `__init__.py` is part of a project. A link is not followed either.
+- When nothing is to be corrected the file is still written, with its first line only. An older patch would otherwise stay and look like a new one.
+
 ## What the audits for 0.3.21 found
 
 There were four, each with a build of its own. The last one comes first here. The fourth build is what came out as 0.3.21.

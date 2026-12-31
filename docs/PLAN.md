@@ -64,24 +64,36 @@ The workflows for Linux and Windows, `tests/harmless.sh`, the files of the relea
 
 ## 2.0.0: a patch that corrects the names
 
-Nothing of this is written yet. `--read` says where a wrong name stands, and then somebody has to go through every line. 2.0.0 writes these corrections as a patch:
-`rspathcase --read --patch FILE`, to be read and then applied with `git apply`.
+Out since 31 December 2026 as `rspathcase --read --patch FILE`.
 
-- The tool still changes no file of the project. The patch is a new file, and like `--json` it replaces nothing but an older one of its own.
-- Only mismatches with one possible answer go in. No notes, nothing that two files would fit, no name that is put together from two strings unless each wrong part stands in one of them.
+`--read` says where a wrong name stands, and then somebody has to go through every line. 2.0.0 writes these corrections as a patch, to be read and then applied with `git apply`.
+
+- The tool still changes no file of the project. The patch is a new file and replaces nothing but an older one of its own.
+- Only mismatches with one possible spelling go in. No notes, and no name whose wrong letters stand nowhere in the line.
 - Line ends, encodings and everything else on the line stay as they are.
-- godot-refcheck repairs such names in Godot projects, in place. We found nobody who does it for other projects, after one search on 31 December 2026. Look again before writing it.
-- To measure, with the rule written down before the first run: the renamed files of the games. After `git apply` every renamed file has to be found again, `--read` has to be quiet,
-  and nothing but the names may differ from the original.
+- We looked again on 31 December 2026, with two more searches. godot-refcheck repairs such names in Godot projects, in place. The Spring engine has a script of twelve lines for its own
+  `#include` lines, also in place. git-unite corrects the names in git's index and touches no text. We found nobody who does it for text files in general.
+- `docs/NOTES.md` has the rule for the measurement, written before the first run, and what came out.
 
-## 3.0.0: Linux on ARM
+## 3.0.0: finished packages
 
-Nothing of this is written yet either. A Raspberry Pi, an ARM server and GitHub's `ubuntu-24.04-arm` cannot run the tool today. 3.0.0 watches programs there as well.
+Nothing of this is written yet. The first idea was Linux on ARM. That is the same tool on one more machine, so it comes with a small number.
+
+A game is not shipped as a folder. It is a `.love`, a `.zip`, a `.jar` or a `.pck`, and names inside such a file are compared letter by letter on every system, on Windows too. The README still says
+that the tool cannot see in there. 3.0.0 would look into a finished package without unpacking it to the disk.
+
+- To try first, because it may turn out to be no more than `--read` with another way in: ten real packages. If looking into them shows nothing that `--read` on the source does not show, we take another
+  large feature and write down why.
+- Limits for size, number of files and how far something may unpack, because a package may be made to fill the memory.
+- The number 3.0.0 is taken by a release of 31 December 2026 that 0.3.21 replaced. It can only be used once that release and its tag are gone.
+
+## Linux on ARM, with a small number
+
+A Raspberry Pi, an ARM server and GitHub's `ubuntu-24.04-arm` cannot run the tool today.
 
 - GitHub's machines with ARM are free for public repositories, so we can test it without owning one.
 - What differs: the numbers of the calls, no old calls such as `open` and `stat`, and how a program's registers are read and written.
 - It gets the same tests, the lists of healthy projects, and a file of its own on the release page.
-- The number 3.0.0 is taken by a release of 31 December 2026 that 0.3.21 replaced. It can only be used once that release and its tag are gone.
 
 ## The job
 
