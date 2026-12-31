@@ -856,6 +856,25 @@ empty one. Only such files were renamed.
 livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
 mismatches.
 
+## What the audits for 3.0.0 found
+
+The first one looked for harm to the user's files and computer. It found four things. The first three have a test that failed before the change, and the
+first two went into 0.3.20.
+
+- `--keep-going` wrote the real name into memory that belonged to a file of the user. "Decisions" has the numbers.
+- On Windows an argument with `&` started a second command when the program was a script.
+- `rspathcase --json ./game --level 2`, with the file forgotten, wrote the report over the game. Now `--json` replaces an empty file or an older report only.
+- `tests/healthy.sh` deleted a folder `flask` in the folder that it was given, whoever had made it. It wants a new folder now, or one of its own.
+
+What came out clean, on Ubuntu 24.04 with Linux 6.8 in an emulated machine:
+
+- Names of 4095 letters, broken UTF-8, line breaks, terminal codes and `::error::` in names: no crash, valid JSON, and none of it reached the terminal.
+- No project folder, a file instead of one, a deleted current folder, a full disk under `--json`, no command, a command that is a folder: exit code 2 and a reason.
+- A program that maps its list of names, killed with the tool at 25 random moments: the list and its time stamp stayed the same.
+- 48,000 random runs of 60 requests each through the judging and the reports, built with AddressSanitizer and UndefinedBehaviorSanitizer: nothing.
+
+Two checks of `test_cli` fail in that machine, because it is about twenty times slower than a real one. They pass on GitHub's.
+
 ## What the audit for 0.3.20 found
 
 Three commands that 0.3.19 still reported, although nothing goes wrong on Linux. Each has a test that failed before the change.
