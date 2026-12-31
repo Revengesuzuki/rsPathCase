@@ -45,7 +45,7 @@ mismatch  asked for  Save.dat
 rspathcase: 1 mismatch (7 requests under /home/me/game)
 ```
 
-It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem.
+It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem. From 2.1.0 on, Linux may also run on ARM, as on a Raspberry Pi with a 64-bit system.
 
 ## Look without running
 
@@ -201,7 +201,7 @@ no other project file in between. `--keep-going` reports the opens among these.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there. It also does when `/proc` is missing or shows the
   processes of another namespace, as after `unshare -p` without `--mount-proc`.
 
-There is no macOS version. We have not tried it on a Steam Deck, on ARM, on Linux systems other than Ubuntu 24.04 and
+There is no macOS version. We have not tried it on a Steam Deck, on a Raspberry Pi itself, on Windows for ARM, on Linux systems other than Ubuntu 24.04 and
 Alpine 3.25, or on any Windows but GitHub's `windows-2025` machine.
 
 ## What it changes for your program

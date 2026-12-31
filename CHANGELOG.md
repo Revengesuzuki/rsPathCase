@@ -2,6 +2,11 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 2.1.0, not released yet
+
+New: Linux on 64-bit ARM, such as a Raspberry Pi with a 64-bit system, an ARM server or GitHub's `ubuntu-24.04-arm`. It does the same there, `--keep-going` included, and the release page
+gets a file for it. Programs for 32-bit ARM are not watched, and the report says so.
+
 ## 2.0.0, not released yet
 
 New: `rspathcase --read --patch FILE` writes the corrections as a patch for `git apply`. Until now somebody had to go through every line of the report by hand.
