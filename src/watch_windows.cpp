@@ -98,10 +98,10 @@ std::string narrow(const std::wstring& w) {
   return s;
 }
 
-// Quotes one argument the way the C runtime takes it apart again.
+// Quotes one argument the way the C runtime takes it apart again. The signs of cmd.exe get quotes too, for "cmd /c".
 void addArgument(std::wstring& line, const std::wstring& a) {
   if (!line.empty()) line += L' ';
-  if (!a.empty() && a.find_first_of(L" \t\n\v\"") == std::wstring::npos) { line += a; return; }
+  if (!a.empty() && a.find_first_of(L" \t\n\v\"&|<>^") == std::wstring::npos) { line += a; return; }
   line += L'"';
   size_t slashes = 0;
   for (wchar_t c : a) {
@@ -112,6 +112,31 @@ void addArgument(std::wstring& line, const std::wstring& a) {
   }
   line.append(slashes * 2, L'\\');
   line += L'"';
+}
+
+// The same for a script. cmd.exe reads that line first: "&" would start another command, and "%NAME%" become something else. In
+// quotes only "%" still counts, and "%cd:~,%" is always empty, so the sign before it stays alone.
+void addForScript(std::wstring& line, const std::wstring& a) {
+  if (!line.empty()) line += L' ';
+  bool plain = !a.empty() && std::all_of(a.begin(), a.end(), [](wchar_t c) {
+    return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || wcschr(L"#$*+-./:?@\\_", c);
+  });
+  if (plain) { line += a; return; }
+  line += L'"';
+  size_t slashes = 0;
+  for (wchar_t c : a) {
+    if (c == L'"') line.append(slashes, L'\\') += L'"';   // two quotes for one, so that cmd.exe counts right as well
+    if (c == L'%') line += L"%%cd:~,";
+    slashes = c == L'\\' ? slashes + 1 : 0;
+    line += c;
+  }
+  line.append(slashes, L'\\') += L'"';
+}
+
+bool isScript(std::wstring name) {
+  while (!name.empty() && (name.back() == L' ' || name.back() == L'.')) name.pop_back();
+  std::string end = foldCase(narrow(name.substr(name.size() - std::min<size_t>(name.size(), 4))));
+  return end == ".cmd" || end == ".bat";
 }
 
 std::string systemError(DWORD code) {
@@ -631,7 +656,8 @@ bool onlyForDebuggers(const EXCEPTION_RECORD& x) {
 // Windows finds a program without its ".exe", but not a script such as npm.cmd. Shells do. Next to it there may be a file without
 // an ending, for other systems.
 std::wstring scriptFor(const std::wstring& command) {
-  for (const wchar_t* ending : {L".bat", L".cmd"}) {
+  for (const wchar_t* ending : {L"", L".bat", L".cmd"}) {
+    if (!*ending && !isScript(command)) continue;
     std::wstring found(32768, L'\0');
     DWORD n = SearchPathW(nullptr, (command + ending).c_str(), nullptr, (DWORD)found.size(), found.data(), nullptr);
     if (n && n < found.size()) return found.substr(0, n);
@@ -642,10 +668,10 @@ std::wstring scriptFor(const std::wstring& command) {
 BOOL WINAPI ignoreCtrl(DWORD type) { return type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT; }
 
 WatchResult Debugger::run() {
-  auto lineFor = [this](const std::wstring& program) {
+  auto lineFor = [this](const std::wstring& program, void (*add)(std::wstring&, const std::wstring&)) {
     std::wstring line;
-    addArgument(line, program);
-    for (size_t i = 1; i < options_.command.size(); ++i) addArgument(line, wide(options_.command[i]));
+    add(line, program);
+    for (size_t i = 1; i < options_.command.size(); ++i) add(line, wide(options_.command[i]));
     return line;
   };
   STARTUPINFOW si{};
@@ -658,15 +684,26 @@ WatchResult Debugger::run() {
   std::error_code ec;
   auto folder = spelledOnDisk(std::filesystem::current_path(ec));
   rememberListeners(outside_);
-  auto start = [&](std::wstring line) {
-    return CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, DEBUG_PROCESS, nullptr, folder.empty() ? nullptr : folder.c_str(),
+  auto start = [&](std::wstring line, const wchar_t* with = nullptr) {
+    return CreateProcessW(with, line.data(), nullptr, nullptr, TRUE, DEBUG_PROCESS, nullptr, folder.empty() ? nullptr : folder.c_str(),
                           &si, &pi);
   };
   std::wstring program = wide(options_.command[0]);
-  if (!start(lineFor(program))) {
-    DWORD why = GetLastError();
-    std::wstring script = scriptFor(program);
-    if (script.empty() || !start(lineFor(script))) {
+  bool started = !isScript(program) && start(lineFor(program, addArgument));
+  if (!started) {
+    DWORD why = isScript(program) ? ERROR_FILE_NOT_FOUND : GetLastError();
+    if (std::wstring script = scriptFor(program); !script.empty()) {
+      std::wstring line = lineFor(script, addForScript), shell(MAX_PATH, L'\0');
+      if (line.find_first_of(L"\r\n") != std::wstring::npos) {
+        result_.error = "cannot start " + options_.command[0] + ": a script cannot get an argument with a line break";
+        return result_;
+      }
+      shell.resize(GetSystemDirectoryW(shell.data(), MAX_PATH));
+      shell += L"\\cmd.exe";
+      started = start(L"cmd.exe /e:on /v:off /s /c \"" + line + L"\"", shell.c_str());
+      why = GetLastError();
+    }
+    if (!started) {
       result_.error = "cannot start " + options_.command[0] + ": " + systemError(why);
       return result_;
     }
