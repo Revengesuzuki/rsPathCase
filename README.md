@@ -93,7 +93,7 @@ machine needs a compiler; `ubuntu-24.04` and `windows-2025` have one.
 
 | Code | Meaning |
 |--:|---|
-| 0 | the run ended normally and no wrong name was seen |
+| 0 | the run ended normally or at your `--time-limit`, and no wrong name was seen |
 | 1 | at least one wrong name |
 | 2 | the command or the tool could not start |
 | 3 | no wrong name was seen, but the program failed or part of it could not be watched |

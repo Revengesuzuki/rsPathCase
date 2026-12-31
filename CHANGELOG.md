@@ -2,7 +2,7 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
-## 3.0.0
+## 3.0.0, 31 December
 
 The number is this high so that 20 projects of the same author carry the same one. Only `--json` is stricter than in 0.3.
 
