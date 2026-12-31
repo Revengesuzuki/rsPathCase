@@ -115,20 +115,20 @@ jobs:
           run: cat written/hero.png > ran.txt
           patch: names.patch
       - name: A file with another name than the command asks for
-        run: mkdir renamed; echo x > renamed/Door_1.ogg
+        run: mkdir renamed; echo x > "renamed/G"ate_7.ogg   # in two pieces, because this text belongs to the repository too
       - name: The action writes a patch that renames it
         id: rename
         continue-on-error: true
         uses: ./
         with:
           root: renamed
-          run: cat "renamed/door_$((3 - 2)).ogg"
+          run: cat "renamed/gate_$((9 - 2)).ogg"
           patch: rename.patch
       - name: Git renames it, and the command is content
         run: |
           test "${{ steps.rename.outcome }}" = failure
           git apply -p1 --whitespace=nowarn rename.patch
-          build/rspathcase -- cat renamed/door_1.ogg
+          build/rspathcase -- cat renamed/gate_7.ogg
       - name: The action needs something to do
         id: nothing
         continue-on-error: true
