@@ -429,6 +429,18 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 2 && has(o.text, "not a folder"));
   o = ask("open x", "--nope");
   SEE(o, o.code == 2 && has(o.text, "unknown option --nope") && has(o.text, "usage"));
+  // a file of the user is no report, and an older report is
+  for (const char* text : {"#!/bin/sh\n", "{\n  \"name\": \"game\"\n}\n", "{"}) {
+    std::ofstream("game", std::ios::binary) << text;
+    o = ask("open Assets/hero.png", "--json game");
+    SEE(o, o.code == 2 && slurp("game") == text && !has(o.program, "yes") && has(o.text, "game is there already"));
+  }
+  std::ofstream("game", std::ios::binary | std::ios::trunc).close();
+  for (int i = 0; i < 2; ++i) {
+    o = ask("open Assets/hero.png", "--json game");
+    SEE(o, o.code == 0 && has(slurp("game"), "\"exit_code\": 0"));
+  }
+  fs::remove("game");
   o = ask("open Assets/hero.png", "--json nowhere/x.json");   // said before the program runs
   SEE(o, o.code == 2 && has(o.text, "cannot write nowhere/x.json") && o.program.empty());
 #ifdef __linux__

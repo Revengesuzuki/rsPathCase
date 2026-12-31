@@ -7,13 +7,18 @@
 # with the program in OLD if that is set. Each of these runs starts from the folder as the setup left it.
 # LIMIT=240 stops every project after that many seconds, whatever the list says.
 # SETUP_LIMIT=900 gives each setup that long. Compiling gems on Windows needs it.
-# WORKDIR gets table.md and details.txt. Running it again with the same WORKDIR starts from the setup, because a build that is
+# WORKDIR has to be new, or one that an earlier run made. It gets table.md and details.txt. Running it again with the same WORKDIR starts from the setup, because a build that is
 # there already would have nothing left to ask for.
 # Needs git, cmake, ninja, python, node, cargo, go, ruby, dotnet and maven for the full list, and for "systems" also php,
 # composer, a JDK, autoconf, automake, libtool and make. "games" needs python, LÖVE 11.5, a JDK and a screen with OpenGL, for
 # which Xvfb is enough. http-foundation needs PHP 8.4.
 set -u
-tool=$(realpath "$1"); mkdir -p "$2"; work=$(realpath "$2"); shift 2
+mkdir -p "$2" || exit 2
+if [ ! -e "$2/.rspathcase" ] && [ -n "$(ls -A "$2")" ]; then
+  echo "$2 is not empty. The folders of the projects are deleted and made again in there, so take a new one." >&2; exit 2
+fi
+touch "$2/.rspathcase"
+tool=$(realpath "$1"); work=$(realpath "$2"); shift 2
 wanted=" $* "
 export PIP_BREAK_SYSTEM_PACKAGES=1 PIP_DISABLE_PIP_VERSION_CHECK=1 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null
 export CI=1 GIT_TERMINAL_PROMPT=0 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
