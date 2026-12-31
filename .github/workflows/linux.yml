@@ -108,6 +108,7 @@ jobs:
           read: true
           root: written
           run: cat written/hero.png > ran.txt
+          patch: names.patch
       - name: The action needs something to do
         id: nothing
         continue-on-error: true
@@ -122,4 +123,5 @@ jobs:
       - name: Check that the four failed
         run: |
           test "${{ steps.wrong.outcome }} ${{ steps.unknown.outcome }} ${{ steps.read.outcome }} ${{ steps.nothing.outcome }}" = "failure failure failure failure"
+          (cd written && git apply -p1 --whitespace=nowarn ../names.patch); grep "load('hero.png')" written/game.py
           test -s ran.txt; grep '"mode": "read"' read.json
