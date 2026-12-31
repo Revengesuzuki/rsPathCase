@@ -2,6 +2,23 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 3.0.0, not released yet
+
+New: `rspathcase --patch FILE -- command` writes a patch that gives files the names under which the run asked for them. That helps where no text holds the wrong name, because the program puts it together
+out of pieces such as `drop_` and a number.
+
+- The tool renames nothing itself. The patch is for `git apply`, on Windows for `git apply --cached`.
+- A file stays out when the run used two names for it, when a text or a link names it as it is on the disk, when a file next to it belongs to the old name, or when the way there differs in a folder. So do
+  program code and files without an ending. The report and `--json` say why.
+- In the action `patch` now works with `run` alone.
+
+In 14 games with renamed files 292 of 324 files got their old name back, none got a wrong one, and nothing else changed.
+
+## 2.1.0, not released yet
+
+New: Linux on 64-bit ARM, such as a Raspberry Pi with a 64-bit system, an ARM server or GitHub's `ubuntu-24.04-arm`. It does the same there, `--keep-going` included, and the release page
+gets a file for it. Programs for 32-bit ARM are not watched, and the report says so.
+
 ## 2.0.0, not released yet
 
 New: `rspathcase --read --patch FILE` writes the corrections as a patch for `git apply`. Until now somebody had to go through every line of the report by hand.
@@ -11,7 +28,7 @@ New: `rspathcase --read --patch FILE` writes the corrections as a patch for `git
 - Notes stay out, and so does a name that fits files with different spellings. The report and `--json` say what is not in the patch.
 - The action has a new input `patch`.
 - `--read` no longer reads the reports and patches that the tool wrote into the project earlier. They repeat the wrong names.
-- With `--patch` the report warns when `core.autocrlf` or an `eol` attribute will make git change line ends too. Names in files with a `working-tree-encoding` attribute stay out of the patch.
+- With `--patch` the report warns when `core.autocrlf` or an `eol` attribute will make git change line ends too. Names in files that git changes before it compares, because of a `working-tree-encoding`, a filter such as Git LFS or `ident`, stay out of the patch.
 - `--read` understands `@assets/Hero.png`, `avares://Tool/Assets/Hero.png` and `-r base.txt`. Names between commas in the running text of a `.txt` file are notes now.
 
 In 83 projects with renamed files and folders 14,350 of 14,355 wrong lines were corrected, and nothing else changed. The findings of `--read` are the same as in 1.0.0, and watching a program works as before.

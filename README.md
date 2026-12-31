@@ -45,7 +45,7 @@ mismatch  asked for  Save.dat
 rspathcase: 1 mismatch (7 requests under /home/me/game)
 ```
 
-It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem.
+It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem. From 2.1.0 on, Linux may also run on ARM, as on a Raspberry Pi with a 64-bit system.
 
 ## Look without running
 
@@ -90,8 +90,35 @@ a name that fits two files with different spellings, such as `tree.png` next to 
 exists already and is not an older patch of the tool, it stops and leaves the file alone.
 
 `git apply` works without a repository too. It writes the files anew, so your git settings count: with `core.autocrlf` or an `eol` attribute git may
-also turn the line ends of these files into the kind you asked for, and the report warns you when that will happen. A file that only you could read gets the usual rights. Git would
-refuse the whole patch because of a text file with a `working-tree-encoding` attribute, so names in such files stay out and the report names the files.
+also turn the line ends of these files into the kind you asked for, and the report warns you when that will happen. A file that only you could read gets the usual rights. One
+text file that git changes before it compares can make it refuse the whole patch. These are files with a `working-tree-encoding`, a filter such as Git LFS, or `$Id$` and the attribute
+`ident`. Names in there stay out, and the report names the files.
+
+## Or let it rename the files
+
+This part is new in 3.0.0, which is not released yet.
+
+Some names stand in no text, because the program puts them together out of `drop_` and a number. Then there is no line to correct, but the run shows under which name the program wants each file.
+With `--patch` a run writes a patch that gives the files these names. Again you read it, and git applies it:
+
+```console
+$ rspathcase --keep-going --patch names.patch -- python3 rain.py
+
+mismatch  asked for  sounds/drop_1.ogg
+          on disk    sounds/Drop_1.ogg
+          openat by python3, 1 time
+rspathcase: 1 mismatch (7 requests under /home/me/rain)
+rspathcase: 1 file gets its new name in names.patch
+rspathcase: read it, then run in /home/me/rain: git apply -p1 --whitespace=nowarn names.patch
+$ git apply -p1 --whitespace=nowarn names.patch
+```
+
+A file stays as it is when anything speaks for its old name, and the report says what: the run asked for it under two names, a text or a link of the project names it as it is on the disk, even without the
+ending, or another file such as `Drop_1.ogg.import` belongs to it. Folders, program code and files without an ending are never renamed. The run says nothing about parts of the program that it did not
+reach, so start the program again afterwards.
+
+On Windows `git apply` refuses to change only the case of a name. There the report prints `git apply --cached -p1 names.patch`, which needs a repository. It corrects the names in what you commit. The
+files on your own disk keep their letters, and Windows opens them either way.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
@@ -154,6 +181,8 @@ With `read: true` it also looks through your files, and the mark stands at the l
 
 From 2.0.0 on, add `patch: names.patch` and the corrections are in that file after the step, for example for `actions/upload-artifact`.
 
+From 3.0.0 on, `patch` also works with `run` alone, and then it renames files.
+
 [rsPathCase-example](https://github.com/Revengesuzuki/rsPathCase-example) is a small game with two wrong names. Its workflow uses both ways, and its runs show what the
 report looks like.
 
@@ -200,7 +229,7 @@ no other project file in between. `--keep-going` reports the opens among these.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there. It also does when `/proc` is missing or shows the
   processes of another namespace, as after `unshare -p` without `--mount-proc`.
 
-There is no macOS version. We have not tried it on a Steam Deck, on ARM, on Linux systems other than Ubuntu 24.04 and
+There is no macOS version. We have not tried it on a Steam Deck, on a Raspberry Pi itself, on Windows for ARM, on Linux systems other than Ubuntu 24.04 and
 Alpine 3.25, or on any Windows but GitHub's `windows-2025` machine.
 
 ## What it changes for your program
