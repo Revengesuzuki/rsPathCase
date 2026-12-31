@@ -5,7 +5,7 @@ Measured from 25 to 31 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.20 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 3.0.1 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -856,6 +856,36 @@ empty one. Only such files were renamed.
 livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
 mismatches.
 
+## What the audit for 3.0.1 found
+
+First what 3.0.0 had left out.
+
+- The seven known bugs, with 3.0.1, and with 3.0.0 also by the slower method for old kernels: the counts of the table at the top.
+- Windows, one run with the release files of 3.0.0 and 60 seconds for each project: python-dotenv, tenacity, jc, pdm, i18next, react-cosmos, node-glob,
+  jsoncpp, sourcegit, CAP, dlss-swapper, php-code-coverage, cakephp, gorush, alertmanager, traccar, PeerBanHelper, PyShooter and Pack. All 19 count:
+  2,979,545 requests, 2,455,366 of them inside the projects, 0 mismatches and 829 notes with the same reasons as before. Five ended with an error of their own.
+- Linux, the lists `picked`, `systems`, `games`, `names` and `inside` with 60 seconds for each project, the first with 3.0.0 and the others with 3.0.1
+  before its last fix, which only refuses to start. 82 projects count: 10,184,237 requests, 2,296,478 of them inside the projects, 0 mismatches and 16 notes.
+  28 ended with an error of their own. 26 setups failed, most for want of .NET, another Java, or a file that could not be downloaded.
+
+Then we looked at how the tool itself is started. This found three mistakes, all on Linux. Each has a test that failed before the fix.
+
+- `server & exec rspathcase -- ./test`: the shell becomes the tool, and the server is its child. The tool waited until it had no child left, so it
+  waited for the server, and `--time-limit` did not end that. `bash -c` does the same without `exec` when the tool is its last command. With
+  `--json >(cat)` both waited for each other for good. Now the run is over when no watched process is left, and what the shell started goes on.
+- The time limit lives on SIGALRM. A signal that is blocked stays blocked through `exec`, and then a program that waited could go on past its limit. The
+  tool opens SIGALRM and SIGTERM for itself now. The program still gets what the caller had set.
+- After `unshare -pf` without `--mount-proc`, or `bwrap --unshare-pid` with the old `/proc`, a number means one process for the kernel and another one in
+  `/proc`. The tool read the folders of strangers, saw nothing in the project and ended with code 0. `--keep-going` writes names through
+  `/proc/PID/mem`, so it could also have written into a stranger. We have not seen that happen. The tool stops with code 2 now. GitHub's machine does
+  not let our test make such a namespace, so it ran only on ours.
+
+What came out clean: SIGCHLD and SIGTERM ignored by the caller, standard input and output closed, 16 open files at most, a `--json` file that may not grow, a stopped child of
+the shell, the tool as process 1 of a namespace with its own `/proc`, and `--json` on a link, a folder, a pipe, `/dev/null` and a foreign JSON file.
+
+Not tried for 3.0.1: the renamed files in games, the lists `sockets`, `asan`, `next`, `extra` and `ruby`, Alpine, a real kernel before 5.19, Windows other
+than GitHub's windows-2025.
+
 ## What the audits for 3.0.0 found
 
 The first one looked for harm to the user's files and computer. It found four things. The first three have a test that failed before the change, and the
@@ -1372,12 +1402,19 @@ slower in the second one, so compare only inside a half.
 | zlib build | 1.8 s | 3.4 s | 2.7 s | 2.7 s |
 | 200,000 checks of a missing file outside the project | 0.04 s | 4.7 s | 0.52 s | 0.49 s |
 
-The first two again with 0.3.18 on 27 December, middle of five and of three. These numbers are in the README:
+The first two again with 0.3.18 on 27 December, middle of five and of three. These numbers were in the README until 3.0.0:
 
 | Job | Without | 0.3.18 | `--keep-going` | ptrace |
 |---|--:|--:|--:|--:|
 | flask tests | 1.58 s | 1.68 s | 1.65 s | 2.25 s |
 | googletest build | 6.18 s | 6.24 s | 6.00 s | |
+
+Again with 3.0.1 on 31 December, middle of five and of three, on a slower machine with the same kernel. These are in the README now:
+
+| Job | Without | 3.0.1 | `--keep-going` | ptrace |
+|---|--:|--:|--:|--:|
+| flask tests | 2.58 s | 2.96 s | 2.83 s | 4.52 s |
+| googletest build | 8.88 s | 9.34 s | 9.93 s | |
 
 0.1.0 stopped the program with ptrace. Since 0.2.0 the kernel hands over the calls (SECCOMP_RET_USER_NOTIF) and wakes us
 on the same core. Without that last flag the new method is as slow as the old one (7.0 s against 7.3 s in a separate
@@ -1482,5 +1519,5 @@ Windows, because the program has the file already.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.
 - What a process that was running before the watch opens is not seen. "Work given to a running daemon" says when the run
   tells you so and when it cannot.
-- 32-bit programs, containers and chroots are not checked. The run says so.
+- 32-bit programs, containers and chroots are not checked. The run says so. A `/proc` of another process namespace ends the run with code 2.
 - Processes left in the background are stopped two seconds after the main program ends.
