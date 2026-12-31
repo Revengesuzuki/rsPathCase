@@ -8,8 +8,8 @@ It is for people who write games, apps or tests on Windows or macOS that also ha
 own command after the `--`:
 
 ```sh
-curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.0.1/rspathcase-3.0.1-linux-x86_64.tar.gz | tar xz
-rspathcase-3.0.1-linux-x86_64/rspathcase -- npm test
+curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.0.2/rspathcase-3.0.2-linux-x86_64.tar.gz | tar xz
+rspathcase-3.0.2-linux-x86_64/rspathcase -- npm test
 ```
 
 For Windows there is a zip on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
@@ -57,8 +57,8 @@ The [release page](https://github.com/Revengesuzuki/rsPathCase/releases) has the
 for your system and start `./rspathcase` in that folder, or put it on your `PATH`. The Linux file needs no libraries. We
 ran it on Ubuntu 24.04 and Alpine 3.25. The Windows file is not signed, so Windows may ask before it starts it.
 
-To build it yourself you need CMake 3.20 and a C++20 compiler. We build it with GCC 13 on Ubuntu 24.04 and with Visual
-Studio on GitHub's `windows-2025` machine. There is nothing else to install.
+To build it yourself you need CMake 3.20 and a C++20 compiler. We build it with GCC 13 on Ubuntu 24.04, GCC 15 on Alpine 3.25
+and Visual Studio on GitHub's `windows-2025` machine. Alpine also needs its package `linux-headers`.
 
 ```sh
 cmake -S . -B build
@@ -89,7 +89,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v3.0.1
+- uses: Revengesuzuki/rsPathCase@v3.0.2
   with:
     run: python3 game.py
 ```
@@ -169,13 +169,13 @@ healthy open-source projects. Some of them stopped at a missing library or a tes
 | Linux | 167 | 9,478,780 | 2 |
 | Windows | 97 | 1,736,439 | 6 |
 | Linux with `--keep-going`, the same projects | 36 | 704,499 | 2 |
-| Linux, the same projects with version 3.0 | 82 | 2,296,478 | 0 |
+| Linux, the same projects with version 3.0 | 130 | 6,904,785 | 1 |
 | Windows, the same projects with versions 0.3.12 to 3.0 | 86 | 4,703,786 | 0 |
 
 They are games, libraries, apps and build tools in Python, JavaScript, Lua, C, C++, Rust, Go, Ruby, PHP, Java, Kotlin and C#. A fixed rule
 picked most of them from GitHub's search, so that we could not choose the easy ones. [docs/NOTES.md](docs/NOTES.md) has every list.
 
-We changed the rules for those ten, and all ten are quiet now. Version 0.3.1 also fixed a false alarm that these runs did
+We changed the rules for those eleven, and all eleven are quiet now. Version 0.3.1 also fixed a false alarm that these runs did
 not show: Python's `pkg_resources` in a virtual environment on Windows.
 
 The games only showed their first screen or their demo, because nobody played them. We also gave 405 of their pictures, sounds and other
@@ -184,7 +184,7 @@ it each of the 15 games met one missing file, reported as a mismatch, and got no
 anyway, all 274 that we renamed in ten of them are reported since 0.3.17. In one more program, which is not in the table, the tool found a
 real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 3.0.1 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 3.0.2 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects.
 
 ## License

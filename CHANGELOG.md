@@ -2,6 +2,12 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 3.0.2, 31 December
+
+- Every `dotnet build` in a folder such as `/home/me/MyApp` was a mismatch on Linux. NuGet asks for the folder it stands in, in small letters, to learn how
+  the disk treats them. That is a note now. It stayed hidden when the way to the project had three or more capital letters.
+- The source did not compile on Alpine, because musl has no type `__ptrace_request`. The program from the release page ran there all along.
+
 ## 3.0.1, 31 December
 
 Three mistakes on Linux, all in the way the tool is started:

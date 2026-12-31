@@ -1297,6 +1297,26 @@ int main(int argc, char** argv) {
   fs::remove("Assets/Song.ogg");
   o = run("", "sh -c 'cat Assets/hero.png; cat Assets/Hero.png; true'");
   SEE(o, o.code == 1);
+
+  // NuGet asks for the folder it stands in, in small letters. The way to the project may be in small letters already.
+  auto small = [](std::string path) {
+    for (char& c : path) c = (char)std::tolower((unsigned char)c);
+    return "\"" + path + "\"";
+  };
+  const std::string sub = (work / "Assets").string();
+  for (const char* options : {"", "--keep-going"}) {
+    o = ask("cd Assets stat \"" + sub + "\" stat " + small(sub), options);
+    SEE(o, o.code == 0 && count(o.json, kNote) == 1 && has(o.program, "assets no"));
+  }
+  fs::create_directories("../MyApp");
+  fs::current_path("../MyApp");
+  o = ask("stat " + small(fs::current_path().string()));   // the project folder itself
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  fs::current_path(work);
+  o = ask("stat \"" + sub + "\" stat \"" + (work / "assets").string() + "\"");   // it stands somewhere else
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  o = ask("cd Assets stat ../assets");
+  SEE(o, o.code == 1 && count(o.json, kBad) == 1);
 #endif
 
   fs::current_path(work.parent_path().parent_path());
