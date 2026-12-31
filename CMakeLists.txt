@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsPathCase VERSION 2.0.0 LANGUAGES CXX)
+project(rsPathCase VERSION 3.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,13 +12,13 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "rsPathCase has to be built as a 64-bit program.")
 elseif(WIN32 AND NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "ARM")   # what Visual Studio builds for
   set(WATCHER src/watch_windows.cpp src/outside_windows.cpp)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|aarch64|arm64)$")
   set(WATCHER src/watch_linux.cpp src/outside_linux.cpp)
 else()
-  message(FATAL_ERROR "rsPathCase runs on 64-bit x86 Linux and Windows only.")
+  message(FATAL_ERROR "rsPathCase runs on Linux (64-bit x86 and ARM) and Windows (64-bit x86) only.")
 endif()
 
-add_library(core STATIC src/disk.cpp src/recorder.cpp src/report.cpp src/options.cpp src/outside.cpp src/read.cpp src/git_rules.cpp ${WATCHER})
+add_library(core STATIC src/disk.cpp src/recorder.cpp src/report.cpp src/options.cpp src/outside.cpp src/read.cpp src/git_rules.cpp src/rename.cpp ${WATCHER})
 target_include_directories(core PUBLIC src)
 if(NOT WIN32)
   find_package(Threads REQUIRED)
