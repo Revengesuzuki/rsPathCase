@@ -61,6 +61,14 @@ jobs:
           echo x > data.json
           "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- npm run hello 2>&1 | tee ../script.txt || true
           grep "^mismatch .* Data.json" ../script.txt
+      - name: Nothing of the user changes
+        shell: bash
+        run: bash tests/harmless.sh build/Release/rspathcase.exe "$RUNNER_TEMP/harmless test"
+      - name: Files with the names of build tools
+        shell: bash
+        run: |
+          echo "no program" > cmake
+          for name in cmake msbuild cl link ninja; do cp "$(cygpath -S)/whoami.exe" "$name.exe"; done
       - name: The action finds nothing in a clean command
         uses: ./
         with:

@@ -58,6 +58,23 @@ jobs:
             "$GITHUB_WORKSPACE/build/rspathcase" -- gradle -q look || code=$?
             test "$code" = 3
           done
+      - name: Nothing of the user changes
+        run: bash tests/harmless.sh build/rspathcase "$RUNNER_TEMP/harmless test"
+      - name: Files and links with the names of build tools
+        run: |
+          printf '#!/bin/sh\ntouch "%s/ran"\nexit 1\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/stranger"
+          chmod +x "$RUNNER_TEMP/stranger"
+          cp "$RUNNER_TEMP/stranger" cmake
+          for name in make ninja c++ cc g++ gcc ar ld; do ln -s "$RUNNER_TEMP/stranger" "$name"; done
+      - name: The action does not mind them
+        uses: ./
+        with:
+          run: cat README.md > /dev/null
+      - name: None of them was started
+        run: |
+          test ! -e "$RUNNER_TEMP/ran"
+          rm cmake make ninja c++ cc g++ gcc ar ld
+          rm -rf "$RUNNER_TEMP/rspathcase"
       - name: The action finds nothing in a clean command, whatever the job sets for its own builds
         uses: ./
         env:
