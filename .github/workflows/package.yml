@@ -16,9 +16,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            system: linux
+            system: linux-x86_64
+          - os: ubuntu-24.04-arm
+            system: linux-aarch64
           - os: windows-2025
-            system: windows
+            system: windows-x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     defaults:
@@ -30,7 +32,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*-${{ matrix.system }}-*"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*-${{ matrix.system }}.*"
           sha256sum -c ./*.sha256
           if [ "$RUNNER_OS" = Windows ]; then 7z x ./*.zip > /dev/null; else tar xzf ./*.tar.gz; fi
           mv rspathcase-*/ unpacked
@@ -77,7 +79,7 @@ jobs:
           same 0 rspathcase -- npm test
           mv ../before.js game.js
       - name: The first two commands of the README
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && runner.arch == 'X64'   # they name the file for that machine
         run: |
           mkdir first; cd first; cp ../project/{package.json,game.js,hero.png} .
           grep -A 1 "^curl " ../unpacked/README.md | tee first.sh
@@ -86,7 +88,7 @@ jobs:
   action:
     strategy:
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     steps:

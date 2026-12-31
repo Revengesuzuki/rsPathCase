@@ -82,6 +82,14 @@ jobs:
         with:
           working-directory: docs
           run: cat Notes.md
+      - name: A file with another name than the command asks for
+        shell: bash
+        run: |
+          mkdir renamed; echo x > "renamed/G"ate_7.ogg; git add renamed   # in two pieces, because this text belongs to the repository too
+          code=0; build/Release/rspathcase.exe --root renamed --patch rename.patch -- python -c "open('renamed/gate_%d.ogg' % 7)" || code=$?
+          test "$code" = 1
+          git apply --cached -p1 rename.patch
+          git ls-files renamed | grep -x "renamed/gate_7.ogg"
       - name: Check that it failed
         shell: bash
         run: test "${{ steps.wrong.outcome }}" = failure
