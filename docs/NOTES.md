@@ -1376,6 +1376,9 @@ Windows, because the program has the file already.
 
 ## Decisions
 
+- `--keep-going` corrects a name in the memory of the program and puts the old letters back when the call is over. In shared memory it does not: when the
+  memory is a file of the user, the file changes with it. A program that waits in `open` for a pipe, killed together with the tool by `kill -9`: in 27 of 40
+  tries the right letters stayed in the file. The program gets no help there, and the report has the name as always.
 - Git, Mercurial and Subversion get no help from `--keep-going`. They keep the names of files themselves, so a wrong one would end up in their records.
 
 - A name that is missing under every spelling goes by without a look on Windows until something of that name appears. All processes of
@@ -1437,6 +1440,8 @@ Windows, because the program has the file already.
 - Windows: a program that only asks for the attributes of a link gets those of the link, so a wrong target stays unseen there.
 - Linux: the path of a socket is not compared when it is given to `sendmsg`. The kernel's filter cannot see whether there is one, so
   every message of every program would have to stop.
+- Linux: with `--keep-going`, a program that waits in `open` for a pipe whose name it got wrong is woken every few milliseconds and asks again. It gets the
+  pipe in the end, but the report counts hundreds of requests for it.
 - Linux: a daemon behind a pipe made with `mkfifo` escapes us when it is busy with something else while the program opens the pipe. We
   would have to hold the program back until the daemon comes, and meanwhile it could not be woken by a signal.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.
