@@ -89,7 +89,7 @@ jobs:
           code=0; build/Release/rspathcase.exe --root renamed --patch rename.patch -- python -c "open('renamed/door_%d.ogg' % 1)" || code=$?
           test "$code" = 1
           git apply --cached -p1 rename.patch
-          git ls-files renamed | tee /dev/stderr | grep -x "renamed/door_1.ogg"
+          git ls-files renamed | grep -x "renamed/door_1.ogg"
       - name: Check that it failed
         shell: bash
         run: test "${{ steps.wrong.outcome }}" = failure
