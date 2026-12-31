@@ -1379,6 +1379,9 @@ Windows, because the program has the file already.
 - `--keep-going` corrects a name in the memory of the program and puts the old letters back when the call is over. In shared memory it does not: when the
   memory is a file of the user, the file changes with it. A program that waits in `open` for a pipe, killed together with the tool by `kill -9`: in 27 of 40
   tries the right letters stayed in the file. The program gets no help there, and the report has the name as always.
+- Windows: a script (`.cmd`, `.bat`) runs in cmd.exe, which reads the whole line before the script does. We start cmd.exe ourselves and write the line in
+  the way that the standard library of Rust does since 2024: quotes around everything unusual, two quotes for one, and `%%cd:~,%` for `%`.
+  The test for it failed on GitHub's Windows machine before the change.
 - Git, Mercurial and Subversion get no help from `--keep-going`. They keep the names of files themselves, so a wrong one would end up in their records.
 
 - A name that is missing under every spelling goes by without a look on Windows until something of that name appears. All processes of
