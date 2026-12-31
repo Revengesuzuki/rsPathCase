@@ -20,6 +20,15 @@ jobs:
         shell: bash
         run: |
           { echo "Tests left out:"; echo; grep -hE "left out|says nothing" build/Testing/Temporary/LastTest.log || echo "- none"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: It builds with musl on Alpine and finds a wrong name there
+        run: |
+          docker run --rm -v "$PWD:/source:ro" alpine:3.25 sh -ec '
+            apk add -q build-base cmake linux-headers
+            cmake -S /source -B /build -DBUILD_TESTING=OFF && cmake --build /build -j"$(nproc)"
+            mkdir /game; cd /game; echo x > hero.png
+            /build/rspathcase -- cat hero.png
+            code=0; /build/rspathcase -- cat Hero.png || code=$?
+            test "$code" = 1'
       - name: A disk that ignores case is refused
         run: |
           truncate -s 32M disk.img
