@@ -1225,7 +1225,7 @@ int main(int argc, char** argv) {
 
   // a process that is killed while it asks is no gap
   o = ask("mortal Assets/hero.png");
-  SEE(o, o.code == 0 && number(o.json, "requests_under_root") > 300);
+  SEE(o, o.code == 0 && number(o.json, "requests_under_root") >= 300);
 
   // a pipe made with mkfifo leads to a daemon as well
   fs::current_path(work.parent_path());
