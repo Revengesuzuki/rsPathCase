@@ -15,15 +15,20 @@ struct Report {
   bool timedOut = false;
   int timeLimit = 0;
   bool keepGoing = false;
+  bool patch = false;                    // --patch was given
+  std::uint64_t renamed = 0;             // files with a new name in there
+  std::vector<std::string> gitNotes;     // what git would do to the patch besides applying it
   ExitCode code = kClean;
 };
+
+std::string endsNote(bool windows, std::uint64_t files);   // git changes line ends
 
 ExitCode codeOf(const ReadResult& r, bool strict);
 
 Report makeReport(const Options& o, const Disk& disk, Recorder& rec, const WatchResult& run);
 // Without control characters, so a name can neither steer the terminal nor start a line that GitHub obeys.
 std::string printable(const std::string& s);
-std::string asText(const Report& r);
+std::string asText(const Report& r, const std::string& patchFile = "");
 std::string asText(const ReadResult& r, bool strict, const std::string& patchFile = "");
 std::string asJson(const Report& r);
 std::string asJson(const ReadResult& r, bool strict, bool patch = false);

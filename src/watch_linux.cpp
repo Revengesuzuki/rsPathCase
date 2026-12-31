@@ -4,6 +4,7 @@
 #include "outside_linux.hpp"
 #include "watch.hpp"
 
+#include <elf.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
@@ -24,6 +25,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -60,8 +62,29 @@ struct Call {
 
 // A call with two paths has two lines, the old name first.
 constexpr Call kCalls[] = {
+#ifdef __x86_64__   // ARM never had these
     {"open", SYS_open, -1, 0, Open, 1},
     {"creat", SYS_creat, -1, 0, Make},
+    {"stat", SYS_stat, -1, 0, Check},
+    {"lstat", SYS_lstat, -1, 0, Check, -1, kNever},
+    {"access", SYS_access, -1, 0, Check},
+    {"readlink", SYS_readlink, -1, 0, Check, -1, kNever},
+    {"mkdir", SYS_mkdir, -1, 0, Make, -1, kNever},
+    {"rename", SYS_rename, -1, 0, Open, -1, kNever},
+    {"rename", SYS_rename, -1, 1, Rename, -1, kNever},
+    {"link", SYS_link, -1, 0, Open, -1, kNever},
+    {"link", SYS_link, -1, 1, Make, -1, kNever},
+    {"symlink", SYS_symlink, -1, 1, Make, -1, kNever},
+    {"mknod", SYS_mknod, -1, 0, Make, -1, kNever},
+    {"unlink", SYS_unlink, -1, 0, Remove, -1, kNever},
+    {"rmdir", SYS_rmdir, -1, 0, Remove, -1, kNever},
+    {"chmod", SYS_chmod, -1, 0, Open},
+    {"chown", SYS_chown, -1, 0, Open},
+    {"lchown", SYS_lchown, -1, 0, Open, -1, kNever},
+    {"utime", SYS_utime, -1, 0, Open},
+    {"utimes", SYS_utimes, -1, 0, Open},
+    {"futimesat", SYS_futimesat, 0, 1, Open},
+#endif
     {"openat", SYS_openat, 0, 1, Open, 2},
     {"openat2", SYS_openat2, 0, 1, Open, 2},
     {"execve", SYS_execve, -1, 0, Open},
@@ -71,14 +94,10 @@ constexpr Call kCalls[] = {
     {"truncate", SYS_truncate, -1, 0, Open},
     {"name_to_handle_at", SYS_name_to_handle_at, 0, 1, Open, -1, kNever, 4},
     {"open_tree", 428, 0, 1, Open, -1, 2},
-    {"stat", SYS_stat, -1, 0, Check},
-    {"lstat", SYS_lstat, -1, 0, Check, -1, kNever},
     {"newfstatat", SYS_newfstatat, 0, 1, Check, -1, 3},
     {"statx", SYS_statx, 0, 1, Check, -1, 2},
-    {"access", SYS_access, -1, 0, Check},
     {"faccessat", SYS_faccessat, 0, 1, Check},
     {"faccessat2", SYS_faccessat2, 0, 1, Check, -1, 3},
-    {"readlink", SYS_readlink, -1, 0, Check, -1, kNever},
     {"readlinkat", SYS_readlinkat, 0, 1, Check, -1, kNever},
     {"statfs", SYS_statfs, -1, 0, Check},
     {"getxattr", SYS_getxattr, -1, 0, Check},
@@ -88,30 +107,18 @@ constexpr Call kCalls[] = {
     {"llistxattr", SYS_llistxattr, -1, 0, Check, -1, kNever},
     {"listxattrat", 465, 0, 1, Check, -1, 2},
     {"file_getattr", 468, 0, 1, Check, -1, 4},
-    {"mkdir", SYS_mkdir, -1, 0, Make, -1, kNever},
     {"mkdirat", SYS_mkdirat, 0, 1, Make, -1, kNever},
-    {"rename", SYS_rename, -1, 0, Open, -1, kNever},
-    {"rename", SYS_rename, -1, 1, Rename, -1, kNever},
     {"renameat", SYS_renameat, 0, 1, Open, -1, kNever},
     {"renameat", SYS_renameat, 2, 3, Rename, -1, kNever},
     {"renameat2", SYS_renameat2, 0, 1, Open, -1, kNever},
     {"renameat2", SYS_renameat2, 2, 3, Rename, -1, kNever},
-    {"link", SYS_link, -1, 0, Open, -1, kNever},
-    {"link", SYS_link, -1, 1, Make, -1, kNever},
     {"linkat", SYS_linkat, 0, 1, Open, -1, kNever, 4},
     {"linkat", SYS_linkat, 2, 3, Make, -1, kNever},
-    {"symlink", SYS_symlink, -1, 1, Make, -1, kNever},
     {"symlinkat", SYS_symlinkat, 1, 2, Make, -1, kNever},
-    {"mknod", SYS_mknod, -1, 0, Make, -1, kNever},
     {"mknodat", SYS_mknodat, 0, 1, Make, -1, kNever},
-    {"unlink", SYS_unlink, -1, 0, Remove, -1, kNever},
     {"unlinkat", SYS_unlinkat, 0, 1, Remove, -1, kNever},
-    {"rmdir", SYS_rmdir, -1, 0, Remove, -1, kNever},
-    {"chmod", SYS_chmod, -1, 0, Open},
     {"fchmodat", SYS_fchmodat, 0, 1, Open},
     {"fchmodat2", 452, 0, 1, Open, -1, 3},
-    {"chown", SYS_chown, -1, 0, Open},
-    {"lchown", SYS_lchown, -1, 0, Open, -1, kNever},
     {"fchownat", SYS_fchownat, 0, 1, Open, -1, 4},
     {"setxattr", SYS_setxattr, -1, 0, Open},
     {"lsetxattr", SYS_lsetxattr, -1, 0, Open, -1, kNever},
@@ -120,17 +127,39 @@ constexpr Call kCalls[] = {
     {"lremovexattr", SYS_lremovexattr, -1, 0, Open, -1, kNever},
     {"removexattrat", 466, 0, 1, Open, -1, 2},
     {"file_setattr", 469, 0, 1, Open, -1, 4},
-    {"utime", SYS_utime, -1, 0, Open},
-    {"utimes", SYS_utimes, -1, 0, Open},
-    {"futimesat", SYS_futimesat, 0, 1, Open},
     {"utimensat", SYS_utimensat, 0, 1, Open, -1, 3},
 };
+
+#ifdef __x86_64__
+constexpr unsigned kMachine = AUDIT_ARCH_X86_64;
+long callIn(const user_regs_struct& r) { return (long)r.orig_rax; }
+std::array<unsigned long, 6> argumentsIn(const user_regs_struct& r) { return {r.rdi, r.rsi, r.rdx, r.r10, r.r8, r.r9}; }
+unsigned long address(unsigned long pointer) { return pointer; }
+#else
+constexpr unsigned kMachine = AUDIT_ARCH_AARCH64;
+long callIn(const user_regs_struct& r) { return (long)r.regs[8]; }
+std::array<unsigned long, 6> argumentsIn(const user_regs_struct& r) {
+  std::array<unsigned long, 6> a;
+  std::copy_n(r.regs, a.size(), a.begin());
+  return a;
+}
+// A program may keep a mark of its own in the top byte.
+unsigned long address(unsigned long pointer) { return pointer & ~(0xfful << 56); }
+#endif
+
+// False when the program is gone. A 32-bit program has fewer registers, and small says so.
+bool readRegisters(pid_t tid, user_regs_struct& r, bool& small) {
+  iovec v{&r, sizeof r};
+  if (ptrace(PTRACE_GETREGSET, tid, NT_PRSTATUS, &v)) return false;
+  small = v.iov_len < sizeof r;
+  return true;
+}
 
 // Returns the descriptor for notifications, -1 for ptrace stops, -2 on failure.
 int installFilter(bool notify) {
   std::vector<sock_filter> f;
   f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, arch)));
-  f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
+  f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, kMachine, 1, 0));
   f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
   f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)));
   // Opens made through io_uring are invisible to us. Without it, programs use the normal calls.
@@ -429,14 +458,16 @@ void Tracer::onExec(pid_t tid) {
   task(tid);
   inspect(tid);
   user_regs_struct r;
-  if (!ptrace(PTRACE_GETREGS, tid, 0, &r) && r.cs != 0x33)
+  bool small = false;
+  if (readRegisters(tid, r, small) && small)
     result_.gaps.insert(group(tid).program + " is a 32-bit program and was not checked");
 }
 
 // A path that we cannot read is a gap, unless the program was killed while we looked.
 void Tracer::unread(pid_t tid, const Group& g) {
   user_regs_struct r;
-  bool waits = calls_ >= 0 ? !ioctl(calls_, SECCOMP_IOCTL_NOTIF_ID_VALID, &current_) : !ptrace(PTRACE_GETREGS, tid, 0, &r);
+  bool small;
+  bool waits = calls_ >= 0 ? !ioctl(calls_, SECCOMP_IOCTL_NOTIF_ID_VALID, &current_) : readRegisters(tid, r, small);
   if (waits) result_.gaps.insert("some paths of " + g.program + " could not be read");
 }
 
@@ -454,13 +485,13 @@ std::string Tracer::pathOf(pid_t tid, const Group& g, int dir, const std::string
 void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
   Group& g = group(tid);
   if (g.foreign) return;
-  if (nr == SYS_connect || nr == SYS_bind) return onSocket(tid, g, nr, args[1], args[2]);
-  if (nr == SYS_sendto) return onSocket(tid, g, nr, args[4], args[5]);
+  if (nr == SYS_connect || nr == SYS_bind) return onSocket(tid, g, nr, address(args[1]), args[2]);
+  if (nr == SYS_sendto) return onSocket(tid, g, nr, address(args[4]), args[5]);
   bool executes = nr == SYS_execve || nr == SYS_execveat;
   std::string from;
   for (auto& c : kCalls) {
     if (c.nr != nr) continue;
-    unsigned long at = args[c.pathArg];
+    unsigned long at = address(args[c.pathArg]);
     auto raw = readString(tid, at);
     if (!raw) {
       // A bad pointer, or a name no disk accepts, is the program's own mistake.
@@ -476,7 +507,7 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
       std::uint64_t flags = args[c.flagsArg];
       if (nr == SYS_openat2) {
         std::uint64_t how[3] = {};   // flags, rights, and how to walk the path
-        readMemory(tid, args[c.flagsArg], how, sizeof how);
+        readMemory(tid, address(args[c.flagsArg]), how, sizeof how);
         flags = how[0];
         constexpr std::uint64_t kInRoot = 0x10;   // the folder counts as "/"
         size_t slashes = how[2] & kInRoot ? std::min(raw->find_first_not_of('/'), raw->size()) : 0;
@@ -623,9 +654,8 @@ void Tracer::lookAtPipes() {
 
 void Tracer::onCall(pid_t tid) {
   user_regs_struct r;
-  if (ptrace(PTRACE_GETREGS, tid, 0, &r)) return;
-  const unsigned long args[] = {r.rdi, r.rsi, r.rdx, r.r10, r.r8, r.r9};
-  look(tid, (long)r.orig_rax, args);
+  bool small;
+  if (readRegisters(tid, r, small) && !small) look(tid, callIn(r), argumentsIn(r).data());
 }
 
 void Tracer::onReturn(pid_t tid) {

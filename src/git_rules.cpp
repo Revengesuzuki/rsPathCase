@@ -160,6 +160,7 @@ GitRules::GitRules(const std::string& root) {
     if (!own.empty() && fs::exists(fs::symlink_status(forSystem(own + "/HEAD"), ec))) {   // git walks on past an empty ".git"
       repository_ = true;
       top_ = at;
+      own_ = own;
       if (at.size() < root.size()) below_ = root.substr(at.size() + 1) + "/";
       std::string common = contentOf(own + "/commondir");
       while (!common.empty() && blank(common.back())) common.pop_back();
@@ -187,11 +188,22 @@ GitRules::GitRules(const std::string& root) {
   readSettings(common_ + "/config");
   always_[0] = settings_.count("core.attributesfile") ? resolved(setting("core.attributesfile"), top_) : user + "/git/attributes";
   always_[1] = machine + "gitattributes";
+  always_[2] = settings_.count("core.excludesfile") ? resolved(setting("core.excludesfile"), top_) : user + "/git/ignore";
   // The first one that explains a word is right.
   macros_ = rulesIn(common_ + "/info/attributes", true, true).macros;
   macros_.merge(std::map(rulesIn(top_ + "/.gitattributes", true, false).macros));
-  for (auto& file : always_) macros_.merge(std::map(rulesIn(file, true, true).macros));
+  for (auto& file : {always_[0], always_[1]}) macros_.merge(std::map(rulesIn(file, true, true).macros));
   macros_.insert({"binary", {{"diff", "unset"}, {"merge", "unset"}, {"text", "unset"}}});
+}
+
+std::string GitRules::projectTop() const {
+  const std::string root = below_.empty() ? top_ : top_ + "/" + below_.substr(0, below_.size() - 1);
+  if (below_.empty() || top_.empty()) return root;
+  std::ifstream f(forSystem(own_ + "/index"), std::ios::binary);
+  if (!f) return top_;   // nothing was added yet
+  const std::string index(std::istreambuf_iterator<char>(f), {});
+  // The names stand there as they are, but version 4 shortens them.
+  return (index.size() > 7 && index[7] == 4) || index.find(below_) != std::string::npos ? top_ : root;
 }
 
 // Letters between "[" and "]", from i on. Leaves i on the "]". False when it does not end.
@@ -250,6 +262,75 @@ static bool lettersIn(const std::string& p, size_t& i, bool anyCase, std::bitset
     letters[t] = *in;
   }
   return true;
+}
+
+// A pattern of .gitattributes or .gitignore. False when git would not take it.
+bool GitRules::takeApart(std::string pattern, bool anyCase, Line& l) {
+  bool good = true;
+  l.nameOnly = pattern.find('/') == std::string::npos;
+  if (pattern[0] == '/') pattern.erase(0, 1);
+  const size_t plain = std::min(pattern.find_first_of("*?[\\"), pattern.size());   // git compares this part first, and begins anew behind it
+  for (size_t k = 0; good && k < pattern.size(); ++k) {
+    Step s;
+    auto letter = [&](char c, bool both) {
+      s.letters.set((unsigned char)c);
+      if (anyCase && both) { s.letters.set((unsigned char)std::tolower((unsigned char)c)); s.letters.set((unsigned char)std::toupper((unsigned char)c)); }
+    };
+    if (pattern[k] == '*') {
+      s.kind = Step::Star;
+      const size_t from = k;
+      while (k + 1 < pattern.size() && pattern[k + 1] == '*') ++k;
+      const std::string_view rest = std::string_view(pattern).substr(k + 1);
+      if (k > from && (from == plain || pattern[from - 1] == '/') && (rest.empty() || rest[0] == '/' || rest.starts_with("\\/"))) {
+        if (rest.starts_with("/")) l.steps.push_back({Step::Skip, {}});
+        s.kind = Step::Folders;
+      }
+    } else if (pattern[k] == '?') {
+      s.letters.set();
+      s.letters.reset('/');
+    } else if (pattern[k] == '[') {
+      good = lettersIn(pattern, k, anyCase, s.letters);
+    } else if (pattern[k] == '\\') {
+      if (++k == pattern.size()) good = false;
+      else {
+        letter(pattern[k], false);
+        if (anyCase && std::isupper((unsigned char)pattern[k])) s.letters.reset();   // git compares it with a small letter
+        else if (anyCase) letter((char)std::toupper((unsigned char)pattern[k]), false);
+      }
+    } else {
+      letter(pattern[k], true);
+    }
+    l.steps.push_back(s);
+  }
+  return good;
+}
+
+// Would git pass by a new file of this name? Folders are the same for the old name and the new one, so patterns for them do not matter.
+bool GitRules::ignores(const std::string& path) {
+  if (!repository_) return false;
+  const std::string whole = below_ + path;
+  const bool anyCase = isOn("core.ignorecase");
+  std::vector<std::pair<std::string, size_t>> files{{always_[2], 0}, {common_ + "/info/exclude", 0}, {top_ + "/.gitignore", 0}};
+  for (size_t slash = whole.find('/'); slash != std::string::npos; slash = whole.find('/', slash + 1)) files.push_back({top_ + "/" + whole.substr(0, slash) + "/.gitignore", slash + 1});
+  bool ignored = false;   // the last pattern that fits is right
+  for (auto& [file, from] : files) {
+    auto [it, isNew] = ignores_.try_emplace(file);
+    const std::string content = isNew ? contentOf(file) : "";
+    for (size_t next = 0; next < content.size();) {
+      const size_t end = std::min(content.find('\n', next), content.size());
+      std::string line = content.substr(next, end - next);
+      next = end + 1;
+      if (line.ends_with("\r")) line.pop_back();
+      while (line.ends_with(" ") && !line.ends_with("\\ ")) line.pop_back();
+      if (line.starts_with("#")) continue;
+      const bool taken = line.starts_with("!");
+      if (taken) line.erase(0, 1);
+      Line l;
+      if (!line.empty() && !line.ends_with("/") && takeApart(line, anyCase, l)) it->second.push_back({std::move(l), !taken});
+    }
+    for (auto& [l, ignore] : it->second) if (matches(l, std::string_view(whole).substr(from))) ignored = ignore;
+  }
+  return ignored;
 }
 
 const GitRules::Rules& GitRules::rulesIn(const std::string& file, bool macros, bool followsLink) {
@@ -311,42 +392,7 @@ const GitRules::Rules& GitRules::rulesIn(const std::string& file, bool macros, b
 
     Line l;
     l.words = std::move(words);
-    l.nameOnly = pattern.find('/') == std::string::npos;
-    if (pattern[0] == '/') pattern.erase(0, 1);
-    const size_t plain = std::min(pattern.find_first_of("*?[\\"), pattern.size());   // git compares this part first, and begins anew behind it
-    for (size_t k = 0; good && k < pattern.size(); ++k) {
-      Step s;
-      auto letter = [&](char c, bool both) {
-        s.letters.set((unsigned char)c);
-        if (anyCase && both) { s.letters.set((unsigned char)std::tolower((unsigned char)c)); s.letters.set((unsigned char)std::toupper((unsigned char)c)); }
-      };
-      if (pattern[k] == '*') {
-        s.kind = Step::Star;
-        const size_t from = k;
-        while (k + 1 < pattern.size() && pattern[k + 1] == '*') ++k;
-        const std::string_view rest = std::string_view(pattern).substr(k + 1);
-        if (k > from && (from == plain || pattern[from - 1] == '/') && (rest.empty() || rest[0] == '/' || rest.starts_with("\\/"))) {
-          if (rest.starts_with("/")) l.steps.push_back({Step::Skip, {}});
-          s.kind = Step::Folders;
-        }
-      } else if (pattern[k] == '?') {
-        s.letters.set();
-        s.letters.reset('/');
-      } else if (pattern[k] == '[') {
-        good = lettersIn(pattern, k, anyCase, s.letters);
-      } else if (pattern[k] == '\\') {
-        if (++k == pattern.size()) good = false;
-        else {
-          letter(pattern[k], false);
-          if (anyCase && std::isupper((unsigned char)pattern[k])) s.letters.reset();   // git compares it with a small letter
-          else if (anyCase) letter((char)std::toupper((unsigned char)pattern[k]), false);
-        }
-      } else {
-        letter(pattern[k], true);
-      }
-      l.steps.push_back(s);
-    }
-    if (good) rules.lines.push_back(std::move(l));
+    if (takeApart(pattern, anyCase, l)) rules.lines.push_back(std::move(l));
   }
   return rules;
 }
@@ -410,7 +456,7 @@ GitRules::Attributes GitRules::attributesOf(const std::string& path) {
   for (size_t slash = whole.rfind('/'); slash != std::string::npos; slash = slash ? whole.rfind('/', slash - 1) : std::string::npos)
     apply(top_ + "/" + whole.substr(0, slash) + "/.gitattributes", slash + 1, false, false);
   apply(top_ + "/.gitattributes", 0, true, false);
-  for (auto& file : always_) apply(file, 0, true, true);
+  for (auto& file : {always_[0], always_[1]}) apply(file, 0, true, true);
   std::erase_if(known, [](auto& a) { return a.second == "unspecified"; });
   return known;
 }
@@ -420,11 +466,11 @@ static std::string valueOf(const GitRules::Attributes& a, const char* name) {
   return it == a.end() ? "" : it->second;
 }
 
-const char* GitRules::refuses(const std::string& path, const std::string& bytes) {
+const char* GitRules::refuses(const std::string& path, const std::string& bytes, bool onlyName) {
   const Attributes a = attributesOf(path);
   const std::string encoding = foldCase(valueOf(a, "working-tree-encoding")), filter = valueOf(a, "filter");
   if (!encoding.empty() && encoding != "unset" && encoding != "utf-8" && encoding != "utf8") return "working-tree-encoding";
-  if (!filter.empty() && filter != "set" && filter != "unset") {
+  if (!filter.empty() && filter != "set" && filter != "unset" && !(onlyName && filter == "lfs")) {
     const std::string start = "filter." + filter + ".";
     if (!setting(start + "clean").empty() || !setting(start + "process").empty() || isOn(start + "required")) return "a filter in .gitattributes";
   }
@@ -432,8 +478,40 @@ const char* GitRules::refuses(const std::string& path, const std::string& bytes)
   return nullptr;
 }
 
+const char* GitRules::refusesName(const std::string& path, const std::string& newPath) {
+  if (isOn("core.ignorecase")) {
+    if (!exact_) {
+      exact_ = std::make_shared<GitRules>(*this);
+      exact_->settings_["core.ignorecase"] = "false";
+      exact_->read_.clear();
+      exact_->ignores_.clear();
+    }
+    return exact_->refusesName(path, newPath);
+  }
+  if (valueOf(attributesOf(path), "filter") != valueOf(attributesOf(newPath), "filter")) return "Git LFS looks after only one of the two names, or another filter does";
+  if (ignores(newPath) && !ignores(path)) return ".gitignore leaves out files with the new name";
+  return nullptr;
+}
+
+GitRules::Handling GitRules::handlingOf(const std::string& path) {
+  const Attributes a = attributesOf(path);
+  const std::string autocrlf = foldCase(setting("core.autocrlf")), coreEol = foldCase(setting("core.eol")), eol = valueOf(a, "eol");
+  const bool input = autocrlf == "input", on = !input && isOn("core.autocrlf");
+  Handling h;
+  h.windows = on || (!input && (coreEol == "crlf" || (kNativeCrlf && coreEol != "lf")));   // the end that a text gets
+  std::string text = valueOf(a, "text");
+  if (text != "set" && text != "unset" && text != "auto" && text != "input") text = valueOf(a, "crlf");
+  h.looks = text == "auto";
+  h.any = text != "unset";
+  if (!h.any) return h;
+  if (eol == "lf" || eol == "crlf") h.windows = eol == "crlf";
+  else if (text == "input") h.windows = false;
+  else if (text != "set" && !h.looks) h.any = h.looks = on || input;
+  return h;
+}
+
 // The same steps as in git's apply.c and convert.c.
-GitRules::Ends GitRules::endsOf(const std::string& path, const std::string& bytes, bool inPatch) {
+GitRules::Ends GitRules::endsOf(const std::string& path, const std::string& bytes, bool inPatch, const std::string& newPath) {
   size_t pairs = 0, lines = 0, returns = 0, odd = 0, plain = 0;
   bool zero = false;
   for (size_t i = 0; i < bytes.size(); ++i) {
@@ -444,26 +522,14 @@ GitRules::Ends GitRules::endsOf(const std::string& path, const std::string& byte
     else if (c < 32) { zero |= !c; ++(c == '\b' || c == '\t' || c == 27 || c == 12 ? plain : odd); }
     else ++plain;
   }
-  if (!lines) return Same;
+  if (!lines && !pairs) return Same;
   if (bytes.back() == 26) --odd;
+  const bool binary = returns || zero || (plain >> 7) < odd;
 
-  const Attributes a = attributesOf(path);
-  const std::string autocrlf = foldCase(setting("core.autocrlf")), coreEol = foldCase(setting("core.eol")), eol = valueOf(a, "eol");
-  const bool input = autocrlf == "input", on = !input && isOn("core.autocrlf");
-  bool windows = on || (!input && (coreEol == "crlf" || (kNativeCrlf && coreEol != "lf")));   // the end that a text gets
-  std::string text = valueOf(a, "text");
-  if (text != "set" && text != "unset" && text != "auto" && text != "input") text = valueOf(a, "crlf");
-  if (text == "unset") return Same;
-  bool looks = text == "auto";   // git finds out by itself whether it is a text
-  if (eol == "lf" || eol == "crlf") windows = eol == "crlf";
-  else if (text == "input") windows = false;
-  else if (text != "set" && !looks) {
-    if (!on && !input) return Same;
-    looks = true;
-  }
-  if (looks && (returns || zero || (plain >> 7) < odd)) return Same;
   // Windows ends that the patch does not show are taken away before git compares.
-  const bool taken = pairs && !inPatch;
-  if (windows && (!looks || !pairs || taken)) return Windows;
+  const Handling before = handlingOf(path), after = newPath.empty() ? before : handlingOf(newPath);
+  const bool taken = pairs && !inPatch && before.any && !(before.looks && binary);
+  const bool given = after.any && after.windows && !(after.looks && (binary || (pairs && !taken)));
+  if (given) return lines ? Windows : Same;
   return taken ? Unix : Same;
 }
