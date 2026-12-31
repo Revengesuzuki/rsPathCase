@@ -2,6 +2,16 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 3.0.1, 31 December
+
+Three mistakes on Linux, all in the way the tool is started:
+
+- `server & exec rspathcase -- ./test` never ended while the server ran, and `--time-limit` did not help. `bash -c 'rspathcase --json >(jq .) -- ./test'`
+  hung in the same way. The tool waited for processes that the shell had started before it. It leaves those alone now.
+- When whoever starts the tool has blocked SIGALRM, `--time-limit` did nothing and processes in the background were not stopped.
+- Under `unshare -p` without `--mount-proc`, `/proc` shows the processes of another namespace. The tool found nothing and said "no mismatch" with exit
+  code 0. Now it stops with code 2 and says why.
+
 ## 3.0.0, 31 December
 
 The number is this high so that 20 projects of the same author carry the same one. Only `--json` is stricter than in 0.3.
