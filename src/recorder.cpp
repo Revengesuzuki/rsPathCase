@@ -327,7 +327,10 @@ std::string Recorder::judge(Request& r) {
   }
 
   if (good) {
-    if (r.starts) return "";
+    if (r.starts) {
+      if (covered) started_.insert(disk_.shorten(r.path));
+      return "";
+    }
     if (covered) {
       p.last = disk_.shorten(r.path);
       p.lastAt = p.requests;

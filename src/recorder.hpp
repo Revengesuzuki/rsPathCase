@@ -78,11 +78,14 @@ class Recorder {
     return it != processes_.end() && it->second.requests > it->second.marked;
   }
   std::vector<Finding> findings();   // mismatches first, then notes
-  // Did a program reach this file under its right name? Did the run make it? Both relative to the root.
-  bool uses(const std::string& real) const {
-    return std::any_of(processes_.begin(), processes_.end(), [&](auto& p) { return p.second.used.count(real) > 0; });
+  // The files that programs reached under their right names, and those that the run made. Relative to the root, and a folder on the
+  // way may be a link.
+  std::unordered_set<std::string> used() const {
+    std::unordered_set<std::string> all = started_;
+    for (auto& [id, p] : processes_) all.insert(p.used.begin(), p.used.end());
+    return all;
   }
-  bool madeNew(const std::string& real) const { return new_.count(real) > 0; }
+  const std::unordered_set<std::string>& made() const { return new_; }
 
   std::uint64_t requests() const { return requests_; }
   std::uint64_t inRoot() const { return inRoot_; }
@@ -136,6 +139,7 @@ class Recorder {
   std::unordered_map<int, Process> processes_;
   std::deque<std::pair<std::string, std::uint64_t>> made_;   // files the run made lately, and at which request
   std::unordered_set<std::string> new_;   // every file that was not there before
+  std::unordered_set<std::string> started_;   // Windows: programs under the root that ran under their right names
   std::uint64_t requests_ = 0, inRoot_ = 0, ignored_ = 0;
   bool right_ = false, missing_ = false, waits_ = false;   // about the last request; the third: a later one may explain it
 };

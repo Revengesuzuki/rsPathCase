@@ -14,6 +14,9 @@ class GitRules {
   // refuse all of it. Says what it is, or nullptr.
   // For a new name alone Git LFS does no harm: what it takes away it puts back.
   const char* refuses(const std::string& path, const std::string& bytes, bool onlyName = false);
+  // Why this file must not get that name, or nullptr. Git LFS puts back what it took away only when it knows both names.
+  const char* refusesName(const std::string& path, const std::string& newPath);
+  bool ignores(const std::string& path);
   // What git does to the line ends that the patch does not mention. inPatch says whether a line of the patch has a Windows end.
   enum Ends { Same, Windows, Unix };
   // A file that gets a new name is read as the old one and written as the new one, and attributes may tell them apart.
@@ -23,6 +26,9 @@ class GitRules {
   using Attributes = std::map<std::string, std::string>;
   Attributes attributesOf(const std::string& path);
   bool repository() const { return repository_; }
+  // Where the project begins to which the root belongs. That is the root itself when the repository around it has no file of it,
+  // such as one for the settings in a home folder.
+  std::string projectTop() const;
   const std::string& below() const { return below_; }   // the way from the top of the repository to the root, "" or "sub/"
   // One setting, "core.eol". Empty when there is none.
   std::string setting(const std::string& name) const;
@@ -48,15 +54,18 @@ class GitRules {
   void readSettings(const std::string& file, int depth = 0);
   bool isOn(const std::string& name) const;
   const Rules& rulesIn(const std::string& file, bool macros, bool followsLink);
+  static bool takeApart(std::string pattern, bool anyCase, Line& l);
   static bool matches(const Line& l, std::string_view path);
   void fill(Attributes& known, const Words& words);
 
   bool repository_ = false;
   std::string top_;       // the folder with .git
+  std::string own_;       // what lies in .git, for this worktree alone
   std::string common_;    // what lies in .git, for all worktrees together
   std::string below_;     // the way from top_ to the root, "" or "sub/"
-  std::string always_[2];   // the attributes of the user and of the machine
+  std::string always_[3];   // the attributes of the user and of the machine, and what the user ignores
   std::map<std::string, std::string> settings_;
   std::map<std::string, Rules> read_;
   std::map<std::string, Words> macros_;
+  std::map<std::string, std::vector<std::pair<Line, bool>>> ignores_;   // what each .gitignore says, false for a "!"
 };

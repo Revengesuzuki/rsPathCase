@@ -79,8 +79,9 @@ static std::string_view trimmed(std::string_view s) {
   return s;
 }
 
-// Marks which parts of the line are a comment. A mark inside quotes does not count.
-static std::vector<std::pair<size_t, size_t>> commentParts(const std::string& line, const Comments& c, bool& inBlock) {
+// Marks which parts of the line are a comment. A mark inside quotes does not count. The start of a pattern such as "img/*" looks like
+// a comment too. Whoever must not miss a name asks to be careful, and then a comment only begins where one is likely.
+static std::vector<std::pair<size_t, size_t>> commentParts(const std::string& line, const Comments& c, bool& inBlock, bool careful = false) {
   std::vector<std::pair<size_t, size_t>> parts;
   const std::string_view open = c.open, close = c.close, first = c.line, second = c.line2;
   size_t from = 0;
@@ -98,7 +99,9 @@ static std::vector<std::pair<size_t, size_t>> commentParts(const std::string& li
       else if (line[i] == quoted) quoted = 0;
       continue;
     }
-    if (at(i, open)) { inBlock = true; from = i; i += open.size() - 1; continue; }
+    // The "/\/*$/" of JavaScript opens none.
+    const bool likely = !careful || open.substr(0, 1) != "/" || start || blank(line[i ? i - 1 : 0]) || std::string_view(";,{}()=:").find(line[i ? i - 1 : 0]) != std::string_view::npos;
+    if (likely && at(i, open) && (i == 0 || line[i - 1] != '\\')) { inBlock = true; from = i; i += open.size() - 1; continue; }
     if (windows ? start && (foldCase(line.substr(i, 4)) == first || at(i, second)) : at(i, first) || at(i, second)) {
       // "a#b" and "http://x" are no comments, and neither is the "--x" of a decrement.
       if (start || blank(line[i - 1]) || oneOf(std::string(1, line[i - 1]), {";", "{", "}", ")", ","})) {
@@ -106,14 +109,14 @@ static std::vector<std::pair<size_t, size_t>> commentParts(const std::string& li
         return parts;
       }
     }
-    if (line[i] == '"' || (line[i] == '\'' && (i == 0 || !std::isalnum((unsigned char)line[i - 1])))) quoted = line[i];
+    if (line[i] == '"' || (careful && line[i] == '`') || (line[i] == '\'' && (i == 0 || !std::isalnum((unsigned char)line[i - 1])))) quoted = line[i];
   }
   if (inBlock) parts.push_back({from, line.size()});
   return parts;
 }
 
-std::vector<Name> namesIn(const std::string& line, const std::string& file, bool& inBlock) {
-  const auto parts = commentParts(line, commentsOf(file), inBlock);
+std::vector<Name> namesIn(const std::string& line, const std::string& file, bool& inBlock, bool careful) {
+  const auto parts = commentParts(line, commentsOf(file), inBlock, careful);
   const std::string e = endingOf(file);
   const bool document = oneOf(e, {"md", "markdown", "mdx", "mkd", "rst", "adoc"});
   static const char* const kAnyCase[] = {"lower(", "upper(", "casefold(", "ignorecase", "stricmp", "strcasecmp", "nocase"};
@@ -645,27 +648,282 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
   return r;
 }
 
-// Does this piece of a text, cut out as a name, mean the file at path? It could also be only the start of the name, or the name
-// without its ending.
-static bool mayMean(const std::string& piece, const std::string& path, const std::string& wanted, const Project& project) {
-  const std::string file = lastPart(path), other = lastPart(wanted);
-  const size_t hole = piece.find_first_of("{%$#");   // "Drop_{}.ogg"
-  std::string start = piece.substr(0, hole);
-  std::replace(start.begin(), start.end(), '\\', '/');
-  start = lastPart(start);
-  if (start.empty() || file.compare(0, start.size(), start) != 0 || other.compare(0, start.size(), start) == 0) return false;
-  if (start == file) {
-    // "sound/Hero.ogg" is another file when there is one.
-    std::string name = piece;
-    std::replace(name.begin(), name.end(), '\\', '/');
-    while (name.starts_with("./") || name.starts_with("../")) name.erase(0, name.find('/') + 1);
-    const bool same = name == path || path.ends_with("/" + name);
-    return same || !project.has(name);
-  }
-  if (start == file.substr(0, file.rfind('.')) || start == file.substr(0, file.find('.', 1))) return true;
-  auto inWord = [](char c) { return std::isalnum((unsigned char)c); };
-  return start.size() > 2 && (hole != std::string::npos || !inWord(start.back()) || !inWord(file[start.size()]));
+static bool letterOrDigit(char c) { return std::isalnum((unsigned char)c); }
+
+// A new word may start between these two: "Drop_1", "Level1", "heroBig".
+static bool wordEnds(char before, char after) {
+  if (!letterOrDigit(before) || !letterOrDigit(after)) return true;
+  const bool digit = std::isdigit((unsigned char)before), next = std::isdigit((unsigned char)after);
+  return digit != next || (std::islower((unsigned char)before) && std::isupper((unsigned char)after));
 }
+
+// What a program fills in or searches for becomes a "*": "Drop_{n}", "Drop_%02d", "$dir", "Drop_[0-9]", "Drop_\d+", "Drop_(.*)".
+static std::string withHoles(const std::string& s, bool windows) {
+  auto closing = [&](size_t from, char open, char close) {
+    size_t deep = 0;
+    for (size_t i = from; i < s.size(); ++i)
+      if (s[i] == open) ++deep;
+      else if (s[i] == close && !--deep) return i;
+    return s.size() - 1;
+  };
+  auto word = [&](size_t i) {
+    while (i < s.size() && (letterOrDigit(s[i]) || s[i] == '_')) ++i;
+    return i;
+  };
+  std::string out;
+  auto hole = [&] { if (out.empty() || out.back() != '*') out += '*'; };
+  for (size_t i = 0; i < s.size(); ++i) {
+    const char c = s[i], next = i + 1 < s.size() ? s[i + 1] : '\0';
+    if (c == '{') { hole(); i = closing(i, '{', '}'); }
+    else if (c == '[') { hole(); i = closing(i, '[', ']'); }
+    else if (c == '(') { hole(); i = closing(i, '(', ')'); }
+    else if (c == '<') { hole(); i = closing(i, '<', '>'); }
+    else if (c == '*' || c == '?' || c == '#') hole();
+    else if (c == '$') {
+      hole();
+      if (next != '{' && next != '(') i = word(i + 1) - 1;
+    } else if (c == '%') {   // "%02d", or "%DIR%" of Windows
+      hole();
+      size_t to = i + 1;
+      while (to < s.size() && (std::isdigit((unsigned char)s[to]) || std::string_view("-+ .#l").find(s[to]) != std::string_view::npos)) ++to;
+      const size_t end = word(i + 1);
+      if (windows && end > i + 1 && end < s.size() && s[end] == '%') i = end;
+      else if (to < s.size() && std::isalpha((unsigned char)s[to])) i = to;
+    } else out += c;
+  }
+  return out;
+}
+
+// A name in a text can also be only the start of the name of a file, or its end.
+struct Piece {
+  std::string name, last;
+  bool holes = false, glued = false;   // glued: the program puts something in front of it or behind it
+  std::string longest;                 // the longest stretch between the holes
+};
+
+static void addPiece(std::vector<Piece>& all, std::string name, bool glued, bool windows = false) {
+  if (!windows && std::count(name.begin(), name.end(), '%') > 1) addPiece(all, name, glued, true);   // "%s_Big%s" or "%DIR%"
+  Piece p;
+  p.glued = glued;
+  p.last = lastPart(withHoles(name, windows));
+  if (p.last.empty() || p.last == "*") return;
+  p.holes = p.last.find('*') != std::string::npos;
+  for (size_t i = 0; i <= p.last.size();) {
+    const size_t to = std::min(p.last.find('*', i), p.last.size());
+    if (to - i > p.longest.size()) p.longest = p.last.substr(i, to - i);
+    i = to + 1;
+  }
+  while (name.starts_with("./") || name.starts_with("../")) name.erase(0, name.find('/') + 1);
+  p.name = std::move(name);
+  all.push_back(std::move(p));
+}
+
+// The strings of a line that the program puts something in front of or behind: "Hero" + n, "Hero" .. n, "Hero" & n, "Hero" << n
+static std::set<std::string> gluedIn(const std::string& line) {
+  std::set<std::string> all;
+  const std::string_view whole = line;
+  auto beside = [&](size_t from, size_t to) {   // the places of the two quotes
+    while (from && blank(line[from - 1])) --from;
+    for (++to; to < line.size() && blank(line[to]);) ++to;
+    const std::string_view before = whole.substr(0, from), after = whole.substr(std::min(to, line.size()));
+    for (std::string_view sign : {"+", "..", "&", "<<", "~"}) if (before.ends_with(sign) || after.starts_with(sign)) return true;
+    return false;
+  };
+  for (char q : {'"', '\'', '`'})
+    for (size_t last = line.find(q), i; last != std::string::npos && (i = line.find(q, last + 1)) != std::string::npos; last = i)
+      if (i - last <= kLongest && beside(last, i)) all.insert(std::string(trimmed(whole.substr(last + 1, i - last - 1))));
+  return all;
+}
+
+static std::vector<Piece> piecesOf(const std::string& text, bool glued) {
+  std::vector<Piece> all;
+  std::string path = text;
+  std::replace(path.begin(), path.end(), '\\', '/');
+  addPiece(all, path, glued);
+  if (size_t at = text.find('\\'); at != std::string::npos) {   // "Drop_\d+\.ogg" is a search pattern, "Drop_\(n)" is Swift
+    std::string pattern;
+    for (size_t i = 0; i < text.size(); ++i) {
+      if (text[i] != '\\' || ++i == text.size()) { if (i < text.size()) pattern += text[i]; continue; }
+      if (std::string_view("dwsDWS").find(text[i]) == std::string_view::npos) pattern += text[i];
+      else { pattern += '*'; if (i + 1 < text.size() && (text[i + 1] == '+' || text[i + 1] == '*')) ++i; }
+    }
+    addPiece(all, pattern, glued);
+  }
+  // "play Drop_%d.ogg now"
+  if (path.find(' ') != std::string::npos)
+    for (size_t i = 0; i < path.size();) {
+      const size_t to = std::min(path.find(' ', i), path.size());
+      const std::string token = path.substr(i, to - i);
+      if (token.find_first_of("/*?{%$[") != std::string::npos) addPiece(all, token, false);
+      i = to + 1;
+    }
+  return all;
+}
+
+// Does this piece mean the file at path, and not only what it is going to be called?
+static bool mayMean(const Piece& piece, const std::string& path, const std::string& file, const std::string& other, const Project& project) {
+  const std::string& s = piece.last;
+  if (s == file) {
+    // "sound/Hero.ogg" is another file when there is one.
+    const bool same = piece.name == path || path.ends_with("/" + piece.name);
+    return same || !project.has(piece.name);
+  }
+  if (!piece.holes) {
+    if (s.size() >= file.size()) return false;
+    if (file.starts_with(s) && !other.starts_with(s) &&
+        (s == file.substr(0, file.rfind('.')) || s == file.substr(0, file.find('.', 1)) || (s.size() > 2 && wordEnds(s.back(), file[s.size()])))) return true;
+    // "_Big.png" behind the name of a hero. "PNG" alone is a word like any other.
+    if (file.ends_with(s) && !other.ends_with(s) && s.size() > 2 && s.find('.') != std::string::npos && wordEnds(file[file.size() - s.size() - 1], s[0])) return true;
+    if (!piece.glued || s.size() < 2) return false;
+    if (s.size() > 2 && ((file.starts_with(s) && !other.starts_with(s)) || (file.ends_with(s) && !other.ends_with(s)))) return true;
+    for (size_t at = 0; (at = file.find(s, at)) != std::string::npos; ++at) {
+      const size_t end = at + s.size();
+      if (other.compare(at, s.size(), s) != 0 && (!at || wordEnds(file[at - 1], s[0])) && (end == file.size() || wordEnds(s.back(), file[end]))) return true;
+    }
+    return false;
+  }
+  if (file.find(piece.longest) == std::string::npos) return false;
+  auto only = [&](const std::string& pattern) { return globMatch(pattern, file) && !globMatch(pattern, other); };
+  // "Up{n}" is enough, "P{n}" only with a folder in front.
+  if (only(s) && (piece.longest.size() > 1 || s.back() != '*' || piece.name.find('/') != std::string::npos)) return true;
+  // The program may go on with an ending, or put something in front.
+  return piece.longest.size() > 2 && (only(s + "*") || only("*" + s) || only("*" + s + "*"));
+}
+
+// The same text with "%20", "&amp;", "\u00e9" and "\ " as the letters that they stand for. Every line stays a line.
+static std::string plainLetters(const std::string& text) {
+  std::string out;
+  auto add = [&](std::uint32_t c) {
+    if (c < 0x20) out += ' ';
+    else if (c < 0x80) out += (char)c;
+    else if (c < 0x800) { out += (char)(0xc0 | c >> 6); out += (char)(0x80 | (c & 63)); }
+    else if (c < 0x10000) { out += (char)(0xe0 | c >> 12); out += (char)(0x80 | (c >> 6 & 63)); out += (char)(0x80 | (c & 63)); }
+    else { out += (char)(0xf0 | (c >> 18 & 7)); out += (char)(0x80 | (c >> 12 & 63)); out += (char)(0x80 | (c >> 6 & 63)); out += (char)(0x80 | (c & 63)); }
+  };
+  // Reads up to most digits at i and moves i behind them. False when there are fewer than least.
+  auto number = [&](size_t& i, size_t least, size_t most, unsigned base, std::uint32_t& n) {
+    size_t digits = 0;
+    n = 0;
+    for (; digits < most && i < text.size() && std::isxdigit((unsigned char)text[i]); ++i, ++digits) {
+      const unsigned d = std::isdigit((unsigned char)text[i]) ? text[i] - '0' : (text[i] | 32) - 'a' + 10;
+      if (d >= base) break;
+      n = n * base + d;
+    }
+    return digits >= least;
+  };
+  static const std::pair<std::string_view, char> kEntities[] = {{"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&apos;", '\''}, {"&nbsp;", ' '}};
+  for (size_t i = 0; i < text.size();) {
+    std::uint32_t n = 0;
+    size_t to = i;
+    if (text[i] == '%' && number(to = i + 1, 2, 2, 16, n)) {
+      if (n < 0x20) out += ' '; else out += (char)n;   // one byte of a letter
+      i = to;
+    } else if (text[i] == '&') {
+      auto it = std::find_if(std::begin(kEntities), std::end(kEntities), [&](auto& e) { return text.compare(i, e.first.size(), e.first) == 0; });
+      const bool hex = i + 2 < text.size() && text[i + 1] == '#' && (text[i + 2] | 32) == 'x';
+      if (it != std::end(kEntities)) { out += it->second; i += it->first.size(); }
+      else if (text.compare(i, 2, "&#") == 0 && number(to = i + (hex ? 3 : 2), 1, 7, hex ? 16 : 10, n) && to < text.size() && text[to] == ';') { add(n); i = to + 1; }
+      else out += text[i++];
+    } else if (text[i] == '\\' && i + 1 < text.size()) {
+      const char c = text[i + 1];
+      const bool braces = c == 'u' && i + 2 < text.size() && text[i + 2] == '{';
+      if (braces && number(to = i + 3, 1, 6, 16, n) && to < text.size() && text[to] == '}') { add(n); i = to + 1; }
+      else if (c == 'u' && number(to = i + 2, 4, 4, 16, n)) {
+        std::uint32_t low = 0;
+        if (n >= 0xd800 && n < 0xdc00 && text.compare(to, 2, "\\u") == 0) {
+          size_t after = to + 2;
+          if (number(after, 4, 4, 16, low) && low >= 0xdc00 && low < 0xe000) { n = 0x10000 + ((n - 0xd800) << 10) + (low - 0xdc00); to = after; }
+        }
+        add(n);
+        i = to;
+      } else if (c == 'x' && number(to = i + 2, 2, 2, 16, n)) { add(n); i = to; }
+      else if (c == ' ' || c == 'n' || c == 't' || c == 'r') { out += ' '; i += 2; }
+      else if (c == '/' || c == '\'' || c == '&' || c == '(' || c == ')') { out += c; i += 2; }
+      else { out += "\\"; out += c == '\n' ? "" : std::string(1, c); i += c == '\n' ? 1 : 2; }
+    } else out += text[i++];
+  }
+  return out;
+}
+
+namespace {
+struct Sought {
+  const std::string* path;
+  std::string file, other;     // its name now, and the one it would get
+  bool found = false;
+  std::uint64_t line = 0;      // the last one that may name it
+};
+
+// Finds the files that a line may name. Most lines name none, and taking them apart is slow. Whatever tells the two names apart has
+// a letter that changes, and that comes with one of its neighbours, or stands alone as in "P{n}.png".
+class Hints {
+ public:
+  explicit Hints(std::vector<Sought>& sought) : two_(1 << 16), one_(256) {
+    for (auto& s : sought)
+      for (size_t i = 0; i < s.file.size(); ++i) {
+        if (s.file[i] == s.other[i]) continue;
+        if (i) add(two_[pair(s.file, i)], s);
+        if (i + 1 < s.file.size()) add(two_[pair(s.file, i + 1)], s);
+        add(one_[(unsigned char)s.file[i]], s);
+      }
+  }
+  void in(const std::string& line, std::vector<Sought*>& near) {
+    near.clear();
+    ++line_;
+    auto take = [&](const std::vector<Sought*>& all) {
+      for (Sought* s : all) if (!s->found && s->line != line_) { s->line = line_; near.push_back(s); }
+    };
+    for (size_t i = 0; i < line.size(); ++i) {
+      if (i) take(two_[pair(line, i)]);
+      if (letter(line, i) && !(i && letter(line, i - 1)) && !letter(line, i + 1)) take(one_[(unsigned char)line[i]]);
+    }
+  }
+
+ private:
+  static size_t pair(const std::string& s, size_t i) { return (size_t)(unsigned char)s[i - 1] << 8 | (unsigned char)s[i]; }
+  static bool letter(const std::string& s, size_t at) { return at < s.size() && std::isalpha((unsigned char)s[at]); }
+  static void add(std::vector<Sought*>& to, Sought& s) { if (to.empty() || to.back() != &s) to.push_back(&s); }
+  std::vector<std::vector<Sought*>> two_, one_;
+  std::uint64_t line_ = 0;
+};
+}  // namespace
+
+// What an archive holds has its own files, and two systems keep lists of what lies in a folder.
+static bool saysNothing(const std::string& path) {
+  return oneOf(endingOf(path), {"zip", "7z", "rar", "gz", "xz", "bz2", "zst", "tar", "tgz", "jar", "love", "apk", "whl", "nupkg", "pck", "pak"}) || oneOf(lastPart(path), {".DS_Store", "Thumbs.db"});
+}
+
+// Names of files in something that is no text, such as a scene or a finished program. Looks at every byte once, however many names there are.
+class InBytes {
+ public:
+  explicit InBytes(std::vector<Sought>& sought) : ends_(1 << 16) {
+    for (auto& s : sought) {
+      add(s.file, &s);
+      if (std::any_of(s.file.begin(), s.file.end(), [](unsigned char c) { return c > 127; })) continue;
+      std::string wide;   // as Windows keeps text
+      for (char c : s.file) { wide += c; wide += '\0'; }
+      wide.pop_back();
+      add(wide, &s);
+    }
+  }
+  template <class F>
+  void in(const std::string& bytes, F&& found) const {
+    for (size_t i = 1; i < bytes.size(); ++i) {
+      if (!ends_[pair(bytes, i)]) continue;
+      for (auto& [name, s] : byEnd_.at(pair(bytes, i)))
+        if (name.size() <= i + 1 && bytes.compare(i + 1 - name.size(), name.size(), name) == 0) found(*s);
+    }
+  }
+
+ private:
+  static size_t pair(const std::string& s, size_t i) { return (size_t)(unsigned char)s[i - 1] << 8 | (unsigned char)s[i]; }
+  void add(const std::string& name, Sought* s) {
+    if (name.size() < 2) return;
+    ends_[pair(name, name.size() - 1)] = true;
+    byEnd_[pair(name, name.size() - 1)].push_back({name, s});
+  }
+  std::vector<bool> ends_;
+  std::unordered_map<size_t, std::vector<std::pair<std::string, Sought*>>> byEnd_;
+};
 
 NamedFiles namedInTexts(const std::string& root, const std::map<std::string, std::string>& files) {
   NamedFiles r;
@@ -678,6 +936,63 @@ NamedFiles namedInTexts(const std::string& root, const std::map<std::string, std
     const std::string to = lastPart(toUtf8(fs::read_symlink(forSystem(root + "/" + link), ec)));
     for (auto& [file, wanted] : files) if (to == lastPart(file)) r.places.try_emplace(file, Place{link, 0});
   }
+  std::vector<Sought> sought;
+  for (auto& [file, wanted] : files) sought.push_back({&file, lastPart(file), lastPart(wanted), r.places.count(file) > 0});
+  const InBytes inBytes(sought);
+  Hints hints(sought);
+  std::vector<Sought*> near;
+  auto found = [&](Sought& s, const std::string& path, std::uint64_t line) {
+    if (path == *s.path) return;
+    s.found = true;
+    r.places.try_emplace(*s.path, Place{path, line});
+  };
+
+  auto search = [&](const std::string& text, const std::string& path) {
+    const std::string e = endingOf(path);
+    const bool document = oneOf(e, {"md", "markdown", "mdx", "mkd", "rst", "adoc"}), tex = oneOf(e, {"tex", "ltx", "sty", "cls"});
+    const Comments comments = commentsOf(path);
+    bool inBlock = false;
+    std::uint64_t number = 0;
+    for (size_t i = 0; i < text.size();) {
+      const size_t to = std::min(text.find('\n', i), text.size());
+      const std::string line = text.substr(i, to - i);
+      ++number;
+      i = to + 1;
+      bool block = inBlock;
+      const auto parts = commentParts(line, comments, inBlock, true);
+      hints.in(line, near);
+      if (near.empty()) continue;
+      // The whole name counts wherever it stands, with or without quotes.
+      for (auto* s : near) {
+        auto part = [](char c) { return std::isalnum((unsigned char)c) || c == '_' || c == '-' || c == '.' || (unsigned char)c > 127; };
+        for (size_t at = 0; !s->found && (at = line.find(s->file, at)) != std::string::npos; at += s->file.size()) {
+          size_t from = at, end = at + s->file.size();
+          if ((from && part(line[from - 1])) || (end < line.size() && part(line[end]) && !(line[end] == '.' && (end + 1 == line.size() || blank(line[end + 1]))))) continue;
+          if (std::any_of(parts.begin(), parts.end(), [&](auto& p) { return p.first <= at && at < p.second; })) continue;
+          while (from && at - from < kLongest && (part(line[from - 1]) || line[from - 1] == '/' || line[from - 1] == '\\')) --from;
+          if (document) {   // ".. image:: Hero.png", "image::Hero.png[]", "[x]: Hero.png" and src=Hero.png
+            const std::string_view before = trimmed(std::string_view(line).substr(0, from));
+            if (!before.ends_with("::") && !before.ends_with("]:") && !before.ends_with("=")) continue;
+          }
+          Piece whole{line.substr(from, end - from), s->file, false, false, ""};
+          std::replace(whole.name.begin(), whole.name.end(), '\\', '/');
+          while (whole.name.starts_with("./") || whole.name.starts_with("../")) whole.name.erase(0, whole.name.find('/') + 1);
+          if (mayMean(whole, *s->path, s->file, s->other, project)) { found(*s, path, number); break; }
+        }
+      }
+      std::set<std::string> written;
+      for (auto& n : namesIn(line, path, block, true))
+        if (!n.why || !std::string_view(n.why).starts_with("only in ")) written.insert(n.text);
+      if (tex)   // \includegraphics{Hero}
+        for (size_t at = 0; (at = line.find('{', at)) != std::string::npos; ++at) written.insert(line.substr(at + 1, std::min({line.find_first_of(",}", at) - at - 1, line.size(), kLongest})));
+      const auto glued = gluedIn(line);
+      for (auto& w : written)
+        for (auto& piece : piecesOf(w, glued.count(w) > 0))
+          for (auto* s : near)
+            if (!s->found && mayMean(piece, *s->path, s->file, s->other, project)) found(*s, path, number);
+    }
+  };
+
   for (auto& [path, size] : texts) {
     std::ifstream f(forSystem(root + "/" + path), std::ios::binary);
     if (!f) { r.failed.push_back(path); continue; }
@@ -687,44 +1002,14 @@ NamedFiles namedInTexts(const std::string& root, const std::map<std::string, std
       r.large += std::find(start.begin(), start.begin() + f.gcount(), '\0') == start.begin() + f.gcount();
       continue;
     }
-    if (!textOf(f, text, bytes) || ours(text)) continue;
-    // Most texts name none of them, and taking lines apart is slow.
-    std::vector<std::pair<const std::string*, const std::string*>> here;
-    for (auto& [file, wanted] : files) {
-      const std::string name = lastPart(file), other = lastPart(wanted);
-      const size_t differs = (size_t)(std::mismatch(name.begin(), name.end(), other.begin()).first - name.begin());
-      if (path != file && !r.places.count(file) && text.find(name.substr(0, differs + 1)) != std::string::npos) here.push_back({&file, &wanted});
+    if (!textOf(f, text, bytes)) {
+      if (!saysNothing(path)) inBytes.in(text, [&](Sought& s) { found(s, path, 0); });
+      continue;
     }
-    if (here.empty()) continue;
-    const bool document = oneOf(endingOf(path), {"md", "markdown", "mdx", "mkd", "rst", "adoc"});
-    const Comments comments = commentsOf(path);
-    bool inBlock = false, open = false;
-    std::uint64_t number = 0;
-    for (size_t i = 0; i < text.size();) {
-      const size_t to = std::min(text.find('\n', i), text.size());
-      const std::string line = text.substr(i, to - i);
-      ++number;
-      // The whole name counts wherever it stands, with or without quotes.
-      const auto parts = commentParts(line, comments, open);
-      if (!document)
-        for (auto& [file, wanted] : here) {
-          const std::string name = lastPart(*file);
-          auto part = [](char c) { return std::isalnum((unsigned char)c) || c == '_' || c == '-' || c == '.' || (unsigned char)c > 127; };
-          for (size_t at = 0; !r.places.count(*file) && (at = line.find(name, at)) != std::string::npos; at += name.size()) {
-            size_t from = at, end = at + name.size();
-            if ((from && part(line[from - 1])) || (end < line.size() && part(line[end]) && !(line[end] == '.' && (end + 1 == line.size() || blank(line[end + 1]))))) continue;
-            if (std::any_of(parts.begin(), parts.end(), [&](auto& p) { return p.first <= at && at < p.second; })) continue;
-            while (from && at - from < kLongest && (part(line[from - 1]) || line[from - 1] == '/' || line[from - 1] == '\\')) --from;
-            if (mayMean(line.substr(from, end - from), *file, *wanted, project)) r.places.try_emplace(*file, Place{path, number});
-          }
-        }
-      for (auto& n : namesIn(line, path, inBlock)) {
-        if (n.why && std::string_view(n.why).starts_with("only in ")) continue;
-        for (auto& [file, wanted] : here)
-          if (mayMean(n.text, *file, *wanted, project)) r.places.try_emplace(*file, Place{path, number});
-      }
-      i = to + 1;
-    }
+    if (ours(text)) continue;
+    search(text, path);
+    if (text.find_first_of("%&\\") != std::string::npos)
+      if (const std::string plain = plainLetters(text); plain != text) search(plain, path);
   }
   return r;
 }
