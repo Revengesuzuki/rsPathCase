@@ -40,6 +40,7 @@ runs:
       run: |
         unset CFLAGS CXXFLAGS LDFLAGS DESTDIR CMAKE_TOOLCHAIN_FILE CMAKE_GENERATOR_PLATFORM
         build="$RUNNER_TEMP/rspathcase"
+        cd "$RUNNER_TEMP"   # the files of the project have no part in this build
         { cmake -S "$SOURCE" -B "$build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release > "$build.log" &&
             cmake --build "$build" --config Release --parallel 4 &&
             cmake --install "$build" --config Release --prefix "$build/ready"; } >> "$build.log" || { cat "$build.log"; exit 2; }
@@ -62,7 +63,7 @@ runs:
         case "$RSPC_KEEP" in
           [Tt]rue|TRUE) args+=(--keep-going) ;;
           [Ff]alse|FALSE|"") ;;
-          *) echo "::error::keep-going has to be true or false, not $RSPC_KEEP"; exit 2 ;;
+          *) echo "::error::keep-going has to be true or false, not ${RSPC_KEEP//[$'\r\n']/ }"; exit 2 ;;
         esac
         if [ -n "$RSPC_LIMIT" ]; then args+=(--time-limit "$RSPC_LIMIT"); fi
         if [ -n "$RSPC_JSON" ]; then args+=(--json "$RSPC_JSON"); fi

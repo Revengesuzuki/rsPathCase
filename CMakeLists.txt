@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsPathCase VERSION 3.0.2 LANGUAGES CXX)
+project(rsPathCase VERSION 3.0.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,6 +34,8 @@ target_link_libraries(rspathcase PRIVATE core)
 
 if(MINGW)
   target_link_options(rspathcase PRIVATE -static -municode)
+elseif(MSVC)
+  target_link_options(rspathcase PRIVATE /DEPENDENTLOADFLAG:0x800)   # libraries come from Windows' own folder only
 endif()
 
 foreach(t core rspathcase)
