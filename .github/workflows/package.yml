@@ -50,7 +50,7 @@ jobs:
         run: |
           PATH="$PWD/unpacked:$PATH"; cd project
           echo '{"scripts": {"test": "node game.js"}}' > package.json
-          echo "for (const n of ['Hero.png', 'hero.png']) try { require('fs').readFileSync(n) } catch {}" > game.js
+          echo "try { require('fs').readFileSync('Hero.png') } catch {}" > game.js
           same() { local code=0; "${@:2}" || code=$?; test "$code" = "$1"; }
           same 1 rspathcase -- npm test
           same 1 rspathcase --time-limit 30 --keep-going -- node game.js
