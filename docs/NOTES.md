@@ -5,7 +5,7 @@ Measured from 25 to 31 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 3.0.1 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 3.0.2 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -856,6 +856,49 @@ empty one. Only such files were renamed.
 livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
 mismatches.
 
+## What the audit for 3.0.2 found
+
+We ran what 3.0.1 had left out, on Ubuntu 24.04 with Linux 6.18. It found two mistakes. Both checks failed before the fix.
+
+- NuGet asks for its current folder and then for the same path in small letters. We knew that check only from projects whose path has three or more capital
+  letters in front of them. In `/home/me/MyApp`, or in `src/MyApp` below a path in small letters, it was a mismatch, so every `dotnet build` there ended with
+  code 1. Our Linux runs had few .NET projects, because most of the setups failed for want of .NET. This time .NET 8 and 10 were there. sourcegit had been quiet on
+  Linux with 0.3.3, and we did not find out why. A check in `test_cli` makes the same two requests.
+- `src/watch_linux.cpp` used a type that only glibc has, so it did not compile on Alpine. `linux.yml` builds it there now and lets it find a wrong name.
+
+The five lists, with 3.0.1 and the time limits of `tests/healthy.sh`:
+
+| List | Ran | Setup failed | Requests inside | Mismatches | Notes |
+|---|--:|--:|--:|--:|--:|
+| `ruby` | 3 | 0 | 201,963 | 0 | 3 |
+| `sockets` | 8 | 1 | 254,269 | 0 | 0 |
+| `extra` | 8 | 0 | 1,090,916 | 2 | 7 |
+| `next` | 22 | 8 | 2,453,581 | 0 | 11 |
+| `asan` | 7 | 3 | 607,578 | 1 | 0 |
+| together | 48 | 12 | 4,608,307 | 3 | 21 |
+
+15 of the 48 ended with an error of their own. We ran nine of these again, with and without the tool: seven ended with an error both times, and scientist and
+broadcast-channel, whose tests depend on the time, passed both times.
+
+- sourcegit had the two false mismatches of NuGet. With 3.0.2 they are notes.
+- espeak-ng asks for a voice `annie` when the file is `Annie`, and then finds it in its list of voices. That was a note in 0.3.11. It is a mismatch
+  since the rules for such checks got stricter, and the name is wrong, so we left it.
+- The setups failed for want of another version of Node, Ruby, Java or .NET, because the command does not fit the project, or because our machine was too small
+  for the build.
+
+The 15 games of "`--keep-going` on games", with 3.0.1, new copies and another choice of files: 412 of 412 renamed files were reported, nothing else, no note, and all 15
+printed the same as with the right names. Without `--keep-going` each game had one or two mismatches and then stopped asking for the others.
+
+The seven known bugs with 3.0.2: the counts of the table at the top.
+
+Alpine 3.25, in a chroot on the same machine: the static program for Ubuntu and our own build with musl both find a wrong name, with and without
+`--keep-going`. `test_core` passes there. Four of the 278 checks of `test_cli` fail, because of what they expect from the system: musl calls `open` where glibc calls
+`openat`, and BusyBox has its own `rm` and does not run under the name `shell`.
+
+What stays: with `TMPDIR` inside the project, NuGet's check of its own `NuGetScratch...` folder is still a mismatch.
+
+Not tried for 3.0.2: a real kernel before 5.19, Windows other than GitHub's windows-2025, Alpine on a machine of its own, and the lists on Windows.
+
 ## What the audit for 3.0.1 found
 
 First what 3.0.0 had left out.
@@ -1430,6 +1473,7 @@ Windows, because the program has the file already.
 | any program | a name that it then finds in another folder or with an extension | compilers and Node search like that |
 | any program | a name, and the real one within four requests | it tries both |
 | any program | a check with odd letters, such as `CoNfIg` or `hERO.PNG`, for a file the run made just before, or for `.HG` when it uses `.hg` too | it learns how the disk behaves |
+| Linux only: any program | a check for its current folder, with the whole path in small letters | NuGet learns from it how the disk behaves |
 | any program | a check for a name that it then makes, or whose letters it changed itself | `git checkout` and `git mv` do this |
 | Linux only: Git, Mercurial, Subversion | a new name next to the old one, when the same process then deletes the old one | `git restore` and `hg mv` work in this order |
 | rake, SCons, gulp, grunt, jake, task, doxygen, Docker, Snakemake, Capistrano, bmake | their own file, in the order in which they try the spellings | they take either one |
