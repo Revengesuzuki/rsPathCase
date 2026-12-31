@@ -2,7 +2,7 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
-## 2.0.0, 31 December
+## 2.0.0, not released yet
 
 New: `rspathcase --read --patch FILE` writes the corrections as a patch for `git apply`. Until now somebody had to go through every line of the report by hand.
 

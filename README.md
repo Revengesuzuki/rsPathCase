@@ -8,8 +8,8 @@ It is for people who write games, apps or tests on Windows or macOS that also ha
 own command after the `--`:
 
 ```sh
-curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v2.0.0/rspathcase-2.0.0-linux-x86_64.tar.gz | tar xz
-rspathcase-2.0.0-linux-x86_64/rspathcase -- npm test
+curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v1.0.0/rspathcase-1.0.0-linux-x86_64.tar.gz | tar xz
+rspathcase-1.0.0-linux-x86_64/rspathcase -- npm test
 ```
 
 For Windows there is a zip on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
@@ -67,6 +67,8 @@ Names in comments, in running text and in tests are only notes. It cannot see th
 can. So use both: `--read` for the whole project, and a run for the names that exist only while the program runs.
 
 ## Let it write the corrections
+
+This part is new in 2.0.0, which is not released yet. Until then you get it by building `main` yourself, as described below.
 
 `--patch` turns what `--read` found into a patch. The tool changes no file of your project. You read the patch, and git applies it:
 
@@ -133,7 +135,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v2.0.0
+- uses: Revengesuzuki/rsPathCase@v1.0.0
   with:
     run: python3 game.py
 ```
@@ -145,12 +147,12 @@ machine needs a compiler; `ubuntu-24.04` and `windows-2025` have one.
 With `read: true` it also looks through your files, and the mark stands at the line with the wrong name. That needs no `run`:
 
 ```yaml
-- uses: Revengesuzuki/rsPathCase@v2.0.0
+- uses: Revengesuzuki/rsPathCase@v1.0.0
   with:
     read: true
 ```
 
-Add `patch: names.patch` and the corrections are in that file after the step, for example for `actions/upload-artifact`.
+From 2.0.0 on, add `patch: names.patch` and the corrections are in that file after the step, for example for `actions/upload-artifact`.
 
 [rsPathCase-example](https://github.com/Revengesuzuki/rsPathCase-example) is a small game with two wrong names. Its workflow uses both ways, and its runs show what the
 report looks like.
