@@ -5,7 +5,7 @@ Measured from 25 to 31 December 2026. Each section says which version it used.
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 3.0.2 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 3.0.3 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -855,6 +855,25 @@ empty one. Only such files were renamed.
 
 livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
 mismatches.
+
+## What the audit for 3.0.3 found
+
+A last look for harm, on Ubuntu 24.04 and on GitHub's machines. The changelog has what we changed. What we tried:
+
+- A small project with links out of its folder, run with and without the tool, with each option, and through the steps of the action. Names, contents, rights and time
+  stamps in the project, the home folder and the folder for temporary files stayed the same, and so did what the program printed. The action leaves its build,
+  a log and a script in the runner's folder for temporary files. `tests/harmless.sh` repeats this without the action, on Windows as well.
+- A project that a plain user cannot write to, `--json` on files that exist, on a folder, through links and on a file of 300 MB: refused with code 2, and nothing changed.
+- SIGINT, SIGTERM, SIGHUP and `kill -9`: no process stays. After the last two the file for `--json` is empty.
+- What the tool itself does on Linux: it starts the command and nothing else, connects to nothing, and writes no file but the report. For a program that connects
+  to this machine it binds a socket for a moment to learn whether the address is ours.
+- 100,000 wrong names in one run took 4 seconds and 136 MB, a million missing ones 11 seconds and less than 40 MB. Paths of 5,000 letters, folders 15 deep with names of 250,
+  patterns with 60 stars, 5,000 options, 300 processes at once and broken UTF-8: no crash and no endless loop.
+- Names, options and inputs with line breaks, `::error::`, quotes and `$(...)`: nothing ran and nothing became a command for GitHub.
+
+The seven known bugs with 3.0.3: the counts of the table at the top.
+
+Not tried for 3.0.3: `--keep-going` on games and the lists of healthy projects, since only the start of a run changed. For the rest see 3.0.2.
 
 ## What the audit for 3.0.2 found
 
