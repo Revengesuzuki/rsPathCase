@@ -1065,6 +1065,7 @@ Second round:
 
 - `*.PNG filter=lfs` with `hero.PNG` on the disk. `git apply` wrote the small text of Git LFS to `hero.png` in place of the picture. This was the only one that changed what is in a file.
 - `*.png` in `.gitignore` with `Hero.PNG` in the repository. After the rename the file would be missing from the next commit. Our reading of `.gitignore` gave the same answer as `git check-ignore` for 21,247 names in 2,100 random repositories.
+- Both of these looked right on Windows, where git takes `*.PNG` for `hero.png` as well. On the next machine with Linux it does not. The tests on `windows-2025` showed it, and now letters count there too.
 - `%s%s` was read as a variable of Windows. A script that puts names together in random ways and asks whether the search sees it found this. Of its 4,000 cases 418 were missed at first, and 25 to 36 in the end, by seed. In those that we read, the
   text also fits the new name, only one letter is written there, or the part begins in the middle of a word.
 - With `--root` the texts next to the root were not read. Now the whole repository is, unless its index has no file of the root, because some keep their home folder in one.
