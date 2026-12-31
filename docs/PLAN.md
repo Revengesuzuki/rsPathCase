@@ -98,13 +98,9 @@ It read about 36,500 texts with 5,556 names of files in them and found no mismat
 
 - The number 3.0.0 is taken by a release of 31 December 2026 that 0.3.21 replaced. It can only be used once that release and its tag are gone.
 
-## Linux on ARM, with a small number
+## 2.1.0: Linux on ARM
 
-A Raspberry Pi, an ARM server and GitHub's `ubuntu-24.04-arm` cannot run the tool today.
-
-- GitHub's machines with ARM are free for public repositories, so we can test it without owning one.
-- What differs: the numbers of the calls, no old calls such as `open` and `stat`, and how a program's registers are read and written.
-- It gets the same tests, the lists of healthy projects, and a file of its own on the release page.
+Written on 31 December 2026 and tested on GitHub's `ubuntu-24.04-arm`. It waits on a branch until 2.0.0 is out. `docs/NOTES.md` says what was tried and what was not.
 
 ## The job
 

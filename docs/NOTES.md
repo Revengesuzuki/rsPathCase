@@ -1012,6 +1012,19 @@ Decisions:
 - A `.txt` line counts as running text when a stretch between commas has four words or more and does not end like a file name. That turns the false alarm of the fourth group into a note where the line has such a stretch.
 - The findings on the 93 projects as they are stayed the same. With renamed files there are 31 more mismatches in 57 more lines, all behind aliases or in lists for pip, and all were corrected.
 
+## Linux on ARM, 2.1.0
+
+Written and tested on 31 December 2026 on an ARM machine (Cortex-A78, Linux 6.18, 4 KB pages) and on GitHub's `ubuntu-24.04-arm`.
+
+- What differs from x86: ARM never had the old calls such as `open`, `stat` and `rename`, a call has its number in `x8` and its arguments in `x0` to `x5`, and a program may keep a mark of its own in the top byte of a pointer.
+  Everything else in the watcher is the same.
+- All tests pass there, with notifications and with the slower way for old kernels, for programs with and without shared libraries. So do the steps of the workflow for Linux: Alpine 3.25, a disk that ignores
+  case, our own build, `tests/harmless.sh` and the action. The step with a running Gradle daemon is left out, because that machine has no Gradle.
+- 32-bit ARM programs: neither machine can start one. The test has a small program for it, which works in an emulator, but we have not seen the tool meet one.
+- Not tried: a Raspberry Pi itself, kernels with 16 or 64 KB pages, Asahi Linux, Android, and the lists of healthy projects apart from the games.
+
+A test counted on 300 short-lived programs to ask fast enough. On a slow machine some were killed before their first question, so it failed once on x86 with 270 questions. Now each asks at least once.
+
 ## What the audit of `--patch` found, 2.0.0
 
 On 31 December 2026, before the release. It looked at the code that reads the settings of git, because the 252 combinations above were all made by hand. Now random ones ran against git 2.43 itself.
