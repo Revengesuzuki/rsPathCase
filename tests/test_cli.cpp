@@ -14,6 +14,7 @@
 #ifndef _WIN32
 #include <stdlib.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __linux__
@@ -1342,6 +1343,62 @@ int main(int argc, char** argv) {
   o = ask("cd Assets stat ../assets");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
 #endif
+
+  // --read runs nothing
+  auto plain = [](const std::string& options) {
+    fs::remove("../out.json");
+    std::string line = "\"" + gTool + "\" " + options + " >../out.txt 2>../err.txt";
+#ifdef _WIN32
+    line = "\"" + line + "\"";
+#endif
+    int st = std::system(line.c_str());
+#ifndef _WIN32
+    st = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+#endif
+    std::string text = slurp("../err.txt");
+    std::erase(text, '\r');
+    return Out{st, text, slurp("../out.json"), slurp("../out.txt")};
+  };
+  fs::create_directories("../texts/sub/Assets");
+  fs::current_path("../texts");
+  touch("sub/Assets/hero.png");
+  std::ofstream("sub/game.py") << "\nload('Assets/Hero.png')\n";
+  o = plain("--read --json ../out.json");
+  SEE(o, o.code == 1 && has(o.text, "mismatch  written    Assets/Hero.png\n") && has(o.text, "in         sub/game.py:2\n") && has(o.json, "\"on_disk\": \"sub/Assets/hero.png\""));
+  SEE(o, o.program.empty());
+  o = plain("--read --root sub --github");
+  SEE(o, o.code == 1 && has(o.program, "::error file=game.py,line=2,"));
+#ifndef _WIN32
+  const std::string top = "GITHUB_WORKSPACE=\"$PWD\" ";
+  o.code = std::system((top + "\"" + gTool + "\" --read --root sub --github >../out.txt 2>../err.txt").c_str());
+  o.program = slurp("../out.txt");
+  SEE(o, has(o.program, "::error file=sub/game.py,line=2,"));
+  if (geteuid()) {
+    touch("sub/locked/x.txt");
+    fs::permissions("sub/locked", fs::perms::none);
+    o = plain("--read --root sub --ignore \"Assets/*\"");
+    SEE(o, o.code == 3 && has(o.text, "could not read locked"));
+    fs::permissions("sub/locked", fs::perms::owner_all);
+  }
+  fs::create_directory_symlink("..", "sub/up");   // a link is not followed, so this ends
+  fs::create_symlink("game.py", "sub/other.py");
+  CHECK(mkfifo("sub/pipe.txt", 0600) == 0);       // opening it would wait forever
+  o = plain("--read");
+  SEE(o, o.code == 1 && has(o.text, "in         sub/game.py:2\n"));
+#endif
+  o = plain("--read --ignore *.py");
+  SEE(o, o.code == 0 && has(o.text, "no mismatch in the names we could read"));
+  o = plain("--read --root sub/Assets");
+  SEE(o, o.code == 0);
+  o = plain("--read -- true");
+  SEE(o, o.code == 2 && has(o.text, "--read runs no command"));
+  o = plain("--read --keep-going");
+  SEE(o, o.code == 2 && has(o.text, "need a command"));
+  o = plain("--read --root none");
+  SEE(o, o.code == 2);
+  fs::create_directories("empty");
+  o = plain("--read --root empty");
+  SEE(o, o.code == 3 && has(o.text, "there is no text file"));
 
   fs::current_path(work.parent_path().parent_path());
   fs::remove_all(work.parent_path());

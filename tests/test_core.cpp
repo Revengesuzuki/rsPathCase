@@ -7,6 +7,7 @@
 
 #include "check.hpp"
 #include "outside.hpp"
+#include "read.hpp"
 #include "report.hpp"
 
 namespace fs = std::filesystem;
@@ -924,6 +925,169 @@ static void options() {
   CHECK(parseOptions({"cmd", "--strict"}).watch.command.size() == 2);
 }
 
+static bool has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+static std::string texts(const std::string& line, const std::string& file) {
+  bool inBlock = false;
+  std::string all;
+  for (auto& n : namesIn(line, file, inBlock)) all += (n.why ? "#" : "") + n.text + "\n";
+  return "\n" + all;
+}
+static bool reads(const std::string& line, const std::string& file, const std::string& name) {
+  return texts(line, file).find("\n" + name + "\n") != std::string::npos;
+}
+
+static void namesInLines() {
+  CHECK(reads("load('it''s') load(\"a b/Hero.png\")", "x.py", "a b/Hero.png"));
+  CHECK(reads("it's `Hero.png`, isn't it", "x.md", "#Hero.png"));
+  CHECK(reads("os.path.join(\"Assets\", 'x', \"Hero.png\")", "x.py", "Assets") && reads("join('Assets', 'Hero.png')", "x.js", "Assets/Hero.png"));
+  CHECK(reads("Path('Assets') / 'Hero.png'", "x.py", "Assets/Hero.png") && reads("dir = \"Assets/\" .. \"Hero.png\"", "x.lua", "Assets/Hero.png"));
+  CHECK(!reads("Project(\"{1}\") = \"Tool\", \"Tool\\Tool.csproj\"", "x.sln", "Tool/Tool\\Tool.csproj"));
+  CHECK(!reads("list = ['a', 'Hero.png']", "x.py", "a/Hero.png"));
+  CHECK(reads("skin=image:Hero.png", "x.cfg", "Hero.png") == false && reads("x(\"image:Hero.png\")", "x.lua", "Hero.png"));
+  // no quotes
+  CHECK(reads("map_Kd Wood.png", "x.mtl", "Wood.png") && reads("door = my door.png", "x.ini", "my door.png") && reads("- img: Hero.png", "x.yml", "Hero.png"));
+  CHECK(reads("Hero.png", "x.txt", "Hero.png") && !reads("see Hero.png there", "x.txt", "Hero.png"));
+  CHECK(reads("![a](img/Hero.png \"title\")", "x.md", "img/Hero.png") && reads("a{b:url(img/Hero.png)}", "x.css", "img/Hero.png"));
+  CHECK(reads("local P = require(\"Lib.Player\")", "x.lua", "Lib/Player.lua") && reads("require 'Lib.Player'", "x.lua", "Lib/Player/init.lua"));
+  // comments
+  CHECK(reads("x = 'a#b' # 'Hero.png'", "x.py", "#Hero.png") && reads("x = '#'; y = 'Hero.png'", "x.py", "Hero.png"));
+  CHECK(reads("load(\"Hero.png\"); // \"Tree.png\"", "x.cpp", "Hero.png") && reads("load(\"Hero.png\"); // \"Tree.png\"", "x.cpp", "#Tree.png"));
+  CHECK(reads("a(\"http://x\", \"Hero.png\")", "x.js", "Hero.png") && reads("REM \"Hero.png\"", "x.bat", "#Hero.png"));
+  bool inBlock = false;
+  namesIn("/* one", "x.cpp", inBlock);
+  CHECK(inBlock);
+  auto two = namesIn("\"a.png\" */ \"b.png\"", "x.cpp", inBlock);
+  CHECK(!inBlock && std::any_of(two.begin(), two.end(), [](auto& n) { return n.text == "a.png" && n.why; }) &&
+        std::any_of(two.begin(), two.end(), [](auto& n) { return n.text == "b.png" && !n.why; }));
+}
+
+static void write(const std::string& rel, const std::string& text) {
+  fs::create_directories((gRoot / rel).parent_path());
+  std::ofstream(gRoot / rel, std::ios::binary) << text;
+}
+
+static void reading() {
+  const std::string root = toUtf8(gRoot) + "/read";
+  auto look = [&](std::vector<std::string> ignore = {}) { return readProject(root, ignore); };
+  auto found = [&](const ReadResult& r, const std::string& name) -> const Written* {
+    for (auto& w : r.findings) if (w.name == name) return &w;
+    return nullptr;
+  };
+  // what a file says, and which wrong name comes out of it
+  auto says = [&](const std::string& file, const std::string& text, std::vector<std::string> names) {
+    write("read/" + file, text);
+    auto r = look();
+    bool ok = r.findings.size() == names.size();
+    for (auto& n : names) ok &= found(r, n) != nullptr;
+    if (!ok) { std::printf("%s: %s\n", file.c_str(), text.c_str()); for (auto& w : r.findings) std::printf("  %s\n", w.name.c_str()); }
+    fs::remove(gRoot / "read" / file);
+    return ok;
+  };
+  for (auto f : {"assets/hero.png", "assets/Door.png", "other/tree.png", "src/config.h", "src/deep/x", "other.deep/x", "lib/player.lua", "lib/box/init.lua", "lib/Box.lua", "data/deep/list.csv", "Main.java"})
+    write(std::string("read/") + f, "");
+  CHECK(look().findings.empty() && look().files == 11 && look().names == 0);
+
+  CHECK(says("game.py", "load('assets/Hero.png')", {"assets/Hero.png"}));
+  CHECK(says("game.py", "load('assets/hero.png'); load('assets/none.png'); load('hero.png')", {}));
+  CHECK(says("game.py", "load('Hero.png')", {"Hero.png"}) && says("game.py", "load('Assets/hero.png')", {"Assets/hero.png"}));
+  CHECK(says("game.py", "load(join('assets', 'Hero.png'))", {"Hero.png"}) && says("game.py", "load(join('Assets', 'hero.png'))", {"Assets/hero.png"}));
+  CHECK(says("game.cs", "Load(\"assets\\\\Hero.png\"); Load(@\"assets\\door.png\")", {"assets/Hero.png", "assets/door.png"}));
+  CHECK(says("a.html", "<img src=\"./assets/Hero.png?v=2\"><a href='/assets/door.png#x'>", {"assets/Hero.png", "assets/door.png"}));
+  CHECK(says("a.js", "f(`${base}/assets/Hero.png`, '@/other/Tree.png', `img/${x}.png`)", {"assets/Hero.png", "other/Tree.png"}));
+  CHECK(says("a.gd", "load(\"res://assets/Hero.png\")", {"assets/Hero.png"}));
+  CHECK(says("a.md", "https://x.org/assets/Hero.png \"https://x.org/assets/Hero.png\" ![x](https://x.org/Hero.png)", {}));
+  CHECK(says("a.txt", "C:\\assets\\Hero.png\n\\\\server\\assets\\Hero.png\n~/assets/Hero.png\n//x.org/Hero.png", {}));
+  CHECK(says("a.txt", "assets/*.PNG\nassets/Hero\nassets/Hero.png2\nxassets/Hero.png", {}));
+  CHECK(says("src/deep/a.pas", "f('Config.h')", {}) && says("src/deep/a.pas", "f('main.java')", {"main.java"}));
+  // source code has to be where the name leads
+  CHECK(says("other/a.c", "#include \"Config.h\"", {"Config.h"}) && says("src/deep/a.c", "#include \"Config.h\"", {"Config.h"}) && says("other/a.c", "f(\"Config.h\")", {}) && says("src/a.c", "f(\"Config.h\")", {"Config.h"}));
+  CHECK(says("src/deep/a.c", "f(\"../Config.h\")", {"Config.h"}) && says("a.kt", "f(\"main.java\")", {"main.java"}) && says("src/a.kt", "f(\"main.java\")", {"main.java"}));
+  CHECK(says("src/deep/a.kt", "f(\"Lib/player.lua\")", {"Lib/player.lua"}) && says("other/a.kt", "f(\"Player.lua\")", {}));
+  CHECK(says("src/a.py", "f(\"Deep/list.csv\", \"List.csv\")", {"Deep/list.csv"}));
+  CHECK(says("main.lua", "require('Lib.player') require 'lib.Player' require('lib.player')", {"Lib/player.lua", "lib/Player.lua"}));
+  CHECK(says("main.lua", "require('lib.box')", {}));   // init.lua is right, Box.lua does not matter
+
+  // notes: nothing opens a file under that name there
+  auto note = [&](const std::string& file, const std::string& text, const std::string& why) {
+    write("read/" + file, text);
+    auto r = look();
+    fs::remove(gRoot / "read" / file);
+    return r.findings.size() == 1 && r.findings[0].note() && r.findings[0].places[0].why == why && codeOf(r, false) == kClean;
+  };
+  CHECK(note("a.md", "The file `assets/Hero.png` is new", "only in the text of a document") && says("a.md", "[x](assets/Hero.png)", {"assets/Hero.png"}));
+  CHECK(!note("a.md", "<img src=\"assets/Hero.png\">", "only in the text of a document"));
+  CHECK(note("a.py", "if name.lower().endswith('Hero.png'):", "the line turns letters or compares without them"));
+  CHECK(note("tests/a.c", "open(\"Src/config.h\")", "only in a test") && note("a_test.go", "open(\"assets/Hero.png\")", "only in a test"));
+  CHECK(note("a.xml", "<file name=\"Assets/Hero.png\" source=\"assets/hero.png\"/>", "the right name is on the same line"));
+  CHECK(note("me.deck", "name:\"Me.deck\"", "a file that names itself"));
+  CHECK(says("a.cs", "Name(\"Other.Deep\")", {}));
+
+  // the same name in several places
+  write("read/a.py", "\n'assets/Hero.png'\n# 'assets/Hero.png'\n");
+  write("read/b.py", "# 'assets/Hero.png' and 'Tree.png'\r\n'assets/Hero.png'\r\n");
+  auto r = look();
+  auto hero = found(r, "assets/Hero.png"), tree = found(r, "Tree.png");
+  CHECK(r.findings.size() == 2 && hero && tree && !hero->note() && tree->note() && hero->places.size() == 4 && hero->real == "assets/hero.png");
+  CHECK(hero && hero->places[0].file == "a.py" && hero->places[0].line == 2 && !hero->places[0].why && hero->places[1].why && hero->places[3].line == 2);
+  CHECK(codeOf(r, false) == kMismatch && &r.findings[0] == hero);
+  CHECK(has(asText(r, false), "in         a.py:2, a.py:3, b.py:1 and 1 more line") && has(asText(r, false), "only in a comment"));
+  CHECK(has(asJson(r, false), "\"written\": \"assets/Hero.png\"") && has(asJson(r, false), "{\"file\": \"a.py\", \"line\": 3, \"why\": \"only in a comment\"}"));
+  CHECK(has(asAnnotations(r, false), "::error file=a.py,line=2,title=") && !has(asAnnotations(r, false), "Tree") && has(asAnnotations(r, true), "Tree"));
+  CHECK(has(asSummary(r, false), "1 name is written") && has(asSummary(r, true), "2 names are written"));
+  r = look({"b.py"});
+  CHECK(r.findings.size() == 1 && r.files == 12);
+  r = look({"assets/*"});
+  CHECK(r.findings.size() == 1 && r.ignored == 4 && codeOf(r, false) == kClean && codeOf(r, true) == kMismatch);
+  fs::remove(gRoot / "read/a.py"), fs::remove(gRoot / "read/b.py");
+
+  // two files would fit, and one that fits exactly ends the matter
+  write("read/more/hero.png", "");
+  write("read/a.py", "'Hero.png'");
+  r = look();
+  CHECK(r.findings.size() == 1 && r.findings[0].others == 1 && r.findings[0].real == "more/hero.png");
+  write("read/more/deep/x", "");
+  fs::remove(gRoot / "read/more/hero.png"), fs::remove(gRoot / "read/a.py");
+
+  // what is not read
+  for (auto dir : {".git", "node_modules", ".venv"}) write(std::string("read/") + dir + "/a.py", "'assets/Hero.png'");
+  write("read/a.bin", std::string("'assets/Hero.png'\0", 18));
+  CHECK(look().findings.empty() && look().failed.empty() && look().large == 0);
+  write("read/big.txt", std::string((8u << 20) + 1, 'x') + "\n'assets/Hero.png'");
+  CHECK(look().findings.empty() && look().large == 1 && codeOf(look(), false) == kClean && has(asText(look(), false), "left out 1 text file over 8 MB"));
+  fs::remove(gRoot / "read/big.txt");
+  // UTF-16 with its mark
+  write("read/a.rc", std::string("\xff\xfe'\0H\0e\0r\0o\0.\0p\0n\0g\0'\0", 22));
+  CHECK(look().findings.size() == 1);
+  fs::remove(gRoot / "read/a.rc");
+  // files of one long line
+  auto repeated = [](const std::string& part) {
+    std::string s;
+    while (s.size() < 4000000) s += part;
+    return s;
+  };
+  for (std::string part : {"\"a\" + /* */ '", "\"a\",", "\"assets/Hero.png\",", "[a](", "require('", "'a' .. ", "\"x/y/", "((((", "\\", "a/../", "//", "<!--"}) {
+    for (auto file : {"read/long.js", "read/long.json", "read/long.lua", "read/long.md"}) {
+      write(file, repeated(part));
+      auto begin = std::chrono::steady_clock::now();
+      look();
+      auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count();
+      CHECK(took < 20000);
+      if (took >= 20000) std::printf("%s %s: %d ms\n", file, part.c_str(), (int)took);
+      fs::remove(gRoot / file);
+    }
+  }
+  auto none = readProject(root + "/none", {});
+  CHECK(none.failed.size() == 1 && codeOf(none, false) == kIncomplete);
+  // names cannot steer GitHub or the terminal
+  ReadResult bad;
+  bad.files = 1;
+  bad.findings.push_back({"a\n::error::b", "a%0A", 0, {{"x,line=9:\n::warning::y", 1}}});
+  CHECK(!has(asAnnotations(bad, false), "\n::error::b") && !has(asAnnotations(bad, false), "\n::warning") && has(asAnnotations(bad, false), "file=x%2Cline=9%3A"));
+  CHECK(!has(asText(bad, false), "\n::"));
+  fs::remove_all(gRoot / "read");
+}
+
 int main(int argc, char** argv) {
   if (argc != 2) return 2;
   gRoot = fs::absolute(argv[1]);
@@ -938,6 +1102,8 @@ int main(int argc, char** argv) {
   touch("foo/x.js");
   touch("Foo.js");
   globs();
+  namesInLines();
+  reading();
   otherWay();
   commandLines();
   spelling();

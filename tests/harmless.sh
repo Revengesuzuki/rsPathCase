@@ -55,6 +55,13 @@ test "$code" = 2; same "--json on a file of the project"
 in_project "$tool" --json ../out/report.json -- python game.py > /dev/null 2>&1
 python -c "import json; json.load(open('out/report.json'))"; same "a report outside"
 
+echo 'load("Assets/Hero.png")' > "the project/names.py"; echo 'load("Assets/Hero.png")' > "the home/names.py"
+all > out/before
+code=0; in_project "$tool" --read > out/tool.txt 2> out/tool.err || code=$?
+test "$code" = 1; test ! -s out/tool.txt; grep -q 'names.py:1' out/tool.err
+if grep -q 'the home' out/tool.err; then echo "FAILED: --read left the project"; exit 1; fi
+same "--read"
+
 left() {
   if [ -n "$windows" ]; then
     env "${own[@]}" powershell -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object CommandLine -like '*wait.py*').Count" | tr -d '\r'
