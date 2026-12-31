@@ -1049,6 +1049,51 @@ the root. Here the two are the same folder.
 - Half of the files in the other programs stay out because the run also used the name on the disk.
 - One text of the first try had a search pattern that did not fit its file. That was a mistake in our script, which we corrected before this run.
 
+## A word is not yet the name of a file, 3.0.0: the rule, and what we will measure
+
+Written on 31 December 2026, after the new code had run on the first half of the new games below and before it ran on the second half or on the 19 of the list `games`.
+
+`if kind == "neco"` kept `neco_1.wav` out of the patch, because the name begins with that word. The program can only mean the file by it when something adds the rest. So such a
+word no longer counts when all of this holds for the whole repository, comments and documents aside:
+
+- The line puts nothing in front of the word or behind it, the word has no folder, and it is not the whole name without its ending. `"Hero"` still counts for `Hero.png`,
+  whatever it stands for.
+- A text has the new name in full. So the program gets it from there.
+- No text has the ending alone or behind something that is filled in: `".wav"`, `"wav"`, `{n}.wav`, `*.wav`, `%s.wav`. No text has a string that is only the end of the name,
+  such as `"_1.wav"`, or puts a piece of the rest together with something else.
+- No text looks into folders, as `listdir`, `glob`, `readdir` and the like do. Such a program may pick files by how their names begin.
+- Every text could be read. With one over 8 MB the word counts as before.
+
+The other way round, a word that ends in the middle of one of the name did not count before. It does now when the rest stands somewhere: `"BigDoor"` and `"left.png"` for
+`BigDoorleft.png`.
+
+We made the rule by thinking about how a program could still get to the file, and looked at the first half of the new games only. 1,248 small programs that build the name in 19
+random ways found no gap in it, but the one that the last paragraph closes. 4 of them still get past the search, all with a name of which only one digit is left.
+
+What we will measure:
+
+- New games: GitHub's search by stars on 31 December 2026 for the topics `pygame` (Python) and `love2d` (Lua), not archived, below 60 MB, the first 200 of each. We take all
+  that have `main.py` or `main.lua` in the top folder and at least 20 data files, and are not in the list `games`. That gives 43. In the order of their stars every other one is
+  for finding the rule and the rest for the measurement. Nobody has looked into those before, only besnoi/arkanoid was started once with the old code to try the script. It ended
+  at once because a font is missing.
+- The same for the 19 of the list `games`, with the rules of the two measurements above.
+- Every data file whose name starts with a letter from A to Z gets that letter in the other case. Each run has 10 seconds for the new games and 20 for the 19. Texts that name
+  half of the files in the eight ways are added as before. A name without its ending now also comes in seven forms: in a call, a variable, a list, YAML, JSON, a comparison and
+  as a key.
+- The limits stay: at least 9 in 10 of the reported files in the patch, in the second half of the new games and in the 19, each for itself. Not one wrong name, not one file in
+  the patch that a text needs.
+
+For the rule: mx0c/super-mario-python 5623213, Nearoo/Wario-Land-3 ecd96f3, fmw666/Python 3372ba9, Josephbakulikira/Procedural-Maze-Generator-Algorithms 776a89e,
+senkuuuuu/Amadeus 50af721, peler-little-pig/PelerGame 0127d34, youngxhui/PlaneWars 5e19454, Seitoh63/PySpaceInvaders 7c70bd6, kuds/reinforce-tactics 32e475e, a327ex/BYTEPATH
+51ee308, rozenmad/Menori 2374dc1, matiasah/shadows 2567484, SimonLarsen/sienna dc36c40, 2bt/gorge 7c0fc0f, Xkeeper0/udping b40d811, jordan4ibanez/Open-Terrarium 7b2f057,
+eevee/neon-phase e86f765, fox2d-engine/ScratchLove e7a9913, unternehmen/lonoma cc763a7, betmma/hyperbolic_stg 4d131ae, pk-industries/traces b22ad58, plumino/plumino2 8ca7083.
+
+For the measurement: MaxRohowsky/chrome-dinosaur bc9b27e, ben-ryder/Conqueror-of-Empires 159e641, jeremycryan/Holding-Out bdb824b, MAINMMTTMAIN/Offline-Games 55f1fe7,
+woo-chia-wei/traffic-fuzzy-control 8bcdb0b, TomSchimansky/SegwayJump-Game 43b9726, mcgillij/pyDF d63f182, dciets/Arcade-CS-Games c4aff5d, Planimeter/game-engine-2d e8fc46b,
+gustavostuff/gooi a56cc1e, SimonLarsen/duckmarines b7bd9d9, L5lua/L5 37daf9c, besnoi/fruit-crush 2847170, MadeinTaly/gen1recomp-gen3-boxes 0da2598, eevee/fox-flux 059bf95,
+besnoi/arkanoid 54ff386, andmatand/anput 6716d31, gradualgames/lynnslegacy 0e39aba, Drauthius/a-village-in-the-sky 0d18eeb, tredfern/terminus 69f7313, PhoenixAran/LoveOracle
+69e92d9.
+
 ## What the audit of the patch that renames files found, 3.0.0
 
 31 December 2026. The question was always the same: can the patch take a name away from somebody who still needs it, or make git refuse everything? Each of these had a test that failed first.
