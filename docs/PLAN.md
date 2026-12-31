@@ -75,19 +75,22 @@ On `main` since 31 December 2026 as `rspathcase --read --patch FILE`, tested on 
   `#include` lines, also in place. git-unite corrects the names in git's index and touches no text. We found nobody who does it for text files in general.
 - `docs/NOTES.md` has the rule for the measurement, written before the first run, and what came out.
 
-## 3.0.0: where a name of a run is written
+## 3.0.0: a patch that renames files after a run
 
 Nothing of this is written yet.
 
-A run says that the program asked for `assets/door.png` and that the disk has `assets/Door.png`. It does not say who wrote `door`. The first example of the README is such a case: the level file says `door`,
-the program adds the folder and the ending, and `--read` cannot see it. Somebody still has to search. 3.0.0 does that after a run: it looks for the wrong letters in the text files of the project and
-shows the line under each mismatch. With `--patch FILE` these lines go into a patch as well.
+`--patch` corrects names that stand in a text. Many do not. A program builds `drop_1.ogg` out of `drop_` and a number, and there is no line to correct. A run sees such names, and it sees something that no text shows: under
+which spelling the program really asks for each file. When it always asks for `drop_1.ogg` and the disk has `Drop_1.ogg`, renaming the file ends the matter. 3.0.0 writes that as a patch:
+`rspathcase --patch FILE -- command`, to be read and applied with `git apply`.
 
-- What it looks for, best first: the whole name, the file name without its ending as a string or a field of its own, a piece of the name that holds the wrong letters, such as `Enemy` in `Enemy{}.png`.
-- Files that this run read count before all others, because the level file was open just before the picture.
-- A word goes into the patch only when nothing else in the project needs its old spelling. If `door.wav` is there too, `door` stays and the report says so.
-- It only reads, and only after a run with a mismatch.
-- To measure, with the rule written down before the first run: the games of our list with renamed files. After `git apply` the same run has to find them all.
+- The tool still renames nothing itself.
+- A file goes in only when the run asked for it under one single spelling, no text of the project names it as it is on the disk, and nothing else has the new name. Otherwise the report says why it stays out.
+- Folders are riskier than files. They come last or not at all.
+- To try first: git needs its own kind of header for a rename, with names from the top of the repository, and it is said to have trouble with a rename that changes only the case on Windows and macOS. If that cannot be
+  solved, the patch is for Linux and the report says so.
+- To measure, with the rule written down before the first run: the games of our list with renamed files. After `git apply` the same run has to be quiet and ask for just as many files.
+
+Two other ideas are dropped. The second was to show in which text the name of a run is written. A small trial on 15 games found the place of 7 in 61 names that `--read` misses, and 6 of 249 places were wrong. `docs/NOTES.md` has it.
 
 The first idea was to look into finished packages such as `.love`, `.jar` and `.pck`, because names in there are compared letter by letter on every system. We tried it by hand on ten real ones on
 31 December 2026: four `.love`, four `.jar`, a Godot game with its `.pck`, and a Python wheel. We unpacked them, took the strings out of the Java classes, and let `--read` look at all of it.

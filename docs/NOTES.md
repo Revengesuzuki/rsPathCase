@@ -931,6 +931,32 @@ that watches programs is the one of 0.3.21.
 180,000 random files with address and undefined-behaviour checks: no error. The slowest project had 15,660 text files and took 6.5 seconds.
 `tests/read.sh` repeats 64 projects of the fourth group.
 
+## Where a name of a run is written, 3.0.0: what we will measure
+
+Written before anything of this ran on any project.
+
+- Games: the 19 of the list `games`, with the pictures, sounds, fonts and data files under another first letter, run with `--keep-going` and a time limit. Those that do not start here do not count, and we say how many.
+- For every mismatch of the run the tool may name a place or say that it was not found. A word without an ending counts only when it stands in one single line of the project, comments and tests left out,
+  and when no other file or folder needs the old spelling. Everything else is "not found".
+- A named place is right when, after its correction and nothing else, the same run no longer has this mismatch and has no new one. At most 1 named place in 50 may be wrong. With more the feature does not come out.
+- It has to be worth it next to `--read`: of the mismatches that `--read` does not report, at least 1 in 4 has to get a place. With less we take another large feature.
+- First a small trial with a script on the games that start here, to see whether single words can be told apart at all.
+
+### The small trial, and why this does not come out
+
+A script that uses none of our code but the tool itself, on 15 of the 19 games. The other four were not tried. In four of the 15 the run met no renamed file.
+
+| Mismatches of the runs | 297 |
+|---|--:|
+| place named | 249 |
+| of these by a word without an ending | 7 |
+| named, and still wrong after the correction | 6 |
+| not reported by `--read` | 61 |
+| of these with a place that proved right | 7 |
+
+6 wrong places in 249 are more than 1 in 50, and 7 of 61 are fewer than 1 in 4. All six stand in one game, which went another way after its words were changed. So both limits are broken, and the feature is dropped.
+`--read` already finds what stands in a text. What it does not find is put together by the program, such as `drop_` and a number, and then there is no single place to correct.
+
 ## `--patch` on real projects, 2.0.0: what we will measure
 
 Written before the code ran on any project.
