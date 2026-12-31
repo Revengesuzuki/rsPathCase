@@ -29,6 +29,7 @@ struct Request {
   bool found = false;       // the system found something under that name
   bool mainThread = false;  // others may look for several files at once
   bool own = false;         // Windows: the program lies in the project itself
+  std::function<std::string()> standsIn;   // Linux: the current folder of the program
   std::function<bool(const std::string&)> given;   // did the program get this spelling of a folder from outside
 };
 

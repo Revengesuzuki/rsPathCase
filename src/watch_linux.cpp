@@ -360,7 +360,7 @@ class Tracer {
   void onExec(pid_t tid);
   void onExit(pid_t tid);
   void signalAll(int sig);
-  int resume(pid_t tid) { return task(tid).patches.empty() ? PTRACE_CONT : PTRACE_SYSCALL; }
+  auto resume(pid_t tid) { return task(tid).patches.empty() ? PTRACE_CONT : PTRACE_SYSCALL; }   // an int with musl
   bool start(int& errorPipe);
 
   const WatchOptions& options_;
@@ -514,6 +514,7 @@ void Tracer::ask(pid_t tid, const Group& g, Request& q, int dir, const std::stri
   q.program = g.program;
   q.found = exists(q.path, follow);
   q.mainThread = tid == task(tid).group;
+  q.standsIn = [&] { return disk_.throughRoot(readLink(proc(tid, "cwd"))); };
   if (!q.found) {
     std::string to = disk_.throughRoot(behindLinks(q.path));
     if (to != q.path && disk_.covers(to)) {
@@ -843,7 +844,7 @@ WatchResult Tracer::run() {
     int sig = WSTOPSIG(st), event = st >> 16;
     if (event == PTRACE_EVENT_SECCOMP) {
       onCall(tid);
-      ptrace((__ptrace_request)resume(tid), tid, 0, 0);
+      ptrace(resume(tid), tid, 0, 0);
     } else if (sig == (SIGTRAP | 0x80)) {
       onReturn(tid);
       ptrace(PTRACE_CONT, tid, 0, 0);
@@ -854,9 +855,9 @@ WatchResult Tracer::run() {
     } else if (event) {
       if (event == PTRACE_EVENT_EXEC) onExec(tid);
       // The exit stop of the call still has to be seen.
-      ptrace((__ptrace_request)resume(tid), tid, 0, 0);
+      ptrace(resume(tid), tid, 0, 0);
     } else {
-      ptrace((__ptrace_request)resume(tid), tid, 0, sig);
+      ptrace(resume(tid), tid, 0, sig);
     }
   }
   tickEvery(0);

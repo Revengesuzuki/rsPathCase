@@ -118,6 +118,9 @@ static bool oddLetters(const std::string& asked, const std::string& real) {
          everyLetterTurned(asked, real);
 }
 
+// NuGet asks for "/home/me/myapp" while it stands in "/home/me/MyApp", so every "dotnet build" does.
+static bool smallLetters(const std::string& asked, const std::string& folder) { return asked != folder && asked == foldCase(folder); }
+
 static bool nugetSettings(const std::string& asked, const std::string& real) {
   static const std::set<std::string> names{"nuget.config", "NuGet.config", "NuGet.Config"};
   size_t cut = asked.rfind('/') + 1;   // 0 when there is no folder
@@ -418,6 +421,9 @@ std::string Recorder::judge(Request& r) {
                             !(r.given && r.given(way))))) {
     probe = true;
     harmless = "a check with odd letters, to see how the disk treats them";
+  } else if (r.checkOnly && r.standsIn && smallLetters(r.path, r.standsIn())) {
+    probe = true;
+    harmless = "a check for the current folder in small letters, to see how the disk treats them";
   } else if (!second && changedItself(p, asked, s.real, r.checkOnly)) {
     probe = true;
     harmless = "the program itself changed the letters of this name";
