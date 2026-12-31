@@ -64,7 +64,7 @@ The workflows for Linux and Windows, `tests/harmless.sh`, the files of the relea
 
 ## 2.0.0: a patch that corrects the names
 
-Out since 31 December 2026 as `rspathcase --read --patch FILE`.
+On `main` since 31 December 2026 as `rspathcase --read --patch FILE`, tested on Linux and Windows. The release is still to be published. Then the README gets its links to v2.0.0, and the changelog its date.
 
 `--read` says where a wrong name stands, and then somebody has to go through every line. 2.0.0 writes these corrections as a patch, to be read and then applied with `git apply`.
 
@@ -75,16 +75,24 @@ Out since 31 December 2026 as `rspathcase --read --patch FILE`.
   `#include` lines, also in place. git-unite corrects the names in git's index and touches no text. We found nobody who does it for text files in general.
 - `docs/NOTES.md` has the rule for the measurement, written before the first run, and what came out.
 
-## 3.0.0: finished packages
+## 3.0.0: where a name of a run is written
 
-Nothing of this is written yet. The first idea was Linux on ARM. That is the same tool on one more machine, so it comes with a small number.
+Nothing of this is written yet.
 
-A game is not shipped as a folder. It is a `.love`, a `.zip`, a `.jar` or a `.pck`, and names inside such a file are compared letter by letter on every system, on Windows too. The README still says
-that the tool cannot see in there. 3.0.0 would look into a finished package without unpacking it to the disk.
+A run says that the program asked for `assets/door.png` and that the disk has `assets/Door.png`. It does not say who wrote `door`. The first example of the README is such a case: the level file says `door`,
+the program adds the folder and the ending, and `--read` cannot see it. Somebody still has to search. 3.0.0 does that after a run: it looks for the wrong letters in the text files of the project and
+shows the line under each mismatch. With `--patch FILE` these lines go into a patch as well.
 
-- To try first, because it may turn out to be no more than `--read` with another way in: ten real packages. If looking into them shows nothing that `--read` on the source does not show, we take another
-  large feature and write down why.
-- Limits for size, number of files and how far something may unpack, because a package may be made to fill the memory.
+- What it looks for, best first: the whole name, the file name without its ending as a string or a field of its own, a piece of the name that holds the wrong letters, such as `Enemy` in `Enemy{}.png`.
+- Files that this run read count before all others, because the level file was open just before the picture.
+- A word goes into the patch only when nothing else in the project needs its old spelling. If `door.wav` is there too, `door` stays and the report says so.
+- It only reads, and only after a run with a mismatch.
+- To measure, with the rule written down before the first run: the games of our list with renamed files. After `git apply` the same run has to find them all.
+
+The first idea was to look into finished packages such as `.love`, `.jar` and `.pck`, because names in there are compared letter by letter on every system. We tried it by hand on ten real ones on
+31 December 2026: four `.love`, four `.jar`, a Godot game with its `.pck`, and a Python wheel. We unpacked them, took the strings out of the Java classes, and let `--read` look at all of it.
+It read about 36,500 texts with 5,556 names of files in them and found no mismatch. The strings in a package are those of the source, so `--read` on the project says the same and says it earlier.
+
 - The number 3.0.0 is taken by a release of 31 December 2026 that 0.3.21 replaced. It can only be used once that release and its tag are gone.
 
 ## Linux on ARM, with a small number
