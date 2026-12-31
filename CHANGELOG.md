@@ -1,8 +1,8 @@
 # Changelog
 
-Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
+Dates without a year are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
-## 2.0.0, not released yet
+## 2.0.0, 1 January 2027
 
 New: `rspathcase --read --patch FILE` writes the corrections as a patch for `git apply`. Until now somebody had to go through every line of the report by hand.
 
@@ -13,8 +13,9 @@ New: `rspathcase --read --patch FILE` writes the corrections as a patch for `git
 - `--read` no longer reads the reports and patches that the tool wrote into the project earlier. They repeat the wrong names.
 - With `--patch` the report warns when `core.autocrlf` or an `eol` attribute will make git change line ends too. Names in files that git changes before it compares, because of a `working-tree-encoding`, a filter such as Git LFS or `ident`, stay out of the patch.
 - `--read` understands `@assets/Hero.png`, `avares://Tool/Assets/Hero.png` and `-r base.txt`. Names between commas in the running text of a `.txt` file are notes now.
+- `--read` took everything behind `/\/*$/` in JavaScript for a comment, so wrong names there were only notes.
 
-In 83 projects with renamed files and folders 14,350 of 14,355 wrong lines were corrected, and nothing else changed. The findings of `--read` are the same as in 1.0.0, and watching a program works as before.
+In 83 projects with renamed files and folders 14,350 of 14,355 wrong lines were corrected, and nothing else changed. That was before the last point above. Without it the findings of `--read` are the same as in 1.0.0, and watching a program works as before.
 
 ## 1.0.0, 31 December
 
