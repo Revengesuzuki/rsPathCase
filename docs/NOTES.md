@@ -873,7 +873,20 @@ What came out clean, on Ubuntu 24.04 with Linux 6.8 in an emulated machine:
 - A program that maps its list of names, killed with the tool at 25 random moments: the list and its time stamp stayed the same.
 - 48,000 random runs of 60 requests each through the judging and the reports, built with AddressSanitizer and UndefinedBehaviorSanitizer: nothing.
 
-Two checks of `test_cli` fail in that machine, because it is about twenty times slower than a real one. They pass on GitHub's.
+The second one compared runs with and without the tool, and read the parts of the source that the first had left out. It found no mistake in the program. One
+sentence of the changelog had no test, the one about an argument with a line break, and has one now.
+
+- 22 everyday commands on Linux, such as tar, rsync, zip, sed, find, sockets, pipes, job control and `git mv`: the same output and the same files.
+- 118 random runs of one git command, half of them with `--keep-going`: none went differently.
+- The list `first` of `tests/healthy.sh` on GitHub's Windows machine: 13 projects, 247,194 requests inside them, 0 mismatches. flask is missing, because pip
+  could not install it there. On Linux click, jinja and zlib: 16,077 requests, 0 mismatches.
+
+The third one looked at the ends of a run. Nothing came out: the tool inside itself, four runs at once, a folder of 60,000 files, SIGTERM and SIGHUP for the tool,
+a program that ignores SIGTERM, one that goes on in the background, a full disk, `--root /` and the tool run by root. No process was left behind.
+
+Not tried for 3.0.0: the long lists of healthy projects, the games and the seven known bugs, a kernel before 5.19, Windows other than GitHub's windows-2025.
+
+Two checks of `test_cli` fail in the emulated machine, because it is about twenty times slower than a real one. They pass on GitHub's.
 
 ## What the audit for 0.3.20 found
 
