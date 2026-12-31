@@ -903,8 +903,8 @@ loops in bash, and the same in Python, Node, Perl and Ruby. Three have a real mi
   a script that looks for a wrong name early on and renames the file later would get the same note, and there the check was a mistake.
 - With `--keep-going` six of them ended differently, all of them because they look first whether the new name is there and hear yes, as they would on Windows.
 
-The seven known bugs gave the same counts, both ways. The Windows program ran under Wine only, not on Windows: `test_core` passed, and in `test_cli` the same five checks
-fail as with 0.3.19.
+The seven known bugs gave the same counts, both ways. Under Wine `test_core` passed, and in `test_cli` the same five checks
+fail as with 0.3.19. On GitHub's windows-2025 and ubuntu-24.04 all tests passed on 31 December.
 
 ## What the audit for 0.3.19 found
 
@@ -926,7 +926,7 @@ makes the new file first.
 
 The parts of 0.3.18 in the Windows source, broken on purpose under Wine: whether a program lies in the project, and which thread is the main one. The
 tests noticed six of eight. One needed a check in a thread of its own, and has a test now. The other needs a second way to the project, which Wine does not
-have. Its test only runs on GitHub's machine.
+have. Its test ran on GitHub's Windows machine for the first time with 0.3.20 and passed. We have not broken the source there to see it fail.
 
 The seven known bugs gave the same counts, both ways.
 
@@ -1423,7 +1423,7 @@ Windows, because the program has the file already.
   The Linux one is linked statically, the Windows one has Microsoft's runtime inside.
 - The action still builds from source. A ready file would save under a minute, but a project that pins the action to a
   commit has no tag to take the file from.
-- GitHub's machines run our tests when we start them by hand. 0.3.19 and 0.3.20 have not run there yet.
+- GitHub's machines run our tests when we start them by hand. 0.3.19 never ran there on its own, only as a part of 0.3.20.
 
 ## Limits found so far
 
