@@ -1012,6 +1012,9 @@ static void reading() {
   CHECK(says("a.js", "import x from '@other/Tree.png'; import z from '~/other/Tree.png'", {"Tree.png"}));
   CHECK(says("a.js", "import x from '@scope/Tree.png'", {"Tree.png"}) && says("a.js", "import x from '@scope/tree.png'", {}));
   CHECK(says("a.js", "import x from '@types/Config.h'", {}));
+  write("read/a.js", "x.replace(/\\/*$/, '');\nload('assets/Hero.png')");   // no comment begins there
+  CHECK(look().findings.size() == 1 && !look().findings[0].places[0].why);
+  fs::remove(gRoot / "read/a.js");
   // WPF finds its resources in any case and runs on Windows only. Avalonia does neither.
   CHECK(says("a.xaml", "<Image Source=\"pack://application:,,,/assets/Hero.png\"/>", {}) && says("a.axaml", "<Image Source=\"avares://Tool/assets/Hero.png\"/>", {"assets/Hero.png"}));
   write("read/reqs/base.txt", "");
