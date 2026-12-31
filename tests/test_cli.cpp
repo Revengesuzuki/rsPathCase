@@ -1388,6 +1388,41 @@ int main(int argc, char** argv) {
   o = plain("--read");
   SEE(o, o.code == 1 && has(o.text, "in         sub/game.py:2\n"));
 #endif
+  // --patch writes one new file and nothing else
+  std::ofstream("sub/lines.py", std::ios::binary) << "1\r\nload('Assets/Hero.png')\r\nend";
+  o = plain("--read --root sub --patch \"../the names.patch\"");
+  SEE(o, o.code == 1 && has(o.text, "corrections of 2 names in 2 files") && slurp("sub/lines.py") == "1\r\nload('Assets/Hero.png')\r\nend");
+  o = plain("--read --root sub --patch \"../the names.patch\"");   // an older one may go
+  SEE(o, o.code == 1);
+  if (std::system("git --version") == 0) {
+    fs::current_path("sub");
+    CHECK(std::system("git apply -p1 --whitespace=nowarn \"../../the names.patch\"") == 0);
+    fs::current_path("..");
+    CHECK(slurp("sub/lines.py") == "1\r\nload('Assets/hero.png')\r\nend" && has(slurp("sub/game.py"), "load('Assets/hero.png')"));
+    o = plain("--read --root sub");
+    SEE(o, o.code == 0);
+  } else std::puts("no git here, so git apply was left out");
+  std::ofstream("sub/game.py") << "\nload('Assets/Hero.png')\n";
+  fs::remove("sub/lines.py");
+  std::ofstream("empty.txt").close();
+  for (const char* file : {"sub/game.py", "empty.txt", "sub"}) {
+    const std::string before = fs::is_directory(file) ? "" : slurp(file);
+    o = plain(std::string("--read --patch ") + file);
+    SEE(o, o.code == 2 && (fs::is_directory(file) || slurp(file) == before));
+  }
+  fs::remove("empty.txt");
+  o = plain("--read --patch none/x.patch");
+  SEE(o, o.code == 2 && has(o.text, "cannot write"));
+  o = plain("--read --json ../same.txt --patch ../same.txt");
+  SEE(o, o.code == 2);
+  o = plain("--patch ../x.patch -- true");
+  SEE(o, o.code == 2 && has(o.text, "--patch needs --read") && !fs::exists("../x.patch"));
+#ifndef _WIN32
+  fs::create_symlink("nowhere.py", "sub/link.patch");
+  o = plain("--read --patch sub/link.patch");
+  SEE(o, o.code == 2 && !fs::exists("sub/nowhere.py"));
+  fs::remove("sub/link.patch");
+#endif
   o = plain("--read --ignore *.py");
   SEE(o, o.code == 0 && has(o.text, "no mismatch in the names we could read"));
   o = plain("--read --root sub/Assets");

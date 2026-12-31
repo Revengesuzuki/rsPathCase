@@ -61,6 +61,10 @@ code=0; in_project "$tool" --read > out/tool.txt 2> out/tool.err || code=$?
 test "$code" = 1; test ! -s out/tool.txt; grep -q 'names.py:1' out/tool.err
 if grep -q 'the home' out/tool.err; then echo "FAILED: --read left the project"; exit 1; fi
 same "--read"
+code=0; in_project "$tool" --read --patch notes.txt > /dev/null 2>&1 || code=$?
+test "$code" = 2; same "--patch on a file of the project"
+code=0; in_project "$tool" --read --patch ../out/names.patch > /dev/null 2>&1 || code=$?
+test "$code" = 1; grep -q '^+load("Assets/hero.png")' out/names.patch; same "--patch"
 
 left() {
   if [ -n "$windows" ]; then

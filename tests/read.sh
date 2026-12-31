@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs --read on projects that others wrote. Look at every mismatch by hand: some of them have wrong names.
+# Then it applies the patch of --patch to the copy and reads that again. Only names that the first report left out of the patch may be left.
 #   tests/read.sh TOOL NEW_FOLDER
 # These are 64 of the 65 projects of the fourth group. It only downloads, at the commits below. Nothing of the projects is built or started. docs/NOTES.md says how they were picked.
 set -u
@@ -10,8 +11,13 @@ while read -r repo commit; do
   name=${repo#*/}
   { git init -q "$name" && git -C "$name" fetch -q --depth 1 "https://github.com/$repo" "$commit" && git -C "$name" checkout -q FETCH_HEAD; } < /dev/null 2> "$name.log" ||
     { echo "$name: no download"; continue; }
-  code=0; "$tool" --read --root "$name" --json "$name.json" < /dev/null 2> "$name.txt" || code=$?
+  code=0; "$tool" --read --root "$name" --json "$name.json" --patch "$name.patch" < /dev/null 2> "$name.txt" || code=$?
   echo "$name: exit code $code, $(grep -c '^mismatch' "$name.txt") mismatches"
+  if grep -q '^--- ' "$name.patch"; then
+    git -C "$name" apply -p1 --whitespace=nowarn "$PWD/$name.patch" || echo "$name: the patch does not fit"
+    "$tool" --read --root "$name" < /dev/null 2> "$name.again.txt"
+    echo "$name: patched, $(grep -c '^mismatch' "$name.again.txt") mismatches left, $(grep -c '^ *not in the patch' "$name.txt") were left out"
+  fi
 done <<'LIST'
 S1M0N38/love2d.nvim c3d219bae6909e79c9c97fdd64a4a6f6ceaa87f3
 jasonjmcghee/livelove 7cf19e7d6bae861dd7be1be70e79442c5db781d6

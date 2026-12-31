@@ -1088,6 +1088,77 @@ static void reading() {
   fs::remove_all(gRoot / "read");
 }
 
+static void patches() {
+  const std::string root = toUtf8(gRoot) + "/patch";
+  for (auto f : {"assets/hero.png", "one/tree.png", "two/TREE.png", "same/door.png", "more/door.png", "lib/player.lua"}) write(std::string("patch/") + f, "");
+  auto patch = [&](const std::string& file, const std::string& text) {
+    write("patch/" + file, text);
+    auto r = readProject(root, {}, true);
+    fs::remove(gRoot / "patch" / file);
+    return r;
+  };
+  // The text after the correction, for a file of at most four lines, and "" when there is none.
+  auto after = [&](const std::string& file, const std::string& text) {
+    const std::string p = patch(file, text).patch;
+    std::string out;
+    bool kept = false;
+    for (size_t i = 0; i < p.size();) {
+      size_t to = p.find('\n', i) + 1;
+      if (p[i] == '\\' && kept) out.pop_back();
+      kept = (p[i] == '+' && p.compare(i, 4, "+++ ") != 0) || p[i] == ' ';
+      if (kept) out += p.substr(i + 1, to - i - 1);
+      i = to;
+    }
+    return out;
+  };
+  auto r = patch("a.py", "1\n2\n3\n4\nload('Assets/Hero.png')\n6");
+  CHECK(r.patch == "--- a/a.py\n+++ b/a.py\n@@ -2,5 +2,5 @@\n 2\n 3\n 4\n-load('Assets/Hero.png')\n+load('assets/hero.png')\n 6\n\\ No newline at end of file\n");
+  CHECK(r.patchedNames == 1 && r.patchedFiles == 1 && r.findings[0].places[0].patched && has(asJson(r, false, true), "\"line\": 5, \"in_patch\": true"));
+  CHECK(has(asText(r, false, "x.patch"), "corrections of 1 name in 1 file are in x.patch") && !has(asText(r, false, "x.patch"), "not in the patch") && !has(asText(r, false), " are in "));
+  CHECK(has(asSummary(r, false, true), "The corrections of 1 name in 1 file are in the patch.") && !has(asJson(r, false), "in_patch"));
+  write("patch/a.py", "'Assets/Hero.png'");
+  CHECK(readProject(root, {}).patch.empty());   // nobody asked
+  fs::remove(gRoot / "patch/a.py");
+  // changes that are up to six lines apart share a part, others do not
+  CHECK(has(patch("a.py", "'Hero.png'\n2\n3\n4\n5\n6\n'Hero.png'\n").patch, "@@ -1,7 +1,7 @@"));
+  auto apart = patch("a.py", "'Hero.png'\n2\n3\n4\n5\n6\n7\n8\n'Hero.png'\n").patch;
+  CHECK(has(apart, "@@ -1,4 +1,4 @@") && has(apart, "@@ -6,4 +6,4 @@"));
+
+  CHECK(after("a.py", "a\r\n'Hero.png'\r\nb") == "a\r\n'hero.png'\r\nb");
+  CHECK(after("a.py", "\xef\xbb\xbf\xe9 'Assets/Hero.png', 'assets/HERO.png', 'Hero.png'") == "\xef\xbb\xbf\xe9 'assets/hero.png', 'assets/hero.png', 'hero.png'");
+  CHECK(after("a.py", "join( 'Assets' , \"Hero.png\" )") == "join( 'Assets' , \"hero.png\" )");   // two kinds of quotes are not joined
+  CHECK(after("a.py", "join( ' Assets' , 'Hero.png ' ) 'Assets'") == "join( ' assets' , 'hero.png ' ) 'Assets'");
+  CHECK(after("a.cs", "f(\"..\\\\Assets\\\\Hero.png\", @\"Assets\\Hero.png\")") == "f(\"..\\\\assets\\\\hero.png\", @\"assets\\hero.png\")");
+  CHECK(after("a.gd", "f(\"res://Assets/./x/../Hero.png?Hero.png\", \"image:Hero.png\")") == "f(\"res://assets/./x/../hero.png?Hero.png\", \"image:hero.png\")");
+  CHECK(after("a.lua", "require('Lib.Player')") == "require('lib.player')");
+  CHECK(after("a.md", "`Hero.png` [x](Assets/Hero.png)") == "`Hero.png` [x](assets/hero.png)");
+  CHECK(after("a.py", "'Hero.png' # 'Hero.png'") == "'hero.png' # 'Hero.png'");
+  CHECK(after("a.py", "'Same/Door.png'") == "'same/door.png'" && after("a.py", "'Door.png'") == "'door.png'");   // both are called door.png
+  CHECK(after("tests/a.py", "'Hero.png'").empty() && after("a.py", "'hero.png'").empty());
+  // UTF-16 in both orders, with letters of one, two and three bytes in UTF-8 in front. One of them has the byte of a line end.
+  for (bool little : {true, false}) {
+    auto wide = [&](const std::u16string& s) {
+      std::string out;
+      for (char16_t c : u"\ufeff" + s) { char low = (char)(c & 255), high = (char)(c >> 8); out += little ? low : high; out += little ? high : low; }
+      return out;
+    };
+    CHECK(after("a.py", wide(u"\u00e9\u010a\u6f22 'Assets/Hero.png'")) == wide(u"\u00e9\u010a\u6f22 'assets/hero.png'"));
+  }
+  // left out, and the report says why
+  r = patch("a.py", "'Tree.png' 'Hero.png'");
+  CHECK(r.findings.size() == 2 && r.patchedNames == 1 && has(asText(r, false, "p"), "not in the patch, because the files that fit are spelled in more than one way") && has(asJson(r, false, true), "\"in_patch\": false"));
+  r = patch("a.py", "'Tree.png'");
+  CHECK(r.patch.empty() && has(asText(r, false, "p"), "there is nothing to correct in p") && has(asSummary(r, false, true), "Patch: there is nothing to correct"));
+  // names of the text files as git reads them
+  CHECK(has(patch("a b/c.py", "'Hero.png'").patch, "--- a/a b/c.py\t\n+++ b/a b/c.py\t\n"));
+#ifndef _WIN32
+  CHECK(has(patch("a\"\n\\.py", "'Hero.png'").patch, "--- \"a/a\\\"\\012\\\\.py\"\n"));
+#endif
+  // what we wrote ourselves is not read
+  CHECK(patch("old.patch", kPatchStart + " \n-'Hero.png'\n").files == 6 && patch("old.json", asJson(r, false)).files == 6 && patch("other.json", "{\n  \"version\": \"1\", \"x\": \"Hero.png\"}").findings.size() == 1);
+  fs::remove_all(gRoot / "patch");
+}
+
 int main(int argc, char** argv) {
   if (argc != 2) return 2;
   gRoot = fs::absolute(argv[1]);
@@ -1104,6 +1175,7 @@ int main(int argc, char** argv) {
   globs();
   namesInLines();
   reading();
+  patches();
   otherWay();
   commandLines();
   spelling();
