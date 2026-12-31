@@ -12,6 +12,9 @@ Three commands that are fine on Linux were mismatches. They are notes now:
   A large `hg update` works like that without any setting.
 
 Mercurial also turns the letters of the project folder to learn how the disk behaves. For a folder with a name of one or two letters that was a mismatch.
+`hg backout` and `hg qpush` were false alarms too.
+
+A real mistake that was only a note: a program that changes the letters of a folder and then makes the old one again. On Linux there are two folders then.
 
 ## 0.3.19, 27 December
 

@@ -174,7 +174,7 @@ it each of the 15 games met one missing file, reported as a mismatch, and got no
 anyway, all 274 that we renamed in ten of them are reported since 0.3.17. In one more program, which is not in the table, the tool found a
 real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.19 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.20 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects.
 
 ## License
