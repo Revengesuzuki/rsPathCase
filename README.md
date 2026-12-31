@@ -125,6 +125,9 @@ With `read: true` it also looks through your files, and the mark stands at the l
     read: true
 ```
 
+[rsPathCase-example](https://github.com/Revengesuzuki/rsPathCase-example) is a small game with two wrong names. Its workflow uses both ways, and its runs show what the
+report looks like.
+
 ## Exit codes
 
 | Code | Meaning |
