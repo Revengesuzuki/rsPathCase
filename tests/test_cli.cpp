@@ -1466,6 +1466,7 @@ int main(int argc, char** argv) {
   std::ofstream("License") << "x";
   o = ask("open tool.h open license", "--patch ../../other.patch");
   SEE(o, stays("tool.h", "it is program code") && stays("license", "it has no ending") && has(o.text, "there is no new name for a file"));
+#ifndef _WIN32   // where "low" is "Low", and nobody looks in a second folder
   // What is a note without --strict stays a doubt.
   fs::create_directories("low");
   std::ofstream("low/Conf.csv") << "x";
@@ -1473,6 +1474,7 @@ int main(int argc, char** argv) {
   o = ask("open low/conf.csv open conf.csv", "--strict --patch ../../other.patch");
   SEE(o, stays("low/conf.csv", "without --strict this is a note"));
   fs::remove("conf.csv");
+#endif
   CHECK(fs::exists("Door_1.ogg") && slurp("Hero.png") == "content of Hero.png");
   const std::string patch = slurp("../../new.patch"), below = git ? "sub/" : "";
   if (git) CHECK(has(patch, "\nrename from sub/Door_1.ogg\nrename to sub/door_1.ogg\n") && has(patch, "\nrename from sub/Drop 9.wav\nrename to sub/drop 9.wav\n") && has(patch, "\nrename to sub/up.txt\n"));
