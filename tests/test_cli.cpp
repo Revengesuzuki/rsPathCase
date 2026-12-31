@@ -570,6 +570,8 @@ int main(int argc, char** argv) {
     SEE(o, o.code == 1 && count(o.json, kBad) == 1);
     fs::remove_all("inside");
     DefineDosDeviceA(DDD_REMOVE_DEFINITION, "Q:", nullptr);
+  } else {
+    std::puts("no second name for a folder here, that test is left out");   // Wine
   }
 #else
   fs::create_directory_symlink("project", "../link");
