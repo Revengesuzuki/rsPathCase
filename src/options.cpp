@@ -46,8 +46,8 @@ Options parseOptions(const std::vector<std::string>& args) {
       o.error = "unknown option " + args[i];
       return o;
     }
-    if (!joined) {
-      if (i + 1 >= args.size()) { o.error = a + " needs a value"; return o; }
+    if (!joined) {   // --json=-- still means a file of that name
+      if (i + 1 >= args.size() || args[i + 1] == "--") { o.error = a + " needs a value"; return o; }
       value = args[++i];
     }
     if (value.empty()) { o.error = a + " needs a value"; return o; }

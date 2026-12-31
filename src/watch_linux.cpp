@@ -227,6 +227,18 @@ bool writeMemory(pid_t pid, unsigned long at, const std::string& bytes) {
   return ok;
 }
 
+// Memory that a file or another process shares. A name corrected there would be in that file until the call is over, and for good if
+// we are killed before that.
+bool isShared(pid_t pid, unsigned long at) {
+  std::ifstream maps("/proc/" + std::to_string(pid) + "/maps");
+  unsigned long from = 0, to = 0;
+  char dash = 0;
+  std::string rights;
+  for (std::string rest; maps >> std::hex >> from >> dash >> to >> rights && std::getline(maps, rest);)
+    if (at >= from && at < to) return rights.size() < 4 || rights[3] == 's';
+  return true;
+}
+
 std::string readLink(const std::string& p) {
   char buf[4096];
   ssize_t n = readlink(p.c_str(), buf, sizeof buf);
@@ -325,6 +337,7 @@ class Tracer {
   };
   struct Group {
     int id = 0;
+    int parent = 0;           // the id of the process that started it, when we watch that
     std::string program;
     bool foreign = false;     // sees another file tree, or cannot be watched
   };
@@ -375,11 +388,17 @@ Tracer::Task& Tracer::task(pid_t tid) {
   Task& t = tasks_[tid];
   if (!t.group) {
     std::ifstream f(proc(tid, "status"));
-    for (std::string line; std::getline(f, line);)
+    pid_t parent = 0;
+    for (std::string line; std::getline(f, line);) {
       if (line.rfind("Tgid:", 0) == 0) t.group = (pid_t)std::strtol(line.c_str() + 5, nullptr, 10);
+      if (line.rfind("PPid:", 0) == 0) parent = (pid_t)std::strtol(line.c_str() + 5, nullptr, 10);
+    }
     if (!t.group) t.group = tid;
     if (!groups_.count(t.group)) {
+      auto by = groups_.find(parent);
+      int id = by == groups_.end() ? 0 : by->second.id;
       groups_[t.group].id = ++nextId_;
+      groups_[t.group].parent = id;
       inspect(tid);
     }
   }
@@ -471,6 +490,7 @@ void Tracer::look(pid_t tid, long nr, const unsigned long* args) {
     if (c.does == Rename) q.from = from;
     q.call = c.name;
     q.checkOnly = c.does == Check;
+    q.removes = c.does == Remove;
     // After an exec there is no memory left to put the name back into, and deleting is not ours to help with.
     ask(tid, g, q, c.dirArg < 0 ? AT_FDCWD : (int)args[c.dirArg], *raw, follow, executes || c.does == Remove ? 0 : at);
     from = q.path;
@@ -490,6 +510,7 @@ void Tracer::ask(pid_t tid, const Group& g, Request& q, int dir, const std::stri
   // Outside the root the result matters only while a mismatch waits for an explanation.
   if (!disk_.covers(q.path) && !recorder_.waiting(g.id)) return recorder_.pass(g.id);
   q.process = g.id;
+  q.parent = g.parent;
   q.program = g.program;
   q.found = exists(q.path, follow);
   q.mainThread = tid == task(tid).group;
@@ -506,7 +527,7 @@ void Tracer::ask(pid_t tid, const Group& g, Request& q, int dir, const std::stri
   size_t start = belowProc(tid, raw, folder);   // "/proc/self/cwd" is not in the real name
   if (!start && raw[0] == '/' && q.path != raw) real = disk_.theOtherWay(real);
   std::string old = raw.substr(start), fixed = respell(old, real);
-  if (fixed.empty() || !writeMemory(tid, at + start, fixed)) return;
+  if (fixed.empty() || isShared(tid, at + start) || !writeMemory(tid, at + start, fixed)) return;
   if (!q.checkOnly) recorder_.served(q.process);
   task(tid).patches.push_back({at + start, old});
 }

@@ -2,6 +2,35 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 0.3.20, 31 December
+
+Three commands that are fine on Linux were mismatches. They are notes now:
+
+- `git restore --source=... --staged --worktree .` makes `dir` while `Dir` is still there, and removes that at the end.
+- `hg mv File.txt file.txt` copies the file and then deletes the old one. When the old name stays, both are still a mismatch.
+- `git checkout` with `checkout.workers`: one process of Git looks whether the new name is free, and another one makes the file.
+  A large `hg update` works like that without any setting.
+
+Mercurial also turns the letters of the project folder to learn how the disk behaves. For a folder with a name of one or two letters that was a mismatch.
+`hg backout` and `hg qpush` were false alarms too.
+
+`--keep-going` no longer corrects a name that lies in memory shared with a file or another process. The right letters were in that file
+until the call was over, and stayed there when rsPathCase was killed with `kill -9` at that moment. The name is still reported.
+
+Windows: when the command is a script, such as `npm`, an argument with `&` started a second command. `rspathcase -- npm run "a&b"` ran `b`.
+Now the script gets the argument as it was typed, `%` included. An argument with a line break is refused, with exit code 2.
+
+`rspathcase --json -- ./game` wrote its report to a file called `--`, and `--ignore -- ./game` skipped that name. Both say now that the value is missing.
+
+A real mistake that was only a note: a program that changes the letters of a folder and then makes the old one again. On Linux there are two folders then.
+
+## 0.3.19, 27 December
+
+- `--keep-going`: Git, Mercurial and Subversion now hear the truth about every name. They got the real file before. So `git checkout`, `merge`,
+  `rebase` and `stash` stopped with "untracked working tree files would be overwritten" when only letters differed between two branches,
+  and `git add new.txt` put a name into the index that no file has. The report still names the wrong spellings.
+- The list of what counts as a note moved from the README to [docs/NOTES.md](docs/NOTES.md#what-counts-as-a-note).
+
 ## 0.3.18, 27 December
 
 Real mistakes that were only notes, with exit code 0:

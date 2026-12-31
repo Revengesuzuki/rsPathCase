@@ -280,6 +280,91 @@ static void rules() {
     CHECK(rec.findings().size() == 1 && rec.findings()[0].note == kMade);
     fs::rename(gRoot / "Free/other", gRoot / "Free/Dir");
   }
+#ifndef _WIN32
+  {
+    const std::string kMade = "only checked, and the program then made it", kAway = "the program made it and then took the old one away";
+    // With checkout.workers one Git looks, and one that it starts makes the file.
+    struct { const char *looks, *makes; int parent; bool fine; } pairs[] = {
+        {"git", "git", 1, true}, {"p", "git", 1, false}, {"git", "sh", 1, false}, {"git", "git", 0, false}, {"git", "git", 3, false}};
+    for (auto& t : pairs) {
+      touch("Free/File.txt");
+      Disk d(toUtf8(gRoot));
+      Recorder rec(d, {}, false);
+      Request look = ask("Free/file.txt", false, true), make = creates("Free/file.txt", 2), other = ask("Assets/hero.png", true, false, 3);
+      look.program = t.looks;
+      make.program = t.makes;
+      make.parent = t.parent;
+      other.program = "git";
+      rec.add(other);
+      rec.add(look);
+      fs::remove(gRoot / "Free/File.txt");
+      rec.add(make);
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note == (t.fine ? kMade : ""));
+    }
+    // "git restore" and "hg mv" make the new one first
+    auto git = [&](Request r) { r.program = "git"; return r; };
+    auto deletes = [&](Recorder& rec, const char* rel, bool works = true) {
+      Request r = git(ask(rel, true));
+      r.removes = true;
+      rec.add(r);
+      if (works) fs::remove(gRoot / rel);
+    };
+    enum { Fine, Later, Fails, Other, Reader, Again };
+    for (int how : {Fine, Later, Fails, Other, Reader, Again}) {
+      touch("Free/File.txt");
+      touch("Free/more.txt");
+      Disk d(toUtf8(gRoot));
+      Recorder rec(d, {}, false);
+      if (how == Reader) rec.add(ask("Free/file.txt", false, true, 2));   // another program looked for it
+      if (how == Again) {   // once it was right, and the next time both stay
+        rec.add(git(ask("Free/file.txt", false, true)));
+        fs::remove(gRoot / "Free/File.txt");
+        rec.add(git(creates("Free/file.txt")));
+        CHECK(rec.findings()[0].note == kMade);
+        touch("Free/File.txt");
+      }
+      rec.add(git(creates("Free/file.txt")));
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note.empty() && rec.findings()[0].second);
+      if (how != Again) deletes(rec, how == Other ? "Free/more.txt" : "Free/File.txt", how != Fails);
+      if (how == Later) {   // what happens afterwards is another matter
+        rec.add(git(ask("Assets/hero.png", true)));
+        touch("Free/File.txt");
+      }
+      bool fine = how == Fine || how == Later;
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note == (fine ? kAway : "") && rec.findings()[0].second == !fine);
+    }
+    for (const char* file : {"Free/File.txt", "Free/more.txt"}) fs::remove(gRoot / file);
+    // Two processes of Mercurial want the same new folder, and the other one is faster.
+    for (const char* program : {"hg", "p"}) {
+      touch("Free/Dir/a");
+      Disk d(toUtf8(gRoot));
+      Recorder rec(d, {}, false);
+      Request make = creates("Free/dir/sub");
+      make.program = program;
+      rec.add(make);
+      fs::remove_all(gRoot / "Free/Dir");
+      touch("Free/dir/sub/x");
+      make.found = true;
+      rec.add(make);
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note.empty() == (*program == 'p'));
+      fs::remove_all(gRoot / "Free/dir");
+    }
+    // Others may have needed what they looked for.
+    for (const char* program : {"git", "p"}) {
+      touch("Free/File.txt");
+      Disk d(toUtf8(gRoot));
+      Recorder rec(d, {}, false);
+      Request look = ask("Free/file.txt", false, true), make = creates("Free/file.txt");
+      look.program = make.program = program;
+      rec.add(look);
+      fs::rename(gRoot / "Free/File.txt", gRoot / "Free/file.txt");
+      make.found = true;
+      rec.add(make);
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note.empty() == (*program == 'p'));
+      fs::remove(gRoot / "Free/file.txt");
+    }
+  }
+#endif
   touch("Free/save.dat");
   CHECK(noteAfter({ask("Free/save.dat", true), ask("Free/Save.dat", false, true), creates("Free/Save.dat")}).empty());   // a second file
 
@@ -369,6 +454,16 @@ static void rules() {
   CHECK(noteAfter({own}) == kLearns);
   turned.checkOnly = false;
   CHECK(noteAfter({turned}).empty());
+  // Mercurial turns the name of the project folder, however short it is
+  touch("q7/x");
+  for (auto [program, path, looks, fine] : {std::tuple{"hg", "Q7", true, true}, {"p", "Q7", true, false}, {"hg", "Q7", false, false}, {"hg", "Q7/x", true, false}}) {
+    Disk d(at("q7"));
+    Recorder rec(d, {}, false);
+    Request r = ask(path, false, looks);
+    r.program = program;
+    CHECK(rec.add(r).empty() || !fine);
+    CHECK(rec.findings().size() == 1 && rec.findings()[0].note == (fine ? kLearns : ""));
+  }
 #endif
   touch("tiny/abc");
   touch("tiny/xy");
@@ -458,6 +553,12 @@ static void rules() {
     Disk d(toUtf8(gRoot));
     Recorder rec(d, {}, false);
     CHECK(rec.add(by("git", "Make/HEAD")).empty() && rec.add(by("dh", "Make/configure")).empty());
+    // Whatever keeps the names of files hears the truth about all of them, and it stays a mismatch.
+    for (const char* program : {"git", "GIT.EXE", "hg", "svn"})
+      CHECK(rec.add(by(program, "Make/Hero.h")).empty() && rec.add(by(program, "Make/Hero.h", false)).empty());
+    CHECK(!rec.add(by("tig", "Make/Hero.h")).empty() && !rec.add(by("tig", "Make/Hero.h", false)).empty());
+    auto all = rec.findings();
+    CHECK(std::any_of(all.begin(), all.end(), [](auto& f) { return f.asked == "Make/Hero.h" && f.note.empty(); }));
   }
   CHECK(noteAfter({found(".git/index"), by("git", "Make/HEAD")}).empty());
   CHECK(noteAfter({by("git", "Make/HEAD", false)}).empty() && noteAfter({by("git", "make/head")}).empty());
@@ -818,6 +919,7 @@ static void options() {
   CHECK(!parseOptions({"--time-limit", "3s", "x"}).error.empty());
   CHECK(!parseOptions({"--nope", "x"}).error.empty());
   CHECK(!parseOptions({"--root"}).error.empty());
+  CHECK(!parseOptions({"--json", "--", "cmd"}).error.empty() && parseOptions({"--json=--", "--", "cmd"}).json == "--");
   CHECK(parseOptions({"--help"}).help && parseOptions({"-h"}).help && parseOptions({"--version"}).version && !o.help && !o.version);
   CHECK(parseOptions({"cmd", "--strict"}).watch.command.size() == 2);
 }

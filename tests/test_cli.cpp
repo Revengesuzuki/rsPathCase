@@ -280,6 +280,117 @@ int main(int argc, char** argv) {
 #endif
     }
   }
+#ifndef _WIN32
+  // "git checkout" to a branch where only the letters differ: it looks at the old name first and much later whether the new one is free
+  touch("Test/level.txt");
+  for (const char* option : {"", "--keep-going"}) {
+    o = as("git", "stat Test/level.txt stat Assets/hero.png open Assets/hero.png stat Test/Level.txt rename Test/level.txt:Test/moved "
+                  "open Assets/hero.png rename Test/moved:Test/Level.txt", option);
+    SEE(o, o.code == 0 && count(o.json, kNote) == 1 && has(o.program, "stat Test/Level.txt no"));
+    fs::rename("Test/Level.txt", "Test/level.txt");
+    // "git add" must not write down a name that no file has
+    o = as("git", "stat Test/LEVEL.txt open Test/LEVEL.txt", option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1 && count(o.program, " no") == 2);
+  }
+
+  const std::string kBusy = "open Assets/hero.png stat Assets/tree.png open Assets/hero.png stat Assets/tree.png open Assets/hero.png ";
+  auto again = [] {
+    fs::remove_all("Test");
+    touch("Test/Old/a.txt");
+    touch("Test/level.txt");
+  };
+  for (const char* option : {"", "--keep-going"}) {
+    // "git restore" makes the new folder first and takes the old one away at the end
+    const std::string restore = "remove Test/Old/a.txt stat Test/old mkdir Test/old make Test/old/a.txt " + kBusy + "remove Test/Old " + kBusy;
+    again();
+    o = as("git", restore, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0 && has(o.json, "took the old one away") && !fs::exists("Test/Old"));
+    // the last thing it does
+    again();
+    o = as("git", "mkdir Test/old remove Test/Old/a.txt remove Test/Old", option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0);
+    // something else is in the old folder, so both stay
+    again();
+    touch("Test/Old/mine.txt");
+    o = as("git", restore, option);
+    SEE(o, o.code == 1 && count(o.json, "\"second_file\": true") == 1);
+    // Windows has one file under both names. Another program would delete there what it just wrote.
+    again();
+    o = ask("make Test/Level.txt remove Test/level.txt", option);
+    SEE(o, o.code == 1 && count(o.json, "\"second_file\": true") == 1);
+
+    // "hg mv File.txt file.txt" copies the file and then deletes the old one
+    const std::string move = "stat Test/Level.txt stat Test/level.txt " + kBusy + "stat Test/Level.txt " + kBusy + "make Test/Level.txt remove Test/level.txt ";
+    again();
+    o = as("hg", move + kBusy, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0 && has(o.program, "make Test/Level.txt yes"));
+    // somebody wanted to read the new name before
+    again();
+    o = as("hg", "open Test/Level.txt " + kBusy + move, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
+    // "git checkout" with checkout.workers looks whether the name is free, and another process of Git makes the file
+    const std::string looks = "stat Test/Level.txt " + kBusy, child = "remove Test/level.txt " + kBusy + "childmakes Test/Level.txt";
+    again();
+    o = as("git", looks + child, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0 && has(o.program, "make Test/Level.txt yes"));
+    again();
+    o = ask(looks + child, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    // the first Git heard a wrong name, whatever the next one does
+    again();
+    as("git", "stat Test", option);   // leaves the program there
+    o = run(option, "sh -c 'tools/git " + looks + "; tools/git remove Test/level.txt make Test/Level.txt'");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
+    // "hg qpush" makes a folder in a new one, sees that this is not there yet, and makes both
+    const std::string twice = "mkdir Test/old mkdir Test/old/Sub ", old = "remove Test/Old/a.txt remove Test/Old " + kBusy;
+    again();
+    o = as("hg", "mkdir Test/old/Sub " + twice + old, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0 && count(o.program, "mkdir Test/old/Sub yes") == 1);
+    again();
+    o = as("hg", "mkdir Test/old/Sub mkdir Test/old " + old, option);   // and never the first one again
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    again();
+    o = as("hg", "open Test/old/a.txt " + kBusy + twice + old, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
+    again();
+    o = as("hg", "open Test/old/a.txt " + kBusy + "remove Test/Old/a.txt mkdir Test/old make Test/old/a.txt " + "remove Test/Old " + kBusy, option);   // to read it
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    again();
+    o = ask("mkdir Test/old/Sub " + twice + old, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 2);
+    again();
+    as("hg", "stat Test", option);
+    o = run(option, "sh -c 'tools/hg mkdir Test/old/Sub; tools/hg " + twice + old + "'");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
+    // Who changes the letters of a folder and then makes the old one again has two.
+    again();
+    o = ask("rename Test/Old:Test/old " + kBusy + "mkdir Test/Old", option);
+    SEE(o, o.code == 1 && count(o.json, "\"second_file\": true") == 1);
+    again();
+    o = as("git", "remove Test/Old/a.txt remove Test/Old mkdir Test/old " + kBusy + "mkdir Test/Old", option);
+    SEE(o, o.code == 1 && count(o.json, "\"second_file\": true") == 1);
+
+    // "hg backout" asks in the end for the names that it deleted itself
+    const std::string change = "remove Test/level.txt make Test/Level.txt " + kBusy;
+    again();
+    o = as("hg", change + "stat Test/level.txt " + kBusy, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0);
+    again();
+    o = as("hg", change + "open Test/level.txt " + kBusy, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    again();
+    o = ask(change + "stat Test/level.txt " + kBusy, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    again();
+    as("hg", "stat Test", option);
+    o = run(option, "sh -c 'tools/hg " + change + "; tools/hg stat Test/level.txt'");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+  }
+#endif
   fs::remove_all("Test");
   fs::remove_all("tools");
 
@@ -432,6 +543,10 @@ int main(int argc, char** argv) {
 #else
   SEE(o, o.code == 0 && count(o.json, kNote) == 1);
 #endif
+  o = ask("threadstat enemy/2.png open player/1.png open player/2.png");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+  o = ask("stat enemy/2.png thread player/1.png open player/2.png");
+  SEE(o, o.code == 0 && count(o.json, kNote) == 1);
   o = ask("open Assets/hero.png stat Assets/Hero.png");
   SEE(o, o.code == 1 && count(o.json, kBad) == 1);
 
@@ -446,7 +561,17 @@ int main(int argc, char** argv) {
     SEE(o, o.code == 1 && count(o.json, kBad) == 2);
     o = ask("open Q:/Assets/hero.png find Q:/Assets/hero.png", "--root Q:/");
     SEE(o, o.code == 0);
+    // A program outside of the project may write paths in small letters. This one lies in it, although Windows names its other folder.
+    o = ask("cd Q:/ folded Assets:hero.png", "--root Q:/");
+    SEE(o, o.code == 0 && count(o.json, kNote) == 1);
+    fs::create_directories("inside");
+    fs::copy_file(gAsker, "inside/writer.exe", fs::copy_options::overwrite_existing);
+    o = ask("cd Q:/ start \"Q:/inside/writer.exe,folded,Assets:hero.png\"", "--root Q:/");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    fs::remove_all("inside");
     DefineDosDeviceA(DDD_REMOVE_DEFINITION, "Q:", nullptr);
+  } else {
+    std::puts("no second name for a folder here, that test is left out");   // Wine
   }
 #else
   fs::create_directory_symlink("project", "../link");
@@ -567,6 +692,32 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Moved/in/a.txt\""));
   fs::remove_all("moved");
   // and that holds for a program that starts later
+  // cmd.exe runs a script, and to it "&" starts another command
+  std::ofstream("greet.cmd") << "@echo hello %*\r\n";
+  for (const char* script : {"greet.cmd", "greet", "GREET.CMD"}) {
+    o = run("", std::string(script) + " \"a&cd.>pwned.txt\" \"b|c\" d^^e 100%");
+    SEE(o, o.code != 2 && has(o.program, "a&cd.>pwned.txt") && has(o.program, "b|c") && has(o.program, "d^e") && has(o.program, "100%") &&
+               !fs::exists("pwned.txt"));
+    fs::remove("pwned.txt");
+  }
+  o = run("", "greet.cmd \"{\\\"name\\\": 1}\"");
+  SEE(o, o.code != 2 && has(o.program, "name") && has(o.program, "1}"));
+  o = run("", "greet.cmd \"x\\\"^&cd.^>pwned.txt^&\\\"y\"");
+  SEE(o, o.code != 2 && !fs::exists("pwned.txt") && has(o.program, "&cd.>pwned.txt&"));
+  fs::remove("pwned.txt");
+  SetEnvironmentVariableA("RSPC_NAME", "%OS%");
+  o = run("", "greet.cmd %RSPC_NAME%");
+  SEE(o, o.code != 2 && has(o.program, "%OS%"));
+  SetEnvironmentVariableA("RSPC_NAME", nullptr);
+  o = run("", "\"" + gAsker + "\" stat \"a&b\"");   // no script, so nothing to be careful with
+  SEE(o, has(o.program, "stat a&b no"));
+  std::ofstream("greet.cmd") << "@\"" << gAsker << "\" %*\r\n";   // and the program behind it gets what was typed
+  o = run("", "greet.cmd stat \"a&b\" stat \"c \\\"d\\\" e\\\\\" stat f%g,h=i;j");
+  SEE(o, has(o.program, "stat a&b no") && has(o.program, "stat c \"d\" e\\ no") && has(o.program, "stat f%g,h=i;j no"));
+  fs::remove("greet.cmd");
+  o = run("", "nothere.cmd");
+  SEE(o, o.code == 2 && has(o.text, "cannot start nothere.cmd"));
+
   std::ofstream("later.cmd") << "@\"" << gAsker << "\" stat Assets/New.dat stat Assets/New.dat\r\n@\"" << gAsker
                              << "\" make Assets/new.dat\r\n@\"" << gAsker << "\" stat Assets/hero.png stat Assets/New.dat\r\n";
   o = run("", "later.cmd");
@@ -751,6 +902,11 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && count(o.json, kBad) == 2);
   SEE(o, has(o.program, "open Assets/Hero.png yes") && has(o.program, "open assets/TREE.png yes"));
   SEE(o, has(o.program, "literal x yes"));
+  // the real name must not get into a file of the user
+  std::ofstream("names.txt") << "Assets/Hero.png" << std::string(4081, '\0');
+  o = ask("mapped names.txt", "--keep-going");
+  SEE(o, o.code == 1 && has(o.program, "mapped names.txt no") && count(o.json, kBad) == 1);
+  fs::remove("names.txt");
   o = ask("thread .//Assets/./Hero.png at ./Assets/:.//Hero.png", "--keep-going");
   SEE(o, has(o.program, "at ./Assets/:.//Hero.png yes"));
   o = ask("open assets/./Hero.png open foo/../assets/Hero.png", "--keep-going");

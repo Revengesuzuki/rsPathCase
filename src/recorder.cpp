@@ -242,13 +242,47 @@ bool Recorder::changedItself(const Process& p, const std::string& asked, const s
 }
 
 // "git checkout" looks whether "file.txt" is free, takes "File.txt" away and makes the new one. When the old one stays, the new one
-// is reported as a second file.
+// is reported as a second file. With checkout.workers it leaves the making to a Git that it starts.
 void Recorder::wasFree(int process, const std::string& made) {
-  for (auto it = entries_.lower_bound(made); it != entries_.end() && it->first.starts_with(made); ++it)
-    if ((it->first.size() == made.size() || it->first[made.size()] == '/') && it->second.processes.count(process)) it->second.makers.insert(process);
+  const Process& p = processes_[process];
+  auto parent = p.keepsNames ? processes_.find(p.parent) : processes_.end();
+  bool both = parent != processes_.end() && parent->second.keepsNames;
+  for (auto it = entries_.lower_bound(made); it != entries_.end() && it->first.starts_with(made); ++it) {
+    if (it->first.size() != made.size() && it->first[made.size()] != '/') continue;
+    for (int id : {process, both ? p.parent : process})
+      if (it->second.processes.count(id)) it->second.makers.insert(id);
+  }
+}
+
+// "git restore" makes "dir" while "Dir" is still there, and "hg mv" copies a file before it deletes the old one. One name is left in
+// the end. Only for programs that know what they do with names: on Windows any other would delete the file it just wrote.
+void Recorder::tookAway(int process, Process& p) {
+  std::string path = std::move(p.removing);
+  p.removing.clear();
+  std::error_code ec;
+  if (path.empty() || std::filesystem::exists(std::filesystem::symlink_status(forSystem(path), ec))) return;
+  std::string real = disk_.shorten(path);
+  for (auto [it, end] = twins_.equal_range(real); it != end; ++it)
+    if (it->second->twins.erase(process)) it->second->makers.insert(process);
+  p.recased.insert(real);   // "hg backout" asks once more for what it deleted
+}
+
+// With --keep-going a program gets the real file for a wrong name. These keep the names themselves. "git checkout" would stop, because
+// it believes that the new "file.txt" is there already, and "git add" would write down a name that no file has.
+static bool keepsNames(const std::string& program) {
+  static const std::set<std::string> programs{"git", "hg", "svn"};
+  return programs.count(plainName(program)) > 0;
 }
 
 std::string Recorder::add(Request r) {
+  Process& p = processes_[r.process];
+  p.parent = r.parent;
+  p.keepsNames = keepsNames(r.program);
+  if (!p.removing.empty()) tookAway(r.process, p);
+  std::string real = judge(r);
+  return p.keepsNames ? "" : real;
+}
+std::string Recorder::judge(Request& r) {
   ++requests_;
   waits_ = false;
   Process& p = processes_[r.process];
@@ -284,7 +318,7 @@ std::string Recorder::add(Request r) {
   while (!made_.empty() && requests_ - made_.front().second > kProbeWindow) made_.pop_front();
   if (covered && r.creates && s.kind != Spelling::CaseOnly) {
     made_.push_back({disk_.shorten(r.path), requests_});
-    if (!good) wasFree(r.process, made_.back().first);
+    if (!good || p.keepsNames) wasFree(r.process, made_.back().first);   // another process of theirs may have been faster
   }
 
   if (good) {
@@ -293,6 +327,7 @@ std::string Recorder::add(Request r) {
       p.last = disk_.shorten(r.path);
       p.lastAt = p.requests;
       p.use(p.last);
+      if (r.removes && p.keepsNames) p.removing = toUtf8(toNative(r.path).lexically_normal());
     }
     if (!p.recent.empty()) {
       std::string path = toUtf8(toNative(r.path).lexically_normal());
@@ -347,6 +382,8 @@ std::string Recorder::add(Request r) {
   }
   ++e.f.times;
   e.checks += r.checkOnly;
+  // "hg qpush" makes "dir/sub" while there is only "Dir", sees that it cannot, makes "dir" and tries again.
+  e.opens += !r.checkOnly && !second && !(r.creates && p.keepsNames);
   e.processes.insert(r.process);
   std::string harmless;
   bool probe = false;   // it asks how the disk treats letters, so with --keep-going it still has to hear the truth
@@ -364,7 +401,6 @@ std::string Recorder::add(Request r) {
     probe = true;
     harmless = "debhelper only guesses the build system from this";
   } else if (r.checkOnly && branchName(p, r.program, asked, e.f.real)) {
-    probe = true;
     harmless = "Git looks whether a branch or commit has the name of a file";
   } else if (r.checkOnly && readme(r.program, asked, e.f.real)) {
     probe = true;
@@ -377,11 +413,12 @@ std::string Recorder::add(Request r) {
     probe = true;
     harmless = "the run made this file just before, to see how the disk treats letters";
   } else if (std::string way = r.path.substr(0, disk_.root().size());
-           r.checkOnly && (oddLetters(asked, e.f.real) || ((everyLetterTurned(way, disk_.root()) || lettersTurned(way, disk_.root()) >= 3) &&
-                                                            !(r.given && r.given(way))))) {
+           r.checkOnly && (oddLetters(asked, e.f.real) || (r.path.size() == way.size() && keepsNames(r.program) && everyLetterTurned(way, disk_.root(), 1)) ||
+                           ((everyLetterTurned(way, disk_.root()) || lettersTurned(way, disk_.root()) >= 3) &&
+                            !(r.given && r.given(way))))) {
     probe = true;
     harmless = "a check with odd letters, to see how the disk treats them";
-  } else if (changedItself(p, asked, s.real, r.checkOnly)) {
+  } else if (!second && changedItself(p, asked, s.real, r.checkOnly)) {
     probe = true;
     harmless = "the program itself changed the letters of this name";
   } else if (r.loads && !isAssembly(forSystem(s.real))) { harmless = kLoaded; ++e.loads; }
@@ -392,6 +429,7 @@ std::string Recorder::add(Request r) {
   }
   if (second) {   // both files are there now, so nothing later explains it
     e.f.second = true;
+    if (e.twins.insert(r.process).second) twins_.emplace(e.f.real, &e);
     return "";
   }
   std::error_code ec;
@@ -411,16 +449,20 @@ std::string Recorder::add(Request r) {
   return s.real;
 }
 
-std::vector<Finding> Recorder::findings() const {
+std::vector<Finding> Recorder::findings() {
+  for (auto& [id, p] : processes_)
+    if (!p.removing.empty()) tookAway(id, p);
   std::vector<Finding> out;
   for (auto& [asked, e] : entries_) {
     Finding f = e.f;
     if (f.second) {
-      // always a mismatch
+      if (e.twins.empty() && !e.opens && e.makers == e.processes) f.note = "the program made it and then took the old one away";
     } else if (e.explained == f.times) {
       f.note = e.why;
     } else if (e.loads && e.loads + e.checks == f.times) {
       f.note = kLoaded;
+    } else if (!e.onlyChecks && !e.opens && e.makers == e.processes) {
+      f.note = "the program made the folder first, and then this";
     } else if (e.onlyChecks) {
       auto everyone = [&](auto knows) {
         return std::all_of(e.processes.begin(), e.processes.end(), [&](int id) {
@@ -441,6 +483,7 @@ std::vector<Finding> Recorder::findings() const {
         f.note = "only checked, with every letter turned, and the program uses the folder's real name";
     }
     if (strict_) f.note.clear();
+    if (!f.note.empty()) f.second = false;
     out.push_back(std::move(f));
   }
   std::stable_partition(out.begin(), out.end(), [](const Finding& f) { return f.note.empty(); });

@@ -66,7 +66,8 @@ rspathcase --time-limit 30 --keep-going -- ./mygame
 
 `--time-limit` stops programs that never end by themselves. `--keep-going` hands the program the real file each time, so
 a program that quits at the first missing file still shows you the rest. Leave it off for compilers, because a header
-search would then stop in the wrong folder. It works on Linux only; Windows does not need it.
+search would then stop in the wrong folder. Git, Mercurial and Subversion still hear which names are missing, since they would
+write down the wrong ones. `--keep-going` works on Linux only; Windows does not need it.
 
 It also finds a link whose target is spelled wrong, and names the link in the report.
 
@@ -79,14 +80,14 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v0.3.18
+- uses: Revengesuzuki/rsPathCase@v0.3.20
   with:
     run: python3 game.py
 ```
 
-The step fails when a name is wrong and lists the names on the run page. It also fails when your program does. Other inputs are `root`, `working-directory`,
-`keep-going`, `time-limit`, `ignore` and `json`. The action builds the tool first, so the machine needs a compiler;
-`ubuntu-24.04` and `windows-2025` have one.
+The step fails when a name is wrong and lists the names on the run page. It also fails when your program does. Other inputs
+are `root`, `working-directory`, `keep-going`, `time-limit`, `ignore` and `json`. The action builds the tool first, so the
+machine needs a compiler; `ubuntu-24.04` and `windows-2025` have one.
 
 ## Exit codes
 
@@ -101,23 +102,14 @@ Code 3 is there so that a crash on the first line never looks like a clean resul
 
 ## Notes
 
-Some programs ask for a wrong name on purpose. Git checks for `.git/CoNfIg` to learn how the disk behaves, and compilers
-look for a header in several folders. Microsoft's build tools pass paths around in capitals, and Python on Windows turns
-the way to a package into small letters. rsPathCase prints these as notes and does not fail. `--strict` turns notes into
-mismatches. With `--keep-going` Git still hears that there is no `CoNfIg`.
+Some programs ask for a wrong name on purpose. Git checks for `.git/CoNfIg` to learn how the disk behaves, compilers look for a header in
+several folders, and rake tries `rakefile` before `Rakefile`. rsPathCase prints these as notes, says why, and does not fail. `--strict` turns
+notes into mismatches. [What counts as a note](docs/NOTES.md#what-counts-as-a-note) has the whole list.
 
-rake looks for `rakefile` and then for `Rakefile`. SCons, gulp, grunt, jake, task, doxygen, Docker, Snakemake, Capistrano and bmake do
-the same with their files, and rsPathCase accepts that. Any other program that tries two spellings gets a note in a normal run. With
-`--keep-going` it has the file at the first try, and that counts as a wrong name.
-
-Some wrong names do no harm on Linux and are notes too: `make test` next to a folder `Test`, a check by cargo or setuptools for a
-`README.md` when the file is `readme.md`, and file names in TeX, because TeX Live looks for other spellings by itself. `git log docs`
-next to a folder `Docs` is one as well, and so is Debian's packaging tool when it looks for `configure` and finds OpenSSL's `Configure`.
-
-A real mistake can still end up as a note, so read the notes once. It happens when the program opens the same file under its right name
-within the next four requests. On Linux it also happens when the program soon opens the same name in another folder, such as
-`player/config.txt` after `enemy/config.txt`, because compilers search like that. For pictures, sounds, fonts and models that counts only when
-the main thread has read no other project file in between. `--keep-going` reports the opens among these.
+Read the notes once, because a real mistake can end up there. It happens when the program opens the same file under its right name within the
+next four requests. On Linux it also happens when the program soon opens the same name in another folder, such as `player/config.txt` after
+`enemy/config.txt`, because compilers search like that. For pictures, sounds, fonts and models that counts only when the main thread has read
+no other project file in between. `--keep-going` reports the opens among these.
 
 ## What it cannot see
 
@@ -138,6 +130,8 @@ the main thread has read no other project file in between. `--keep-going` report
 
 There is no macOS version. We have not tried it on a Steam Deck, on ARM, or on Linux systems other than Ubuntu 24.04 and
 Alpine 3.25.
+
+## What it changes for your program
 
 Watching costs time. With Linux 6.18 the flask tests took 1.7 seconds instead of 1.6, and a googletest build 6.2 with and
 without the tool. `--keep-going` costs about the same. Opening the same file again costs next to nothing on Windows: 100,000 opens took 1.8
@@ -175,11 +169,12 @@ We changed the rules for those ten, and all ten are quiet now. Version 0.3.1 als
 not show: Python's `pkg_resources` in a virtual environment on Windows.
 
 The games only showed their first screen or their demo, because nobody played them. We also gave 405 of their pictures, sounds and other
-files a wrong first letter. With `--keep-going` all 405 were reported and nothing else, and the games printed the same as before. On Windows, where the
-games open the files anyway, all 274 that we renamed in ten of them are reported since 0.3.17. In one more program, which is not in the
-table, the tool found a real mistake: it asks for a picture whose name has capital letters on the disk.
+files a wrong first letter. With `--keep-going` all 405 were reported and nothing else, and the games printed the same as before. Without
+it each of the 15 games met one missing file, reported as a mismatch, and got no further. On Windows, where the games open the files
+anyway, all 274 that we renamed in ten of them are reported since 0.3.17. In one more program, which is not in the table, the tool found a
+real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.18 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.20 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects.
 
 ## License

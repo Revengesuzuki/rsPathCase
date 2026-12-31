@@ -1,11 +1,11 @@
 # Notes
 
-Measured from 25 to 27 December 2026. Each section says which version it used.
+Measured from 25 to 31 December 2026. Each section says which version it used.
 
 ## Known bugs
 
 Seven public projects at the commit before their owners fixed a letter-case bug, and at the fix. Every
-version from 0.1.0 to 0.3.18 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
+version from 0.1.0 to 0.3.20 gave the same counts on Linux, since 0.3.9 also with the slower method for old kernels. For 0.3.3 we took the program from its release files. "At the fix" was 0
 with and without `--keep-going`.
 
 | Project type | Plain run | `--keep-going` | At the fix |
@@ -31,7 +31,7 @@ from our copy, which only opened a dialog. An eighth project could not run, beca
 - Builds: zlib, zstd, redis, lua, fmt, googletest, raylib, ripgrep, sqlite, curl, jq (autoreconf only), nlohmann/json (configure only)
 - Short commands: git, npm, rake, composer, webpack and undici (load only)
 
-flask, rack, cobra and gin have a failing test in our environment, with and without the tool. curl hit the time limit.
+Four of them have a test that fails in our environment, with and without the tool. curl hit the time limit.
 Two more projects did not get far enough to count. After the rule change above we repeated 17 of these projects and
 still saw no mismatch. The other 8 had no notes, so the stricter rule cannot change their result.
 
@@ -39,7 +39,7 @@ still saw no mismatch. The other 8 had no notes, so the stricter rule cannot cha
 
 19 runs, 0 mismatches, 7 notes, 2,551,718 requests, 619,348 of them inside the projects.
 
-- The 14 projects of `tests/healthy.sh`. flask and cobra have failing tests in our environment, and raylib stops while
+- The 14 projects of `tests/healthy.sh`. Two have tests that fail in our environment, and raylib stops while
   configuring because X11 is missing. The other 11 ended normally.
 - Five runs that write many files, to look for false "second file" reports: cloning redis, jq, curl and git; `npm ci` in
   commander.js; `pip install` of django and sphinx; building redis-cli; autoreconf and a build of jq.
@@ -93,7 +93,7 @@ that is the hard case. 645,504 requests, 186,746 of them inside the projects.
 | express | 1 | 0 | 1 |
 | commander.js | 2 | 0 | 2 |
 
-flask has a test that fails there with and without the tool. The other 13 ended normally.
+One has a test that fails there with and without the tool. The other 13 ended normally.
 
 What caused them:
 
@@ -318,10 +318,9 @@ and the program shows an error on Linux instead of starting. We took it off the 
 What the numbers do not say:
 
 - The rule had a gap. LÖVE shows a script error on a screen of its own and keeps running, so "still running at the limit" does not
-  mean that the game works. golflike did that, because a library is missing. It does not count.
+  mean that the game works. One of the games did that, because a library is missing. It does not count.
 - susse made 19 requests on Linux and does not count there. On Windows it made 21.
-- TerraCraft ends at once, because it does not fit the version of pyglet that it asks for. TRPG-Replay-Generator and, on Windows,
-  Masendor did not get ready or did not start.
+- Three games ended at once, did not get ready or did not start, one of them only on Windows.
 - TheLifeOfPy ran with Python 3.12 and Masendor with 3.11 on Linux. Ours was too new for their packages or had no tkinter.
 - wiremock, gocd, detekt and junit-framework never got ready on our Linux machine.
 
@@ -337,8 +336,8 @@ What the numbers do not say:
 - Maven's server had turned us away again. Google keeps a public copy of it, and with that copy Gradle got its files. The copy
   lacks some new versions.
 - jetbrains-cc-gui needs `npm ci` in a folder below, and the setup now does that. beam needs rsync.
-- http-foundation ran with PHP 8.4. It names no PHPUnit, so the setup adds one. Six of its 2,715 tests need a package that it does
-  not ask for. beam's own settings do not allow a build without a network. Both fail in the same way without the tool.
+- http-foundation ran with PHP 8.4. The setup adds PHPUnit. Six of its 2,715 tests need one more package, and the build
+  of beam needs a network. Both go the same way without the tool.
 - On Windows http-foundation made 115,597 requests inside its folder in 60 seconds, without a mismatch.
 - Suwayomi-Server needs a file from GitHub that our machine may not fetch.
 
@@ -516,10 +515,10 @@ address. Each of these could make a false alarm.
 
 All 14 projects got ready and count: 897,753 requests, 280,293 of them inside the projects, no mismatch and 188 notes. The goal is met.
 
-- 10 were still running at the time limit or ended normally. flask has the test that also fails without the tool. php-code-coverage ended with
-  failed tests, as it did with 0.3.4.
-- node-glob ended with an error of its own. Two of its tests ran out of time while two other projects ran beside it. Alone on the machine none
-  failed, and it still ends with code 1 without the tool, because its settings ask for more coverage than Windows gives.
+- 10 were still running at the time limit or ended normally. Two have tests that fail here, with and without
+  the tool.
+- In another, two tests ran out of time while two other projects ran beside it. Alone on the machine none failed, and it ends with the same code
+  without the tool.
 - jsoncpp passed its tests, and the run was still called incomplete because of "processes still at work in the background". That was our
   mistake, see "What the audit for 0.3.13 found".
 
@@ -551,7 +550,7 @@ No false alarm, so the goal is met for the slower way too.
   whole paths, rsyslog relative ones.
 - To see that the rule is at work there, we wrote one letter of a socket's name large in a copy of rsyslog's tests. Both ways reported it.
 - ovs and reactor-netty hit the time limit. Two of the seven tests of rsyslog were skipped, because a library that they need is not in Ubuntu 24.04.
-- The same tests as in the last round fail in immortal, cpr and espeak-ng, and Meson stops dbus-broker again. iceoryx and hiredis made too
+- The same four projects as in the last round ended with an error, with and without the tool. iceoryx and hiredis made too
   few requests inside their folders again. The only note is the one of espeak-ng.
 - iceoryx needs more than 15 minutes for its setup when four are built at a time, and reactor-netty needs Java 8, 17 and 25.
 
@@ -589,8 +588,7 @@ No false alarm, so the goal is met. The only note was right: espeak-ng checks fo
 - Five setups failed at first, and that was ours: missing packages, two missing versions of Java, an npm that is stricter than the project
   expects, and Maven's server, which turned us away again. iceoryx only needed more time. We repaired the setups, not the list. The
   commands of reactor-netty and junixsocket had to change as well, because they fetch things for the tests.
-- espeak-ng, immortal, cpr and dbus-broker ended with an error of their own, and end with it without the tool too. One test of espeak-ng,
-  two of immortal and one of cpr fail here. dbus-broker passes its 23 tests, and then Meson stops. h3 and reactor-netty hit the time limit.
+- Four ended with an error in our environment, and end with it without the tool too. h3 and reactor-netty hit the time limit.
 - No run was called incomplete because of a daemon.
 - strace counted `bind` and `connect` calls with the path of a socket: about 3,000 each in nanomsg and broadcast-channel, 367 in iceoryx,
   262 in iceoryx2, 100 in immortal, 22 in hiredis, 18 in agoo and 15 in socket-proxy. Only nanomsg has its sockets in its own
@@ -671,7 +669,7 @@ could make false alarms out of notes.
 All 14 projects count: 1,144,713 requests, 871,964 of them inside the projects, 0 mismatches and 566 notes. The goal is met. PyShooter had all of its 39
 wrong names reported as mismatches, and nothing else.
 
-- 9 ended with code 0, some of them at the time limit. flask has the test that also fails without the tool, and php-code-coverage ended with failed tests, as before.
+- 9 ended with code 0, some of them at the time limit. Two have tests that fail here without the tool too.
   python-dotenv and cakephp stopped before their first test.
 - commander.js ended with code 1. Two other projects ran beside it. Alone on the machine it passed with the same program, in 45 seconds, and in 37 without
   the tool. We did not see which test had failed.
@@ -700,7 +698,7 @@ compared that on real projects.
 - Every project ended with the same exit code, the same results of its tests and the same files as without the tool, with both versions. Between
   0 and 241 files per project already differ between two runs without the tool, and those say nothing.
 - cakephp and python-dotenv stop here before their first test, and http-foundation did not get ready. So the comparison rests on 21 projects.
-  flask, jc, cobra and gorush have tests that fail here without the tool as well.
+  Four have tests that fail here without the tool as well.
 - flask and jinja did not get ready the first time, because four setups ran at once and pip got in its own way. For 0.3.15 the
   setups ran one after the other.
 - Go keeps the results of tests outside of the project, so cobra, gorush and DLX ran only a part of theirs again.
@@ -732,7 +730,7 @@ from the number of requests in two games.
 - 0 mismatches and 0 notes, so `--keep-going` changed nothing for a healthy game.
 - The exit code, the printed text and all files were the same as without the tool. Two games write a file that already differs between
   two runs without it, CurseOfTheArrow and boxsmasher.
-- Masendor does not end by itself when it is asked to, with and without the tool.
+- One game does not end by itself when it is asked to, with and without the tool.
 
 With half of the data files renamed:
 
@@ -804,8 +802,8 @@ open for too long, or call it incomplete.
 
 All ten projects count: 288,480 requests, 178,655 of them inside the projects, no mismatch and 16 notes.
 
-- Seven were still running at the time limit or ended normally. flask, node-glob and php-code-coverage ended with an error of their
-  own, as they did with 0.3.12.
+- Seven were still running at the time limit or ended normally. Three ended with an error, as they
+  did with 0.3.12.
 - No run was called incomplete because of a program in the background. The new rule kept none of them open.
 
 | Seconds, one run each | Without the tool | 0.3.13 | 0.3.14 |
@@ -828,8 +826,8 @@ Written on 27 December 2026, before the run. 0.3.18 takes away three excuses, an
 All 16 projects count: 928,788 requests, 670,314 of them inside the projects, 0 mismatches and 876 notes. The goal is met. PyShooter and Pack had no note either.
 
 - The notes have the same reasons as before: whole paths by python.exe, cl.exe, link.exe and MSBuild.exe, `mocha.CMD` and its like, and `cLiEnT.mjs`.
-- 11 hit the time limit and two ended normally. flask has the test that also fails without the tool. python-dotenv and pdm stopped at an import
-  error, as before.
+- 11 hit the time limit and two ended normally. One has a test that also fails without the tool. Two stopped at a module that is
+  missing here, as before.
 
 ## Linux with 0.3.18
 
@@ -838,8 +836,99 @@ of them inside the projects, 0 mismatches and 19 notes.
 
 - 28 ended with an error of their own, 27 hit the time limit.
 - 22 setups failed. Most need .NET, another version of Java, Python or PHP, or a file that we could not download.
-- Too few requests inside: php-code-coverage, perfetto, qoi, susse and valkey. golflike, TerraCraft and TheLifeOfPy do not count either, because a library is missing or
+- Too few requests inside: php-code-coverage, perfetto, qoi, susse and valkey. Three games do not count either, because a library is missing here or
   does not fit.
+
+## Wrong names in games without `--keep-going`
+
+The 15 games of "`--keep-going` on games" again, with 0.3.18 and half of their data files renamed. With `--keep-going` 403 of 403 were reported, with
+ptrace 404 of 404, and nothing else. The numbers differ because a game does not open the same files in every run.
+
+Without `--keep-going` each game met one missing file and got no further: 15 mismatches, no note. That says nothing about a game that goes on
+without its pictures, and there a real mistake can become a note. So we changed our copies: a picture, sound or font that is missing is replaced by an
+empty one. Only such files were renamed.
+
+| | Games | Renamed files they asked for | Mismatches | Notes |
+|---|--:|--:|--:|--:|
+| All pictures, sounds and fonts asked for | 11 | 154 | 154 | 0 |
+| Stopped at the first one all the same, CurseOfTheArrow and boxsmasher | 2 | 2 | 2 | 0 |
+
+livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
+mismatches.
+
+## What the audit for 0.3.20 found
+
+Three commands that 0.3.19 still reported, although nothing goes wrong on Linux. Each has a test that failed before the change.
+
+- `git restore --source=low --staged --worktree .` and `hg mv File.txt file.txt` make the new name first and delete the old one later. For Git, Mercurial
+  and Subversion this is a note when the same process deletes the old name and it is gone afterwards. If the old folder keeps a file of yours, the two folders
+  stay a mismatch.
+- Other programs get no such note. On Windows `File.txt` and `file.txt` are one file, so a program that writes the one and deletes the other loses what it
+  wrote. That is a real difference between the two systems.
+- With `checkout.workers` one process of Git checks the name and one that it starts makes the file. The note now counts both, but only when both are Git and
+  the one started the other. A Git that asked for a wrong name earlier in the same run stays a mismatch.
+
+The 65 git commands and the 19 of Mercurial and Subversion from 0.3.19 again: none went differently with the tool. The reports of 0.3.19 and 0.3.20 differ in
+these commands only. 1400 new random runs of one git command, half of them with `checkout.workers`: none went differently, with and without `--keep-going`.
+In 53 of them 0.3.20 reports fewer mismatches. In 52 only the new name was left. In one, a rebase that stopped at a conflict left both names, and the
+report still has them as a second file.
+
+54 more commands of Mercurial, such as backout, graft, rebase, shelve, histedit and its patch queues. Two false alarms came out, and both are notes now:
+
+- `hg qpush` makes `dir/sub` while there is only `Dir`, sees that it cannot, makes `dir` and tries again. When 1500 files move into folders with other
+  letters, `hg update` does the same.
+- `hg backout` asks at the end for the names that it deleted itself.
+
+`hg histedit` without a list of what to do asks whether two folders and a file with the new letters are there, and then stops. That stays a mismatch: a check
+that leads to nothing looks like a check for a wrong name.
+
+The random runs showed a real mistake that 0.3.19 hid. A program that changes the letters of a folder and then makes the old one again has two
+folders in the end, and that was a note. It is a mismatch now. We added a rule to the random runs: a pair of names that is there in the end and was not there
+before must be in the report. 2000 runs left 325 such pairs, and all of them are.
+
+The new conditions, broken on purpose in 25 ways: the tests notice all of them now, many only since we wrote a test for them. One condition turned out to do
+nothing and is gone.
+
+Mercurial shares a large update between several processes. In a project of 3000 files, `hg update` to a commit in which each name starts with a small letter
+gave 3001 mismatches with 0.3.19. 3000 of them are the case of `checkout.workers` again. The last one was for the project folder itself: Mercurial asks for `R`
+to learn whether the disk ignores case, and our rule wanted three letters. All are notes now, and only for a check of the folder's own name by Mercurial,
+Git or Subversion.
+
+35 everyday commands that change the letters of a name, alone and with the tool: `mv`, `cp` and `rm`, `ln`, `install`, rsync, patch, tar, unzip, sed, make,
+loops in bash, and the same in Python, Node, Perl and Ruby. Three have a real mistake in them, and it was reported. A plain rename was never a mismatch.
+
+- Copying to the new name and deleting the old one stays a mismatch: `cp` and `rm`, `ln` and `rm`, `install` and `rm`, `rsync --delete-after`, `patch` and
+  the like. On Windows both names are the same file.
+- `[ -e file.txt ] || mv File.txt file.txt` in bash is reported although nothing goes wrong on Linux. The shell checks the name and `mv` makes it. We leave that:
+  a script that looks for a wrong name early on and renames the file later would get the same note, and there the check was a mistake.
+- With `--keep-going` six of them ended differently, all of them because they look first whether the new name is there and hear yes, as they would on Windows.
+
+The seven known bugs gave the same counts, both ways. Under Wine `test_core` passed, and in `test_cli` the same five checks
+fail as with 0.3.19. On GitHub's windows-2025 and ubuntu-24.04 all tests passed on 31 December.
+
+## What the audit for 0.3.19 found
+
+`--keep-going` and Git. A branch with `file.txt` instead of `File.txt` could not be checked out, because Git asks whether the new name is free and got the
+old file. We ran 65 git commands around such branches three times, alone, with the tool and with `--keep-going`, and compared the exit code, the text, the
+files, the index and the history.
+
+- 0.3.18 without `--keep-going` changed nothing. With it 44 of the 65 went differently, and not only checkouts. `git add new.txt` for a file `New.txt` put
+  the wrong name into the index instead of stopping. `git add -A` after a rename outside of Git left both names there.
+- A rule for checks before a checkout would have left the others. Git is made to keep names, so now it hears the truth about all of them, and all 65 are
+  the same. The report is the one of a run without `--keep-going`.
+- 400 random runs, each one git command on branches with random changes of letters: 155 went differently with 0.3.18, and none now.
+- Mercurial and Subversion had the same trouble with `hg mv`, `hg add`, `svn mv` and `svn add`. 11 commands of the one and 8 of the other are the same now.
+- Programs that Git starts, such as hooks, still get help.
+
+What stayed until 0.3.20: three commands are fine on Linux and were reported, with and without `--keep-going`. `git restore --source=low --staged --worktree .` makes the new
+folder before the old one is gone. With `checkout.workers` one process of Git checks the name and another one makes the file. `hg mv File.txt file.txt`
+makes the new file first.
+
+The parts of 0.3.18 in the Windows source, broken on purpose under Wine: whether a program lies in the project, and which thread is the main one. The
+tests noticed six of eight. One needed a check in a thread of its own, and has a test now. The other needs a second way to the project, which Wine does not
+have. Its test ran on GitHub's Windows machine for the first time with 0.3.20 and passed. We have not broken the source there to see it fail.
+
+The seven known bugs gave the same counts, both ways.
 
 ## What the audit for 0.3.18 found
 
@@ -860,7 +949,7 @@ We went through every reason for a note and asked which real mistake it could hi
 
 Git needed a new note. `git checkout` of a branch with `file.txt` looks whether that name is free while `File.txt` is still there, and so does `git mv Dir dir` for each file.
 A check counts as harmless when the same program then makes the file. If the old one stays, it is a second file and a mismatch.
-With `--keep-going` such a checkout still stops, because Git hears that the new name is taken. That was so before.
+With `--keep-going` such a checkout still stops, because Git hears that the new name is taken. That was so before, and 0.3.19 ended it.
 
 To see whether the rules make false alarms, we set traps. In 27 projects on Linux we looked up which names a program misses in one folder and finds in
 another, and put an empty file there with one letter changed, 6,688 in all. A compiler that searches for `config.h` now passes a `Config.h`.
@@ -891,7 +980,7 @@ We looked for more programs that ask for files they can do without, ran them in 
 
 - poetry, uv, hatch, flit, maturin, npm, pnpm, yarn, bun, mkdocs, sphinx, jekyll, hugo and `cmake --install` need no new rule. Most of them read the folder. What
   the tool reported there was right: Windows reads a `.NPMRC`, uses a `Content` for hugo and a `Tests` for cargo, and Linux leaves them out without a word.
-- pdm's builder checks for a folder `tests` to pack it, and a `Tests` is a mismatch. We left it. The folder is missing from the package on Linux.
+- The builder of one Python tool checks for a folder `tests` to pack it, and a `Tests` is a mismatch. We left it. The folder is missing from the package on Linux.
 - debhelper guesses the build system and looks for `configure` and `CMakeLists.txt`. OpenSSL has a `Configure`, and `dpkg-buildpackage` in its Ubuntu
   source ended with code 1. That is a note now. `debian/Copyright` stays a mismatch, because debhelper leaves it out of the package.
 - `git log HEAD`, `git show HEAD` and `git log docs` look whether there is also a file of that name. We had left this alone in 0.3.16, but it is worse than a false
@@ -949,7 +1038,7 @@ We looked for more programs that try several spellings, ran them under strace in
 - The seven known bugs gave the same counts with 0.3.14 and 0.3.15, both ways.
 - 400 random runs with 30 calls each, half of them with `--keep-going`, gave the same mismatches as 0.3.14.
 
-What stays: `--keep-going` acts like a disk that ignores case. When `File.txt` was renamed to `file.txt` outside of Git, `git status` does
+What stays (0.3.19 ended it for Git): `--keep-going` acts like a disk that ignores case. When `File.txt` was renamed to `file.txt` outside of Git, `git status` does
 not show the old file as deleted, and `git add -A` then adds the new one next to it. The run reports the name. A tool that tries two spellings and is not on our
 list is reported too.
 
@@ -1076,7 +1165,7 @@ Each of these had a test that failed first, except where it says otherwise.
 
 1,500 random runs with 40 calls each gave the same reports as 0.3.10, half of them with `--keep-going` and half with the slower method,
 with 12,936 findings. 14 projects from `tests/healthy.sh` ran on Linux for up to 60 seconds each: 0 mismatches, 5 notes, 2,355,766
-requests, 1,566,826 of them inside the projects. cobra, python-dotenv and cakephp stopped with an error of their own.
+requests, 1,566,826 of them inside the projects. Three stopped with an error of their own.
 
 ## What the audit for 0.3.10 found
 
@@ -1110,9 +1199,9 @@ Windows may give the number of the command to another process once the command h
 have been taken for the command's. We could not provoke it with 400 short processes, but only the first end counts now.
 
 600 random runs on Linux gave the same reports as 0.3.9, with 8,043 findings. 16 projects from `tests/healthy.sh` ran there: 0
-mismatches, 5 notes, 2,330,212 requests, 526,986 of them inside the projects. flask, cobra, cakephp and python-dotenv stopped with an
+mismatches, 5 notes, 2,330,212 requests, 526,986 of them inside the projects. Four stopped with an
 error of their own. On GitHub's Windows machine express, i18next, pdm, python-dotenv, tenacity and jc ran for up to 45 seconds each:
-0 mismatches, 695 notes, 176,773 requests, 102,033 of them inside. pdm and python-dotenv stopped with an error of their own there.
+0 mismatches, 695 notes, 176,773 requests, 102,033 of them inside. Two stopped with an error of their own there.
 
 The seven known bugs ran with it after the release, both ways, and gave the same counts.
 
@@ -1208,7 +1297,7 @@ rule for opens. They gave 0 mismatches and 696 notes, nearly all of them for `.v
 
 The other eight of the 17 projects at the limit, with 480 seconds and three at a time: 0 mismatches, 1,939,778 requests,
 1,168,539 of them inside the projects. DLX passed. BayesianOptimization, react-cosmos, stable-diffusion.cpp, warpgate and vibe
-still hit the limit. btrfs and alertmanager ended with an error. Alone they ended with the same code, with and without the tool.
+still hit the limit. Two ended with an error. Alone they ended with the same code, with and without the tool.
 
 ## Windows projects with more time, 0.3.2
 
@@ -1262,7 +1351,38 @@ The first two again with 0.3.18 on 27 December, middle of five and of three. The
 on the same core. Without that last flag the new method is as slow as the old one (7.0 s against 7.3 s in a separate
 test), so kernels before 6.6 should gain little. We have not tried one.
 
+## What counts as a note
+
+The report gives the reason with each note. `--strict` turns all of them into mismatches. In the first two rows an open is a mismatch on
+Windows, because the program has the file already.
+
+| Who asks | What for | Why it is a note |
+|---|---|---|
+| any program | a name that it then finds in another folder or with an extension | compilers and Node search like that |
+| any program | a name, and the real one within four requests | it tries both |
+| any program | a check with odd letters, such as `CoNfIg` or `hERO.PNG`, for a file the run made just before, or for `.HG` when it uses `.hg` too | it learns how the disk behaves |
+| any program | a check for a name that it then makes, or whose letters it changed itself | `git checkout` and `git mv` do this |
+| Linux only: Git, Mercurial, Subversion | a new name next to the old one, when the same process then deletes the old one | `git restore` and `hg mv` work in this order |
+| rake, SCons, gulp, grunt, jake, task, doxygen, Docker, Snakemake, Capistrano, bmake | their own file, in the order in which they try the spellings | they take either one |
+| make, ninja, bmake | a check for a target without an ending, such as `test` next to a folder `Test` | a target need not be a file |
+| cargo, setuptools and others, but not automake | a check for `README`, `README.md`, `README.rst` or `README.txt` | nothing breaks without one |
+| Git | a check for a branch or commit, such as `HEAD` or `docs`, before it reads its index | the word could mean a file as well |
+| Debian's packaging tools | a check for `configure` and the like outside of `debian` | they guess the build system |
+| TeX and BibTeX | a file name, but not a folder | TeX Live finds other spellings by itself |
+| NuGet | `nuget.config`, `NuGet.config`, `NuGet.Config` | it takes all three on Linux too |
+| Windows only: Microsoft's build tools, Python, programs outside of the project | whole paths in one case | they rewrite paths, the project does not |
+| Windows only: Microsoft's build tools | files that they make for each other, such as .pdb and .obj | these do not exist on Linux |
+| Windows only: any program | `npm.CMD` for `npm.cmd`, and a .dll that Windows itself loads | Linux never asks for these |
+
 ## Decisions
+
+- `--keep-going` corrects a name in the memory of the program and puts the old letters back when the call is over. In shared memory it does not: when the
+  memory is a file of the user, the file changes with it. A program that waits in `open` for a pipe, killed together with the tool by `kill -9`: in 27 of 40
+  tries the right letters stayed in the file. The program gets no help there, and the report has the name as always.
+- Windows: a script (`.cmd`, `.bat`) runs in cmd.exe, which reads the whole line before the script does. We start cmd.exe ourselves and write the line in
+  the way that the standard library of Rust does since 2024: quotes around everything unusual, two quotes for one, and `%%cd:~,%` for `%`.
+  The test for it failed on GitHub's Windows machine before the change.
+- Git, Mercurial and Subversion get no help from `--keep-going`. They keep the names of files themselves, so a wrong one would end up in their records.
 
 - A name that is missing under every spelling goes by without a look on Windows until something of that name appears. All processes of
   a run share this. Right names are kept per process, because a note can depend on who used the real name.
@@ -1292,8 +1412,8 @@ test), so kernels before 6.6 should gain little. We have not tried one.
   waits for our answer we ask ptrace for a stop, and it comes when the call returns. Only calls with a wrong name pay for it.
 - A machine without notifications falls back to ptrace for every call.
 - Every call is judged before it runs. Only then can we tell a new file from one that was there.
-- A new name counts as a second file when the folder is spelled right and holds the same name in another case. It is always
-  a mismatch, because both files stay. A rename that only changes the case of a name is fine.
+- A new name counts as a second file when the folder is spelled right and holds the same name in another case. It is a mismatch,
+  because both files stay. Only Git, Mercurial and Subversion may delete the old one afterwards. A rename that only changes the case of a name is fine.
 - `--keep-going` does not touch second files or deletions. Handing over the old file would overwrite or delete it.
 - Deleting a file under a wrong name is a mismatch: Windows deletes it, Linux leaves it there. A program that removes both
   spellings gets a note.
@@ -1309,7 +1429,7 @@ test), so kernels before 6.6 should gain little. We have not tried one.
   The Linux one is linked statically, the Windows one has Microsoft's runtime inside.
 - The action still builds from source. A ready file would save under a minute, but a project that pins the action to a
   commit has no tag to take the file from.
-- CI jobs are started by hand while the repository is private.
+- GitHub's machines run our tests when we start them by hand. 0.3.19 never ran there on its own, only as a part of 0.3.20.
 
 ## Limits found so far
 
@@ -1323,6 +1443,8 @@ test), so kernels before 6.6 should gain little. We have not tried one.
 - Windows: a program that only asks for the attributes of a link gets those of the link, so a wrong target stays unseen there.
 - Linux: the path of a socket is not compared when it is given to `sendmsg`. The kernel's filter cannot see whether there is one, so
   every message of every program would have to stop.
+- Linux: with `--keep-going`, a program that waits in `open` for a pipe whose name it got wrong is woken every few milliseconds and asks again. It gets the
+  pipe in the end, but the report counts hundreds of requests for it.
 - Linux: a daemon behind a pipe made with `mkfifo` escapes us when it is busy with something else while the program opens the pipe. We
   would have to hold the program back until the daemon comes, and meanwhile it could not be woken by a signal.
 - Linux: a program that installs its own seccomp listener fails under the watch, since the kernel allows one.

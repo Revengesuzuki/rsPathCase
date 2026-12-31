@@ -24,6 +24,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/inotify.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/vfs.h>
@@ -496,6 +497,7 @@ static void act(const std::string& verb, const std::string& arg) {
   } else if (verb == "stat") { std::error_code ec; ok = std::filesystem::exists(arg, ec); }
   else if (verb == "cd") { std::error_code ec; std::filesystem::current_path(arg, ec); ok = !ec; }
   else if (verb == "thread") std::thread([&] { act("open", arg); }).join();
+  else if (verb == "threadstat") std::thread([&] { act("stat", arg); }).join();
   else if (verb == "env") { const char* v = std::getenv(arg.c_str()); std::printf("%s=%s\n", arg.c_str(), v ? v : ""); }
   else if (verb == "serve") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::Loopback);
   else if (verb == "named") ok = serve(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1), Behind::Name);
@@ -622,6 +624,11 @@ static void act(const std::string& verb, const std::string& arg) {
   }
   else if (verb == "mail") ok = serveMail(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1));
   else if (verb == "inherit") ok = inherit(arg);
+  else if (verb == "mapped") {   // the name lies in a file that is mapped into memory
+    int fd = open(arg.c_str(), O_RDWR);
+    void* at = mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    ok = at != MAP_FAILED && open((const char*)at, O_RDONLY) >= 0;
+  }
   else if (verb == "mortal") {   // children that are killed while they ask
     for (int i = 0; i < 300; ++i) {
       pid_t p = fork();
@@ -690,6 +697,11 @@ static void act(const std::string& verb, const std::string& arg) {
     std::fflush(stdout);
     pid_t p = fork();
     if (!p) { act("open", arg); std::fflush(stdout); _exit(0); }
+    waitpid(p, nullptr, 0);
+  } else if (verb == "childmakes") {   // as a worker of "git checkout" does
+    std::fflush(stdout);
+    pid_t p = fork();
+    if (!p) { act("make", arg); std::fflush(stdout); _exit(0); }
     waitpid(p, nullptr, 0);
   } else if (verb == "daemon") {
     if (!fork()) {
