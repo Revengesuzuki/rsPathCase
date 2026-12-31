@@ -49,7 +49,7 @@ bool globMatch(const std::string& p, const std::string& t) {
 }
 
 // Pictures, sounds, fonts, models and shaders
-static bool picture(const std::string& path) {
+bool picture(const std::string& path) {
   static const std::set<std::string> kinds{"png", "jpg", "jpeg", "bmp",  "gif", "tga",  "dds", "webp", "svg",  "ico",  "psd",  "qoi",  "ktx",
                                            "hdr", "ogg", "wav",  "mp3",  "flac", "opus", "mid", "xm",    "s3m",  "ttf",  "otf",
                                            "fnt", "mtl",  "glb",  "gltf", "fbx",  "dae", "iqm",  "blend", "vert", "frag", "glsl", "hlsl",

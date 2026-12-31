@@ -130,4 +130,5 @@ class Recorder {
   bool right_ = false, missing_ = false, waits_ = false;   // about the last request; the third: a later one may explain it
 };
 
+bool picture(const std::string& path);   // or a sound, a font, a model or a shader
 bool globMatch(const std::string& pattern, const std::string& text);   // * and ?

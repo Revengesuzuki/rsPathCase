@@ -57,6 +57,13 @@ static std::pair<std::filesystem::path, std::filesystem::path> projectFolder(con
 #endif
 }
 
+static void show(const std::string& marks, const std::string& page) {
+  // GitHub only reads commands at the start of a line.
+  if (!marks.empty()) std::fputs(("\n" + marks).c_str(), stdout);
+  std::fflush(stdout);
+  if (const char* file = std::getenv("GITHUB_STEP_SUMMARY")) std::ofstream(toNative(file), std::ios::app | std::ios::binary) << page;
+}
+
 // Whoever forgets the file in "--json ./game --level 2" must not lose the game. So we replace nothing but a report of ours.
 static bool mayReplace(const std::filesystem::path& file) {
   std::error_code ec;
@@ -78,7 +85,7 @@ static int run(const std::vector<std::string>& args) {
   Disk disk(toUtf8(root), toUtf8(otherWay));
 #ifndef _WIN32
   bool loose = false;
-  if (disk.ignoresCase(loose) && loose)
+  if (!o.read && disk.ignoresCase(loose) && loose)
     return fail("the disk under " + disk.root() + " ignores letter case, so nothing can be judged there");
 #endif
 
@@ -88,6 +95,26 @@ static int run(const std::vector<std::string>& args) {
     if (!mayReplace(toNative(o.json))) return fail(o.json + " is there already and is no report, so --json leaves it alone");
     json.open(toNative(o.json), std::ios::binary);
     if (!json) return fail("cannot write " + o.json);
+  }
+
+  if (o.read) {
+    ReadResult read = readProject(disk.root(), o.ignore);
+    std::fputs(asText(read, o.strict).c_str(), stderr);
+    if (o.github) {
+      std::string page = asSummary(read, o.strict);
+      // GitHub wants the way from the repository, and the root may be a folder in there.
+      const char* top = std::getenv("GITHUB_WORKSPACE");
+      std::filesystem::path way = top ? std::filesystem::relative(root, toNative(top), ec) : std::filesystem::path();
+      if (std::string folder = toUtf8(way); !ec && !folder.empty() && folder != "." && folder.rfind("..", 0) != 0)
+        for (auto& w : read.findings) for (auto& p : w.places) p.file = folder + "/" + p.file;
+      show(asAnnotations(read, o.strict), page);
+    }
+    if (json.is_open()) {
+      json << asJson(read, o.strict);
+      json.close();
+      if (!json) return fail("cannot write " + o.json);
+    }
+    return codeOf(read, o.strict);
   }
 
   // MSBuild and the C# compiler give their work to a process that an earlier build left running. That one is not our child,
@@ -109,14 +136,7 @@ static int run(const std::vector<std::string>& args) {
   std::fflush(stdout);
   // The program may have left its last line open.
   std::fputs(("\n" + asText(report)).c_str(), stderr);
-  if (o.github) {
-    // GitHub only reads commands at the start of a line.
-    std::string marks = asAnnotations(report);
-    if (!marks.empty()) std::fputs(("\n" + marks).c_str(), stdout);
-    std::fflush(stdout);
-    if (const char* page = std::getenv("GITHUB_STEP_SUMMARY"))
-      std::ofstream(toNative(page), std::ios::app | std::ios::binary) << asSummary(report);
-  }
+  if (o.github) show(asAnnotations(report), asSummary(report));
   if (json.is_open()) {
     json << asJson(report);
     json.close();

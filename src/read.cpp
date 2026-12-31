@@ -1,0 +1,447 @@
+#include "read.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
+#include <string_view>
+#include <unordered_map>
+
+#include "disk.hpp"
+#include "recorder.hpp"
+
+namespace fs = std::filesystem;
+
+static constexpr std::uint64_t kLargest = 8u << 20;
+static constexpr size_t kLongest = 300;   // a written name
+
+static std::string endingOf(const std::string& path) {
+  size_t slash = path.rfind('/'), dot = path.rfind('.');
+  if (dot == std::string::npos || (slash != std::string::npos && dot < slash + 2) || dot == 0) return "";
+  return foldCase(path.substr(dot + 1));
+}
+
+static std::string lastPart(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+
+static bool oneOf(const std::string& s, std::initializer_list<const char*> list) {
+  return std::any_of(list.begin(), list.end(), [&](const char* x) { return s == x; });
+}
+
+// How a language marks what nobody runs.
+struct Comments { const char* line = ""; const char* line2 = ""; const char* open = ""; const char* close = ""; };
+
+static Comments commentsOf(const std::string& file) {
+  const std::string e = endingOf(file), name = foldCase(lastPart(file));
+  if (oneOf(e, {"py", "pyw", "rb", "sh", "bash", "yml", "yaml", "toml", "cmake", "mk", "pl", "r", "gd", "tcl", "ps1", "conf", "properties", "gitignore"}) ||
+      oneOf(name, {"cmakelists.txt", "makefile", "gnumakefile", "dockerfile", "rakefile", "gemfile", "meson.build"}))
+    return {"#"};
+  if (oneOf(e, {"lua"})) return {"--", "", "--[[", "]]"};
+  if (oneOf(e, {"sql", "hs", "elm"})) return {"--"};
+  if (oneOf(e, {"ini", "cfg", "inf", "reg"})) return {";", "#"};
+  if (oneOf(e, {"bat", "cmd"})) return {"rem ", "::"};
+  if (oneOf(e, {"html", "htm", "xml", "xaml", "svg", "vue", "md", "markdown", "tmx", "tsx", "csproj", "vcxproj", "props", "targets", "plist", "resx", "manifest", "config",
+                "xsd", "xsl", "xslt", "qrc", "ui", "svelte", "nuspec", "wxs", "glade"}))
+    return {e == "tsx" || e == "vue" ? "//" : "", "", "<!--", "-->"};
+  if (oneOf(e, {"css"})) return {"", "", "/*", "*/"};
+  if (oneOf(e, {"php"})) return {"//", "#", "/*", "*/"};
+  if (oneOf(e, {"c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "inl", "m", "mm", "cs", "java", "kt", "kts", "gradle", "groovy", "js", "jsx", "mjs", "cjs", "ts",
+                "mts", "cts", "go", "rs", "swift", "scala", "dart", "scss", "less", "glsl", "vert", "frag", "hlsl", "shader", "zig", "d", "rc", "qml", "as", "hx",
+                "gml", "nut", "json5", "jsonc", "proto"}))
+    return {"//", "", "/*", "*/"};
+  return {};
+}
+
+// Files that write names without quotes.
+enum Bare { No, Fields, Words };
+static Bare bareNames(const std::string& file) {
+  const std::string e = endingOf(file), name = foldCase(lastPart(file));
+  if (oneOf(e, {"mtl", "atlas", "cmake", "mk", "m3u", "m3u8", "cue", "rc", "skin", "bat", "cmd", "sfz", "sh", "bash", "ps1"}) || oneOf(name, {"cmakelists.txt", "makefile", "gnumakefile"}))
+    return Words;
+  if (oneOf(e, {"ini", "cfg", "conf", "csv", "tsv", "yml", "yaml", "toml", "properties", "txt", "xml", "qrc", "plist", "vcxproj", "csproj", "props", "targets", "sln",
+                "fnt", "lst", "tscn", "tres", "import", "desktop", "inf", "iss", "nsi", "reg", "resx", "fgd", "json"}))
+    return Fields;
+  return No;
+}
+
+static bool blank(char c) { return c == ' ' || c == '\t' || c == '\r'; }
+
+static std::string_view trimmed(std::string_view s) {
+  while (!s.empty() && blank(s.front())) s.remove_prefix(1);
+  while (!s.empty() && blank(s.back())) s.remove_suffix(1);
+  return s;
+}
+
+// Marks which parts of the line are a comment. A mark inside quotes does not count.
+static std::vector<std::pair<size_t, size_t>> commentParts(const std::string& line, const Comments& c, bool& inBlock) {
+  std::vector<std::pair<size_t, size_t>> parts;
+  const std::string_view open = c.open, close = c.close, first = c.line, second = c.line2;
+  size_t from = 0;
+  char quoted = 0;
+  auto at = [&](size_t i, std::string_view mark) { return !mark.empty() && line.compare(i, mark.size(), mark) == 0; };
+  const bool windows = first == "rem ";
+  bool start = true;   // nothing but blanks so far
+  for (size_t i = 0; i < line.size(); start = start && blank(line[i]), ++i) {
+    if (inBlock) {
+      if (at(i, close)) { inBlock = false; i += close.size() - 1; parts.push_back({from, i + 1}); }
+      continue;
+    }
+    if (quoted) {
+      if (line[i] == '\\') ++i;
+      else if (line[i] == quoted) quoted = 0;
+      continue;
+    }
+    if (at(i, open)) { inBlock = true; from = i; i += open.size() - 1; continue; }
+    if (windows ? start && (foldCase(line.substr(i, 4)) == first || at(i, second)) : at(i, first) || at(i, second)) {
+      // "a#b" and "http://x" are no comments, and neither is the "--x" of a decrement.
+      if (start || blank(line[i - 1]) || oneOf(std::string(1, line[i - 1]), {";", "{", "}", ")", ","})) {
+        parts.push_back({i, line.size()});
+        return parts;
+      }
+    }
+    if (line[i] == '"' || (line[i] == '\'' && (i == 0 || !std::isalnum((unsigned char)line[i - 1])))) quoted = line[i];
+  }
+  if (inBlock) parts.push_back({from, line.size()});
+  return parts;
+}
+
+std::vector<Name> namesIn(const std::string& line, const std::string& file, bool& inBlock) {
+  const auto parts = commentParts(line, commentsOf(file), inBlock);
+  const std::string e = endingOf(file);
+  const bool document = oneOf(e, {"md", "markdown", "mdx", "mkd", "rst", "adoc"});
+  static const char* const kAnyCase[] = {"lower(", "upper(", "casefold(", "ignorecase", "stricmp", "strcasecmp", "nocase"};
+  const std::string folded = foldCase(line);
+  const bool anyCase = std::any_of(std::begin(kAnyCase), std::end(kAnyCase), [&](const char* x) { return folded.find(x) != std::string::npos; });
+  auto why = [&](size_t i, bool link) -> const char* {
+    auto next = std::partition_point(parts.begin(), parts.end(), [&](auto& p) { return p.second <= i; });
+    if (next != parts.end() && next->first <= i) return "only in a comment";
+    if (document && !link && !(i > 1 && line[i - 2] == '=')) return "only in the text of a document";   // src="Hero.png" is a link
+    return anyCase ? "the line turns letters or compares without them" : nullptr;
+  };
+  const std::string_view code = trimmed(line);
+  const bool include = !code.empty() && code[0] == '#' && trimmed(code.substr(1)).substr(0, 7) == "include";
+  std::vector<Name> found;
+  auto add = [&](std::string_view s, size_t at, bool link = false) {
+    s = trimmed(s);
+    if (s.size() > 1 && s.size() <= kLongest) found.push_back({std::string(s), why(at, link), include});
+  };
+
+  // Two strings with a comma between them are a path only in a call like os.path.join() or Path.Combine().
+  // A file may be one line of 8 MB, so nobody looks further than a name is long.
+  auto joins = [&](size_t quote) {
+    const size_t begin = quote > kLongest ? quote - kLongest : 0;
+    size_t open = std::string_view(line).substr(begin, quote - begin).rfind('(');
+    if (open == std::string::npos) return false;
+    open += begin;
+    size_t from = open;
+    while (from > begin && (std::isalnum((unsigned char)line[from - 1]) || line[from - 1] == '_')) --from;
+    const std::string call = foldCase(line.substr(from, open - from));
+    return call.find("join") != std::string::npos || oneOf(call, {"path", "purepath", "combine", "resolve", "file", "of", "get"});
+  };
+
+  // Every stretch between two quotes of the same kind, whichever of them opens. What lies between two strings fits no file anyway.
+  for (char q : {'"', '\'', '`'}) {
+    struct Quoted { size_t from, to; std::string text; };
+    std::vector<Quoted> strings;
+    size_t last = std::string::npos;
+    for (size_t i = 0; i < line.size(); ++i) {
+      if (line[i] != q) continue;
+      if (last != std::string::npos && i > last + 1 && i - last - 1 <= kLongest) {
+        std::string text = line.substr(last + 1, i - last - 1);
+        add(text, last + 1);
+        if (size_t colon = text.rfind(':'); colon != std::string::npos && colon > 1 && text.compare(colon, 3, "://") != 0)
+          add(std::string_view(text).substr(colon + 1), last + 1);   // "image:Hero.png"
+        strings.push_back({last, i, std::move(text)});
+      }
+      last = i;
+    }
+    // join("Assets", "Hero.png"), Path("Assets") / "Hero.png" and "Assets/" + "Hero.png"
+    for (size_t i = 0; i < strings.size(); ++i) {
+      std::string joined = strings[i].text;
+      size_t end = strings[i].to;
+      for (size_t k = i + 1; k < strings.size() && k < i + 12; ++k) {
+        if (strings[k].from <= end) continue;
+        std::string between;
+        for (char c : line.substr(end + 1, strings[k].from - end - 1)) if (!blank(c) && c != ')') between += c;
+        if ((between == "," && joins(strings[i].from)) || between == "/") joined += "/" + strings[k].text;
+        else if (between == "+" || between == "..") joined += strings[k].text;
+        else break;
+        end = strings[k].to;
+        add(joined, strings[i].from + 1);
+      }
+    }
+  }
+
+  auto closing = [&](char c, size_t from) {
+    size_t at = std::string_view(line).substr(from, kLongest).find(c);
+    return at == std::string::npos ? at : at + from;
+  };
+  // require("Lib.Player") opens Lib/Player.lua or Lib/Player/init.lua
+  if (e == "lua")
+    for (size_t i = 0; (i = line.find("require", i)) != std::string::npos; i += 7) {
+      size_t from = i + 7;
+      while (from < line.size() && (blank(line[from]) || line[from] == '(')) ++from;
+      size_t to = from < line.size() && (line[from] == '"' || line[from] == '\'') ? closing(line[from], from + 1) : std::string::npos;
+      if (to == std::string::npos) continue;
+      std::string module = line.substr(from + 1, to - from - 1);
+      std::replace(module.begin(), module.end(), '.', '/');
+      if (module.empty()) continue;
+      add(module + ".lua", from);
+      add(module + "/init.lua", from);
+    }
+  // [text](Hero.png), url(Hero.png), src=Hero.png
+  if (oneOf(e, {"md", "markdown", "mdx", "css", "scss", "less", "html", "htm", "vue", "svelte", "svg"}))
+    for (size_t i = 0; (i = line.find('(', i)) != std::string::npos; ++i) {
+      if (!(i && line[i - 1] == ']') && !(i > 2 && foldCase(line.substr(i - 3, 3)) == "url")) continue;
+      size_t to = closing(')', i);
+      if (to == std::string::npos) continue;
+      std::string_view s = trimmed(std::string_view(line).substr(i + 1, to - i - 1));
+      if (s.size() > 1 && s.front() == '<') s = s.substr(1, s.find('>') - 1);
+      else s = s.substr(0, s.find(' '));   // a title may follow
+      add(s, i, true);
+    }
+
+  if (Bare kind = bareNames(file); kind != No) {
+    static const std::string_view kEnds = "\t,;=<>|\"'`()[]{}";
+    for (size_t i = 0; i <= line.size();) {
+      size_t to = i;
+      while (to < line.size() && kEnds.find(line[to]) == std::string_view::npos && !(kind == Words && line[to] == ' ')) ++to;
+      std::string_view field = std::string_view(line).substr(i, to - i);
+      add(field, i);
+      // "image: Hero.png" and "- Hero.png"
+      if (size_t colon = field.find(": "); colon != std::string_view::npos) add(field.substr(colon + 2), i);
+      std::string_view item = trimmed(field);
+      if (item.substr(0, 2) == "- ") add(item.substr(2), i);
+      i = to + 1;
+    }
+  }
+  return found;
+}
+
+namespace {
+
+class Project {
+ public:
+  void add(std::string path, bool folder) {
+    paths_.push_back({std::move(path), folder});
+    const std::string& p = paths_.back().first;
+    byName_[foldCase(lastPart(p))].push_back(paths_.size() - 1);
+  }
+  // 0: fits nothing, 1: right, 2: wrong. A picture may lie anywhere, because programs put folders in front of its name. Source code
+  // has to be where the name leads from the folder of the text, or from one above it. Names like "test.xml" are too common.
+  int look(const std::string& name, const std::string& text, bool relative, bool include, bool anywhere, std::string& real, std::uint64_t& others) const {
+    auto it = byName_.find(foldCase(lastPart(name)));
+    if (it == byName_.end()) return 0;
+    const std::string folded = foldCase(name);
+    const std::string* best = nullptr;
+    others = 0;
+    for (size_t i : it->second) {
+      const auto& [p, folder] = paths_[i];
+      if (folder && name.find('/') == std::string::npos) continue;   // "Company.Tool" is more often a name than a folder
+      if (p.size() < name.size() || (p.size() > name.size() && p[p.size() - name.size() - 1] != '/')) continue;
+      std::string end = p.substr(p.size() - name.size());
+      if (end == name) return 1;
+      if (foldCase(end) != folded || !(anywhere || leadsTo(name, text, p, relative) || (include && header(text, p)))) continue;
+      if (best) ++others;
+      if (!best || p.size() < best->size() || (p.size() == best->size() && p < *best)) best = &p;
+    }
+    if (!best) return 0;
+    real = *best;
+    return 2;
+  }
+
+ private:
+  // From the folder of the text or one above it. A single word has to be in the same folder or in the root.
+  static bool leadsTo(const std::string& name, const std::string& text, const std::string& p, bool relative) {
+    const std::string folder = p.substr(0, p.size() - name.size());
+    return relative || name.find('/') != std::string::npos ? onTheWay(text, folder) : folder.empty() || folder == text.substr(0, text.rfind('/') + 1);
+  }
+  static bool onTheWay(const std::string& text, const std::string& folder) { return text.compare(0, folder.size(), folder) == 0; }
+  // Compilers get a list of folders. Those of another part of the project are hardly in it, unless they are there for that.
+  static bool header(const std::string& text, const std::string& file) {
+    const std::string part = file.substr(0, file.find('/') + 1);
+    return onTheWay(text, part) || foldCase("/" + file).find("/inc") != std::string::npos || part == "src/";
+  }
+
+  std::vector<std::pair<std::string, bool>> paths_;   // true for a folder
+  std::unordered_map<std::string, std::vector<size_t>> byName_;
+};
+
+}  // namespace
+
+// What a written name says about a file here, or nothing: "./Hero.png?v=2" is "Hero.png".
+// relative says that the name tells where to start.
+static std::string cleaned(std::string s, bool& relative) {
+  relative = s.rfind("./", 0) == 0 || s.rfind("../", 0) == 0 || s.rfind(".\\", 0) == 0 || s.rfind("..\\", 0) == 0;
+  if (s.rfind("res://", 0) == 0) s.erase(0, 6);
+  if (s.find("://") != std::string::npos) return "";
+  if (s.rfind("//", 0) == 0 || s.rfind("\\\\", 0) == 0 || s[0] == '~' || (s.size() > 1 && s[1] == ':')) return "";
+  std::string out;
+  for (size_t i = 0; i < s.size(); ++i) {
+    char c = s[i];
+    if ((unsigned char)c < 0x20 || c == '*' || c == '"' || c == '<' || c == '>' || c == '|' || c == '\n') return "";
+    if (c == '?' || (c == '#' && i && s.compare(i, 2, "#{") != 0)) break;
+    if (c == '%' && s.compare(i, 3, "%20") == 0) { c = ' '; i += 2; }
+    if (c == '\\') c = '/';
+    if (c == '/' && !out.empty() && out.back() == '/') continue;
+    out += c;
+  }
+  // "." and ".." say where to start, and that we do not know for sure.
+  std::vector<std::string> parts;
+  for (size_t i = 0; i < out.size();) {
+    size_t j = std::min(out.find('/', i), out.size());
+    std::string part = out.substr(i, j - i);
+    i = j + 1;
+    if (part.empty() || part == ".") continue;
+    if (part == "..") { if (!parts.empty()) parts.pop_back(); }
+    else if (part.find_first_of("${}%") != std::string::npos || part == "@") parts.clear();   // "$ROOT/", "{folder}/" and "@/" stand for a folder
+    else parts.push_back(part);
+  }
+  if (!out.empty() && out.back() != '/' && parts.empty()) return "";
+  std::string joined;
+  for (auto& p : parts) joined += (joined.empty() ? "" : "/") + p;
+  return joined;
+}
+
+static bool skippedFolder(const std::string& name) {
+  return oneOf(name, {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__", "site-packages"});
+}
+
+// Programs put folders in front of the names of their data. We found nobody who does that for source code.
+static bool mayLieAnywhere(const std::string& name) {
+  return picture(name) || (name.find('/') != std::string::npos && oneOf(endingOf(name), {"csv", "tsv", "json", "txt", "ini", "dat", "lvl", "map"}));
+}
+
+// "Node.js" is a program and "Docs" may be a headline.
+static bool telling(const std::string& name) {
+  const std::string e = endingOf(name);
+  if (e.empty()) return false;
+  return name.find('/') != std::string::npos || !oneOf(e, {"js", "io", "net", "md"});
+}
+
+// Reads a whole text file as UTF-8. Returns false when it is no text.
+static bool textOf(std::ifstream& f, std::string& text) {
+  text.assign(std::istreambuf_iterator<char>(f), {});
+  const auto byte = [&](size_t i) { return (unsigned char)text[i]; };
+  if (text.size() > 1 && ((byte(0) == 0xff && byte(1) == 0xfe) || (byte(0) == 0xfe && byte(1) == 0xff))) {   // UTF-16, as Visual Studio writes it
+    const bool little = byte(0) == 0xff;
+    std::string out;
+    for (size_t i = 2; i + 1 < text.size(); i += 2) {
+      unsigned c = little ? byte(i) | byte(i + 1) << 8 : byte(i + 1) | byte(i) << 8;
+      if (c < 0x80) out += (char)c;
+      else if (c < 0x800) { out += (char)(0xc0 | c >> 6); out += (char)(0x80 | (c & 63)); }
+      else { out += (char)(0xe0 | c >> 12); out += (char)(0x80 | (c >> 6 & 63)); out += (char)(0x80 | (c & 63)); }
+    }
+    text = std::move(out);
+    return true;
+  }
+  return text.find('\0') == std::string::npos;
+}
+
+// Tests make their own files, and write names wrong on purpose. Those that open a wrong one fail when they run.
+static bool inTests(const std::string& path) {
+  const std::string p = "/" + foldCase(path);
+  return p.find("/test") != std::string::npos || p.find("/spec/") != std::string::npos || p.find("test/") != std::string::npos ||
+         p.find("tests/") != std::string::npos || p.find(".test.") != std::string::npos || p.find("_test.") != std::string::npos || p.find(".spec.") != std::string::npos;
+}
+
+// "lib/box" for lib/box.lua and lib/box/init.lua
+static std::string moduleOf(const std::string& name) {
+  for (std::string_view end : {"/init.lua", ".lua"}) if (name.ends_with(end)) return name.substr(0, name.size() - end.size());
+  return name;
+}
+
+ReadResult readProject(const std::string& root, const std::vector<std::string>& ignore) {
+  ReadResult r;
+  r.root = root;
+  Project project;
+  std::vector<std::pair<std::string, std::uint64_t>> texts;
+  auto ignored = [&](const std::string& path) { return std::any_of(ignore.begin(), ignore.end(), [&](auto& g) { return globMatch(g, path); }); };
+
+  // Folders one by one, because a folder that we may not open must not end the walk.
+  std::vector<std::string> folders{""};
+  while (!folders.empty()) {
+    const std::string folder = std::move(folders.back());
+    folders.pop_back();
+    std::error_code ec;
+    fs::directory_iterator it(forSystem(folder.empty() ? root : root + "/" + folder), ec), end;
+    if (ec) { r.failed.push_back(folder.empty() ? "." : folder); continue; }
+    while (it != end) {
+      const std::string name = toUtf8(it->path().filename());
+      const std::string path = folder.empty() ? name : folder + "/" + name;
+      std::error_code no;
+      const auto status = it->symlink_status(no);
+      if (!skippedFolder(name)) {
+        project.add(path, fs::is_directory(status));
+        if (fs::is_directory(status)) folders.push_back(path);
+        else if (fs::is_regular_file(status)) texts.push_back({path, it->file_size(no)});
+      }
+      it.increment(ec);
+      if (ec) { r.failed.push_back(folder.empty() ? "." : folder); break; }
+    }
+  }
+  std::sort(texts.begin(), texts.end());
+
+  std::map<std::string, Written> wrong;
+  std::string text;
+  for (auto& [path, size] : texts) {
+    if (ignored(path)) continue;
+    std::ifstream f(forSystem(root + "/" + path), std::ios::binary);
+    if (!f) { r.failed.push_back(path); continue; }
+    if (size > kLargest) {
+      std::array<char, 4096> start{};
+      f.read(start.data(), start.size());
+      r.large += std::find(start.begin(), start.begin() + f.gcount(), '\0') == start.begin() + f.gcount();
+      continue;
+    }
+    if (!textOf(f, text)) continue;
+    ++r.files;
+    bool inBlock = false;
+    const bool test = inTests(path);
+    std::uint64_t number = 0;
+    for (size_t i = 0; i < text.size();) {
+      size_t to = std::min(text.find('\n', i), text.size());
+      ++number;
+      std::set<std::string> here;
+      std::map<std::string, Written> wrongHere;
+      std::set<std::string> right;     // in small letters
+      std::set<std::string> modules;   // require() found their file
+      for (auto& n : namesIn(text.substr(i, to - i), path, inBlock)) {
+        bool relative = false;
+        const std::string name = cleaned(n.text, relative);
+        if (name.empty() || !telling(name) || !here.insert(name).second) continue;
+        std::string real;
+        std::uint64_t others = 0;
+        int kind = project.look(name, path, relative, n.include, mayLieAnywhere(name), real, others);
+        if (!kind) continue;
+        ++r.names;
+        if (kind == 1) { right.insert(foldCase(name)); modules.insert(moduleOf(name)); continue; }
+        if (ignored(name)) { ++r.ignored; continue; }
+        const char* why = n.why ? n.why : test ? "only in a test" : real == path ? "a file that names itself" : nullptr;
+        wrongHere[name] = {name, real, others, {{path, number, why}}};
+      }
+      for (auto& [name, w] : wrongHere) {
+        if (modules.count(moduleOf(name))) continue;
+        // join("assets", "Hero.png") says it twice, once with the folder
+        bool twice = false;
+        for (size_t at = name.find('/'); at != std::string::npos && !twice; at = name.find('/', at + 1)) {
+          auto shorter = wrongHere.find(name.substr(at + 1));
+          twice = shorter != wrongHere.end() && shorter->second.real == w.real;
+        }
+        if (twice) continue;
+        // <file name="SYSTEM.CNF" source="system.cnf"/>
+        if (!w.places[0].why && right.count(foldCase(name))) w.places[0].why = "the right name is on the same line";
+        Written& all = wrong[name];
+        if (all.places.empty()) all = w;
+        else all.places.push_back(w.places[0]);
+      }
+      i = to + 1;
+    }
+  }
+  for (int notes : {0, 1})
+    for (auto& [name, w] : wrong) if (w.note() == (bool)notes) r.findings.push_back(w);
+  return r;
+}

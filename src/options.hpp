@@ -9,6 +9,7 @@ struct Options {
   std::string root = ".";
   std::string json;
   std::vector<std::string> ignore;
+  bool read = false;   // look into the text files and run nothing
   bool strict = false;
   bool github = false;
   bool help = false, version = false;
