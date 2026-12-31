@@ -1005,12 +1005,37 @@ Decisions:
 
 ### Added after the measurement
 
-- The report says what the settings of git will do. We read `.git/config`, the settings of the user and of the machine, and every `.gitattributes`, and start no git. Not followed: `[include]`, `.git` that is a
-  file as in worktrees and submodules, `core.attributesFile`, and macros. We compared the warning with what `git apply` did in 252 combinations of setting, attribute, folder and line end. It was the same in all.
+- The report says what the settings of git will do. We read `.git/config`, the settings of the user and of the machine, and every `.gitattributes`, and start no git. We compared the warning with what `git apply` did in 252 combinations
+  of setting, attribute, folder and line end, and it was the same in all. The patterns in there were too simple, see the audit below.
 - `@assets/Hero.png` stands for `Hero.png` somewhere, because only the build tool knows the folder. `avares://` of Avalonia names a library and then the way.
 - `pack://` of WPF is left alone on purpose. WPF finds its resources in any case and runs on Windows only.
 - A `.txt` line counts as running text when a stretch between commas has four words or more and does not end like a file name. That turns the false alarm of the fourth group into a note where the line has such a stretch.
 - The findings on the 93 projects as they are stayed the same. With renamed files there are 31 more mismatches in 57 more lines, all behind aliases or in lists for pip, and all were corrected.
+
+## What the audit of `--patch` found, 2.0.0
+
+On 31 December 2026, before the release. It looked at the code that reads the settings of git, because the 252 combinations above were all made by hand. Now random ones ran against git 2.43 itself.
+
+| Compared with git | Cases | Different before | Different now |
+|---|--:|--:|--:|
+| attributes, with `git check-attr -a` | 6,000 repositories | not measured | 0 |
+| settings, with `git config --list` | 10,000 files, of which git accepts 4,364 | not measured | 0 |
+| the whole tool and then `git apply` | 400 projects | 87 | 0 |
+| the same with more seeds | 5,700 projects | not run | 0 |
+
+What was wrong, each with a test that failed before:
+
+- Git refused the whole patch because of a file behind a filter such as Git LFS, or behind an encoding given by a pattern with `[Cc]`, by a macro or by a name in quotes. Those files are left out now.
+- `src/*.txt` also counted for `src/deep/a.txt`, and `UTF8` without a hyphen for an encoding of its own. Names were left out that could have been in the patch.
+- `ident` rewrites `$Id$` when git writes the file. Such files are left out as well.
+- The warning about line ends was missing with `[include]`, `core.attributesFile`, in worktrees and submodules, with the old attribute `crlf`, and on Windows without `core.eol`, where git takes Windows ends. It came
+  for nothing with `core.autocrlf=input` next to `core.eol=crlf`.
+- When a file has some Windows ends and no line of the patch shows one, git turns them into Unix ends. Nothing warned of that.
+- An empty folder `.git` counted for a repository. Git passes it by.
+
+3,000 projects with junk in 20 files each, UTF-16 with odd bytes included, went through a build with address and undefined-behaviour checks: no error, git took every patch, only letters had changed. A pattern with 900 stars costs no time.
+
+Still not followed: `[includeIf]`, `config.worktree`, the variables `GIT_DIR` and `GIT_CONFIG_COUNT`, and a `.gitattributes` that is only in the index. On `windows-2025` only the tests ran, not the random projects.
 
 ## What the audits for 0.3.21 found
 

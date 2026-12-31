@@ -10,7 +10,7 @@ struct Place {
   std::uint64_t line = 0;
   const char* why = nullptr;   // why nothing opens a file under that name here
   bool patched = false;        // the patch corrects it
-  bool recoded = false;        // it cannot, because git changes the encoding of the file
+  const char* refused = nullptr;   // or cannot, because git does this to the file first
 };
 
 struct Written {
