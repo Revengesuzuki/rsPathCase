@@ -1,6 +1,7 @@
 // Looks for wrong names in the text files of a project, without running anything. It only reads.
 #pragma once
 #include <cstdint>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -10,7 +11,7 @@ struct Place {
   std::uint64_t line = 0;
   const char* why = nullptr;   // why nothing opens a file under that name here
   bool patched = false;        // the patch corrects it
-  bool recoded = false;        // it cannot, because git changes the encoding of the file
+  const char* refused = nullptr;   // or cannot, because git does this to the file first
 };
 
 struct Written {
@@ -36,6 +37,20 @@ struct ReadResult {
   std::uint64_t patchedNames = 0, patchedFiles = 0;
   std::vector<std::string> gitNotes; // what git would do to the patch besides applying it
 };
+
+// Folders that other programs look after.
+bool skippedFolder(const std::string& name);
+// A name as git writes it in a patch.
+std::string quotedPath(const std::string& path);
+
+// Where a text names one of these files as it is on the disk now, or may do so. The files are given with the name that they would
+// get. Comments and running text do not count, tests do. A link that leads to a file counts as well, with line 0.
+struct NamedFiles {
+  std::map<std::string, Place> places;   // the first place for each file
+  std::uint64_t large = 0;
+  std::vector<std::string> failed;
+};
+NamedFiles namedInTexts(const std::string& root, const std::map<std::string, std::string>& files);
 
 // The first line of every patch we write. We know our own files by it.
 extern const std::string kPatchStart;

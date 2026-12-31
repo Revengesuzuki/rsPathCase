@@ -8,7 +8,7 @@ struct Options {
   WatchOptions watch;
   std::string root = ".";
   std::string json;
-  std::string patch;   // with read: where the corrections go
+  std::string patch;   // where the corrections go
   std::vector<std::string> ignore;
   bool read = false;   // look into the text files and run nothing
   bool strict = false;

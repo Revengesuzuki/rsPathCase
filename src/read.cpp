@@ -16,6 +16,7 @@
 #include "disk.hpp"
 #include "git_rules.hpp"
 #include "recorder.hpp"
+#include "report.hpp"
 
 namespace fs = std::filesystem;
 
@@ -288,6 +289,12 @@ class Project {
     return 2;
   }
 
+  // A file or folder of exactly this name, or with folders in front of it.
+  bool has(const std::string& name) const {
+    auto it = byName_.find(foldCase(lastPart(name)));
+    return it != byName_.end() && std::any_of(it->second.begin(), it->second.end(), [&](size_t i) { return paths_[i].first == name || paths_[i].first.ends_with("/" + name); });
+  }
+
  private:
   // From the folder of the text or one above it. A single word has to be in the same folder or in the root.
   static bool leadsTo(const std::string& name, const std::string& text, const std::string& p, bool relative) {
@@ -351,7 +358,7 @@ static std::string cleaned(std::string s, bool& relative, std::vector<size_t>& s
   return joined;
 }
 
-static bool skippedFolder(const std::string& name) {
+bool skippedFolder(const std::string& name) {
   return oneOf(name, {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__", "site-packages"});
 }
 
@@ -427,10 +434,8 @@ static bool correct(const Name& n, const std::string& name, const std::vector<si
   return !to.empty();
 }
 
-// A name as git writes it in a patch.
-static std::string patchPath(const std::string& path) {
-  if (std::none_of(path.begin(), path.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f || c == '"' || c == '\\'; }))
-    return path + (path.find(' ') == std::string::npos ? "" : "\t");
+std::string quotedPath(const std::string& path) {
+  if (!path.ends_with(" ") && std::none_of(path.begin(), path.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f || c == '"' || c == '\\'; })) return path;
   std::string s = "\"";
   for (unsigned char c : path) {
     if (c == '"' || c == '\\') { s += '\\'; s += (char)c; }
@@ -438,6 +443,12 @@ static std::string patchPath(const std::string& path) {
     else s += (char)c;
   }
   return s + "\"";
+}
+
+// The same behind "---" and "+++", where a name with a blank needs an end.
+static std::string patchPath(const std::string& path) {
+  const std::string s = quotedPath(path);
+  return s[0] == '"' || s.find(' ') == std::string::npos ? s : s + "\t";
 }
 
 // The difference between bytes and bytes with these letters changed. A change never adds or removes a byte.
@@ -491,13 +502,9 @@ static Letters inUtf16(const Letters& letters, const std::string& bytes) {
   return out;
 }
 
-ReadResult readProject(const std::string& root, const std::vector<std::string>& ignore, bool patch) {
-  ReadResult r;
-  r.root = root;
-  Project project;
-  std::vector<std::pair<std::string, std::uint64_t>> texts;
-  auto ignored = [&](const std::string& path) { return std::any_of(ignore.begin(), ignore.end(), [&](auto& g) { return globMatch(g, path); }); };
-
+// Everything under the root, and its files with their sizes in the order of their names.
+static std::vector<std::pair<std::string, std::uint64_t>> walk(const std::string& root, Project& project, std::vector<std::string>& failed, std::vector<std::string>* links = nullptr) {
+  std::vector<std::pair<std::string, std::uint64_t>> files;
   // Folders one by one, because a folder that we may not open must not end the walk.
   std::vector<std::string> folders{""};
   while (!folders.empty()) {
@@ -505,7 +512,7 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
     folders.pop_back();
     std::error_code ec;
     fs::directory_iterator it(forSystem(folder.empty() ? root : root + "/" + folder), ec), end;
-    if (ec) { r.failed.push_back(folder.empty() ? "." : folder); continue; }
+    if (ec) { failed.push_back(folder.empty() ? "." : folder); continue; }
     while (it != end) {
       const std::string name = toUtf8(it->path().filename());
       const std::string path = folder.empty() ? name : folder + "/" + name;
@@ -514,21 +521,31 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
       if (!skippedFolder(name)) {
         project.add(path, fs::is_directory(status));
         if (fs::is_directory(status)) folders.push_back(path);
-        else if (fs::is_regular_file(status)) texts.push_back({path, it->file_size(no)});
+        else if (fs::is_regular_file(status)) files.push_back({path, it->file_size(no)});
+        else if (links && fs::is_symlink(status)) links->push_back(path);
       }
       it.increment(ec);
-      if (ec) { r.failed.push_back(folder.empty() ? "." : folder); break; }
+      if (ec) { failed.push_back(folder.empty() ? "." : folder); break; }
     }
   }
-  std::sort(texts.begin(), texts.end());
+  std::sort(files.begin(), files.end());
+  return files;
+}
+
+ReadResult readProject(const std::string& root, const std::vector<std::string>& ignore, bool patch) {
+  ReadResult r;
+  r.root = root;
+  Project project;
+  const auto texts = walk(root, project, r.failed);
+  auto ignored = [&](const std::string& path) { return std::any_of(ignore.begin(), ignore.end(), [&](auto& g) { return globMatch(g, path); }); };
 
   std::map<std::string, Written> wrong;
   std::string text, bytes;
   std::vector<size_t> source;
   std::optional<GitRules> git;
   if (patch) git.emplace(root);
-  std::uint64_t newEnds = 0;
-  std::vector<std::string> recodedFiles;
+  std::map<GitRules::Ends, std::uint64_t> newEnds;
+  std::map<std::string, std::vector<std::string>> refusedFiles;   // by the reason
   for (auto& [path, size] : texts) {
     if (ignored(path)) continue;
     std::ifstream f(forSystem(root + "/" + path), std::ios::binary);
@@ -541,7 +558,7 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
     }
     if (!textOf(f, text, bytes) || ours(text)) continue;
     Letters letters;   // to change in this file
-    const bool recoded = patch && git->recodes(path);
+    const char* refused = patch ? git->refuses(path, bytes.empty() ? text : bytes) : nullptr;
     ++r.files;
     bool inBlock = false, skippedHere = false;
     const bool test = inTests(path);
@@ -559,8 +576,8 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
         auto w = wrongHere.find(name);
         if (!patch || w == wrongHere.end() || n.why || test) return;
         Letters change;
-        if (recoded) skippedHere = w->second.places[0].recoded = true;
-        const bool can = !recoded && !w->second.unclear && correct(n, name, source, w->second.real, line, change);
+        if (refused) skippedHere = true, w->second.places[0].refused = refused;
+        const bool can = !refused && !w->second.unclear && correct(n, name, source, w->second.real, line, change);
         fixes[name].push_back({can, std::move(change)});
       };
       for (auto& n : namesIn(line, path, inBlock)) {
@@ -607,20 +624,107 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
       for (auto& [at, letter] : lineLetters) letters.emplace_hint(letters.end(), i + at, letter);
       i = to + 1;
     }
-    if (skippedHere) recodedFiles.push_back(path);
+    if (skippedHere) refusedFiles[refused].push_back(path);
     if (letters.empty()) continue;
-    if (git->changesEnds(path, bytes.empty() ? text : bytes)) ++newEnds;
-    r.patch += difference(path, bytes.empty() ? text : bytes, bytes.empty() ? letters : inUtf16(letters, bytes));
+    const std::string change = difference(path, bytes.empty() ? text : bytes, bytes.empty() ? letters : inUtf16(letters, bytes));
+    ++newEnds[git->endsOf(path, bytes.empty() ? text : bytes, change.find("\r\n") != std::string::npos)];
+    r.patch += change;
     ++r.patchedFiles;
   }
-  if (newEnds) r.gitNotes.push_back("core.autocrlf or eol gives Windows line ends to " + std::to_string(newEnds) + (newEnds == 1 ? " file" : " files") + " when git applies the patch");
-  if (!recodedFiles.empty()) {
+  for (auto& [ends, n] : newEnds)
+    if (ends != GitRules::Same)
+      r.gitNotes.push_back(endsNote(ends == GitRules::Windows, n));
+  for (auto& [why, files] : refusedFiles) {
     std::string which;
-    for (size_t i = 0; i < recodedFiles.size() && i < 3; ++i) which += (i ? ", " : "") + recodedFiles[i];
-    if (recodedFiles.size() > 3) which += " and " + std::to_string(recodedFiles.size() - 3) + " more";
-    r.gitNotes.push_back("not in the patch because of working-tree-encoding, git would refuse it: " + which);
+    for (size_t i = 0; i < files.size() && i < 3; ++i) which += (i ? ", " : "") + files[i];
+    if (files.size() > 3) which += " and " + std::to_string(files.size() - 3) + " more";
+    r.gitNotes.push_back("not in the patch because of " + why + ", git might refuse all of it: " + which);
   }
   for (int notes : {0, 1})
     for (auto& [name, w] : wrong) if (w.note() == (bool)notes) r.findings.push_back(w);
+  return r;
+}
+
+// Does this piece of a text, cut out as a name, mean the file at path? It could also be only the start of the name, or the name
+// without its ending.
+static bool mayMean(const std::string& piece, const std::string& path, const std::string& wanted, const Project& project) {
+  const std::string file = lastPart(path), other = lastPart(wanted);
+  const size_t hole = piece.find_first_of("{%$#");   // "Drop_{}.ogg"
+  std::string start = piece.substr(0, hole);
+  std::replace(start.begin(), start.end(), '\\', '/');
+  start = lastPart(start);
+  if (start.empty() || file.compare(0, start.size(), start) != 0 || other.compare(0, start.size(), start) == 0) return false;
+  if (start == file) {
+    // "sound/Hero.ogg" is another file when there is one.
+    std::string name = piece;
+    std::replace(name.begin(), name.end(), '\\', '/');
+    while (name.starts_with("./") || name.starts_with("../")) name.erase(0, name.find('/') + 1);
+    const bool same = name == path || path.ends_with("/" + name);
+    return same || !project.has(name);
+  }
+  if (start == file.substr(0, file.rfind('.')) || start == file.substr(0, file.find('.', 1))) return true;
+  auto inWord = [](char c) { return std::isalnum((unsigned char)c); };
+  return start.size() > 2 && (hole != std::string::npos || !inWord(start.back()) || !inWord(file[start.size()]));
+}
+
+NamedFiles namedInTexts(const std::string& root, const std::map<std::string, std::string>& files) {
+  NamedFiles r;
+  Project project;
+  std::string text, bytes;
+  std::vector<std::string> links;
+  const auto texts = walk(root, project, r.failed, &links);
+  for (auto& link : links) {
+    std::error_code ec;
+    const std::string to = lastPart(toUtf8(fs::read_symlink(forSystem(root + "/" + link), ec)));
+    for (auto& [file, wanted] : files) if (to == lastPart(file)) r.places.try_emplace(file, Place{link, 0});
+  }
+  for (auto& [path, size] : texts) {
+    std::ifstream f(forSystem(root + "/" + path), std::ios::binary);
+    if (!f) { r.failed.push_back(path); continue; }
+    if (size > kLargest) {
+      std::array<char, 4096> start{};
+      f.read(start.data(), start.size());
+      r.large += std::find(start.begin(), start.begin() + f.gcount(), '\0') == start.begin() + f.gcount();
+      continue;
+    }
+    if (!textOf(f, text, bytes) || ours(text)) continue;
+    // Most texts name none of them, and taking lines apart is slow.
+    std::vector<std::pair<const std::string*, const std::string*>> here;
+    for (auto& [file, wanted] : files) {
+      const std::string name = lastPart(file), other = lastPart(wanted);
+      const size_t differs = (size_t)(std::mismatch(name.begin(), name.end(), other.begin()).first - name.begin());
+      if (path != file && !r.places.count(file) && text.find(name.substr(0, differs + 1)) != std::string::npos) here.push_back({&file, &wanted});
+    }
+    if (here.empty()) continue;
+    const bool document = oneOf(endingOf(path), {"md", "markdown", "mdx", "mkd", "rst", "adoc"});
+    const Comments comments = commentsOf(path);
+    bool inBlock = false, open = false;
+    std::uint64_t number = 0;
+    for (size_t i = 0; i < text.size();) {
+      const size_t to = std::min(text.find('\n', i), text.size());
+      const std::string line = text.substr(i, to - i);
+      ++number;
+      // The whole name counts wherever it stands, with or without quotes.
+      const auto parts = commentParts(line, comments, open);
+      if (!document)
+        for (auto& [file, wanted] : here) {
+          const std::string name = lastPart(*file);
+          auto part = [](char c) { return std::isalnum((unsigned char)c) || c == '_' || c == '-' || c == '.' || (unsigned char)c > 127; };
+          for (size_t at = 0; !r.places.count(*file) && (at = line.find(name, at)) != std::string::npos; at += name.size()) {
+            size_t from = at, end = at + name.size();
+            if ((from && part(line[from - 1])) || (end < line.size() && part(line[end]) && !(line[end] == '.' && (end + 1 == line.size() || blank(line[end + 1]))))) continue;
+            if (std::any_of(parts.begin(), parts.end(), [&](auto& p) { return p.first <= at && at < p.second; })) continue;
+            while (from && at - from < kLongest && (part(line[from - 1]) || line[from - 1] == '/' || line[from - 1] == '\\')) --from;
+            if (mayMean(line.substr(from, end - from), *file, *wanted, project)) r.places.try_emplace(*file, Place{path, number});
+          }
+        }
+      for (auto& n : namesIn(line, path, inBlock)) {
+        if (n.why && std::string_view(n.why).starts_with("only in ")) continue;
+        for (auto& [file, wanted] : here)
+          if (mayMean(n.text, *file, *wanted, project)) r.places.try_emplace(*file, Place{path, number});
+      }
+      i = to + 1;
+    }
+  }
   return r;
 }
