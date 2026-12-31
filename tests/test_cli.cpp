@@ -1479,6 +1479,7 @@ int main(int argc, char** argv) {
     o = ask("open bell.wav", "--patch ../../other.patch");
     SEE(o, count(o.json, "\"in_patch\": true") == 1);
     fs::remove("Bell.wav");
+    CHECK(std::system("git config core.ignorecase true") == 0);   // as on Windows. The next machine with Linux tells the letters apart
     // Git LFS would take the picture under its old name and write its own small text under the new one. And what a new name brings under
     // .gitignore is missing from the next commit.
     for (const char* f : {"Big.PNG", "Pic.JPG", "Odd.JPG", "Map.TGA", "Low/Key.TGA", "Low/Lid.TGA"}) std::ofstream(f) << "content of " << f;
@@ -1491,6 +1492,9 @@ int main(int argc, char** argv) {
     o = ask("open Pic.jpg open Odd.jpg open Low/key.TGA open \"my pic.gif\"", "--patch ../../other.patch");
     SEE(o, stays("Pic.jpg", ".gitignore leaves out") && stays("Low/key.TGA", ".gitignore leaves out") && stays("my pic.gif", ".gitignore leaves out") && count(o.json, "\"in_patch\": true") == 1);
     for (const char* f : {"Big.PNG", "Pic.JPG", "Odd.JPG", "Map.TGA", "Low/Key.TGA", "Low/Lid.TGA", ".gitattributes", ".gitignore", "My pic.gif"}) fs::remove(f);
+#ifndef _WIN32
+    CHECK(std::system("git config core.ignorecase false") == 0);
+#endif
   }
   // Code is named in ways that no list of names shows, and so are files without an ending.
   std::ofstream("Tool.h") << "x";
