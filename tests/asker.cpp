@@ -24,6 +24,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/inotify.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/vfs.h>
@@ -623,6 +624,11 @@ static void act(const std::string& verb, const std::string& arg) {
   }
   else if (verb == "mail") ok = serveMail(arg.substr(0, arg.find('=')), arg.substr(arg.find('=') + 1));
   else if (verb == "inherit") ok = inherit(arg);
+  else if (verb == "mapped") {   // the name lies in a file that is mapped into memory
+    int fd = open(arg.c_str(), O_RDWR);
+    void* at = mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    ok = at != MAP_FAILED && open((const char*)at, O_RDONLY) >= 0;
+  }
   else if (verb == "mortal") {   // children that are killed while they ask
     for (int i = 0; i < 300; ++i) {
       pid_t p = fork();

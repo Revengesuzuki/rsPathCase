@@ -919,6 +919,7 @@ static void options() {
   CHECK(!parseOptions({"--time-limit", "3s", "x"}).error.empty());
   CHECK(!parseOptions({"--nope", "x"}).error.empty());
   CHECK(!parseOptions({"--root"}).error.empty());
+  CHECK(!parseOptions({"--json", "--", "cmd"}).error.empty() && parseOptions({"--json=--", "--", "cmd"}).json == "--");
   CHECK(parseOptions({"--help"}).help && parseOptions({"-h"}).help && parseOptions({"--version"}).version && !o.help && !o.version);
   CHECK(parseOptions({"cmd", "--strict"}).watch.command.size() == 2);
 }

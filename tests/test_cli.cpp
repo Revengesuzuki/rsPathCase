@@ -876,6 +876,11 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && count(o.json, kBad) == 2);
   SEE(o, has(o.program, "open Assets/Hero.png yes") && has(o.program, "open assets/TREE.png yes"));
   SEE(o, has(o.program, "literal x yes"));
+  // the real name must not get into a file of the user
+  std::ofstream("names.txt") << "Assets/Hero.png" << std::string(4081, '\0');
+  o = ask("mapped names.txt", "--keep-going");
+  SEE(o, o.code == 1 && has(o.program, "mapped names.txt no") && count(o.json, kBad) == 1);
+  fs::remove("names.txt");
   o = ask("thread .//Assets/./Hero.png at ./Assets/:.//Hero.png", "--keep-going");
   SEE(o, has(o.program, "at ./Assets/:.//Hero.png yes"));
   o = ask("open assets/./Hero.png open foo/../assets/Hero.png", "--keep-going");
