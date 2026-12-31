@@ -957,6 +957,63 @@ A script that uses none of our code but the tool itself, on 15 of the 19 games. 
 6 wrong places in 249 are more than 1 in 50, and 7 of 61 are fewer than 1 in 4. All six stand in one game, which went another way after its words were changed. So both limits are broken, and the feature is dropped.
 `--read` already finds what stands in a text. What it does not find is put together by the program, such as `drop_` and a number, and then there is no single place to correct.
 
+## A patch that renames files, 3.0.0: what git does with it
+
+Tried by hand before any code was written, with git 2.43 on Linux and 2.56.1 on GitHub's `windows-2025`, on a picture and a text whose names change only in one capital letter.
+
+| | Linux | Windows |
+|---|---|---|
+| `git apply` | renames | refuses: the new name "already exists in working directory" |
+| `git apply --index` | renames, in the index too | refuses, the same |
+| `git apply --cached` | renames in the index only | the same, and `git status` is clean after the commit |
+| both steps through a third name in one patch | refuses | refuses |
+| names from the subfolder of a repository, started there | does nothing and says that all is well | not tried |
+| names from the top of the repository, started in the subfolder | renames | renames with `--cached` |
+
+- So the names count from the top of the repository, and the command that we print is another one on Windows. There the file keeps its old letters on the disk. That harms nobody, because Windows opens it either way. What git
+  hands to a Linux machine is right.
+- `core.ignorecase=false` changes nothing on Windows.
+
+## A patch that renames files, 3.0.0: what we will measure
+
+Written before the code ran on any project.
+
+- Games: the 19 of the list `games`, run with `--keep-going --patch` and a time limit. Those that do not start here do not count, and we say how many.
+- As they are: a file that the run did not report must not be in a patch.
+- Renamed files: pictures, sounds, fonts, models and data files get another first letter on the disk, by a script that uses nothing of our code. The right answer is known then: the old name. Not one file may get another new name than that.
+- After `git apply` the same run has to report nothing but what the first one had said is not in the patch, and it has to find as many files as the game did before all this.
+- At least 9 in 10 of the reported files have to be in the patch. What is left out has to say why.
+- Harm: for half of the renamed files a new text of the project names them as they are on the disk now. Not one of those may be in the patch.
+- One wrong name, or one file in the patch that a text needs as it is, and the feature does not come out.
+
+## A patch that renames files, 3.0.0: what came out
+
+31 December 2026, with the code of that day, on an ARM machine with Linux 6.18, Python 3.13, pygame 2.6.1 or what the game asks for, and LÖVE 11.5.
+
+| | |
+|---|--:|
+| games that start here, of 19 | 14 |
+| files that the runs reported | 324 |
+| of these in the patch | 292 |
+| with another new name than the right one | 0 |
+| mismatches after `git apply`, apart from what the report had left out | 0 |
+| files that the game opened before and not afterwards | 0 |
+| files named by a new text, and in the patch all the same | 0 of 149 |
+| reported files that `--read` does not find | 61 |
+
+- As they are, the 14 games had no mismatch, so all patches were empty. In two of them the run met none of the renamed files.
+- 292 of 324 is 90.1 in 100. The rule wanted 90, so this was close.
+- All 32 files that stay out have a text with the name on the disk, mostly a word such as `"Explosive"` or `'Settings'` that means something else. Nobody can tell that from the text, so they stay out.
+- To count the opened files, a second program (strace) watched the game. Before that the files that the report had left out got their old names back by hand, because some games end at the first missing picture. The rule
+  did not say that. We noticed it in the first games and started again.
+- After a first full round we reviewed the code and found cases that no game had: `#include <hero.h>`, `import Hero`, names without quotes, links, and `--strict`, which makes a mismatch of every note. Now program code and
+  files without an ending never get a new name, the whole name counts wherever it stands in a text, and links count too. The table is from a second full round after that, and its numbers were the same.
+
+Random projects: 1,500 with odd names (quotes, tabs, line breaks, letters outside A to Z), subfolders, attributes and settings, through a build with address and undefined-behaviour checks. Git took every patch. All 3,273 files
+got exactly the asked name, the executable bit stayed, and line ends changed only where the report had said so.
+
+Not tried: games on Windows (there only our tests and one step of the workflow use `git apply --cached`), engines such as Godot and Unity, very large projects, and whether a game still works in the parts that the run did not reach.
+
 ## `--patch` on real projects, 2.0.0: what we will measure
 
 Written before the code ran on any project.
@@ -1005,12 +1062,50 @@ Decisions:
 
 ### Added after the measurement
 
-- The report says what the settings of git will do. We read `.git/config`, the settings of the user and of the machine, and every `.gitattributes`, and start no git. Not followed: `[include]`, `.git` that is a
-  file as in worktrees and submodules, `core.attributesFile`, and macros. We compared the warning with what `git apply` did in 252 combinations of setting, attribute, folder and line end. It was the same in all.
+- The report says what the settings of git will do. We read `.git/config`, the settings of the user and of the machine, and every `.gitattributes`, and start no git. We compared the warning with what `git apply` did in 252 combinations
+  of setting, attribute, folder and line end, and it was the same in all. The patterns in there were too simple, see the audit below.
 - `@assets/Hero.png` stands for `Hero.png` somewhere, because only the build tool knows the folder. `avares://` of Avalonia names a library and then the way.
 - `pack://` of WPF is left alone on purpose. WPF finds its resources in any case and runs on Windows only.
 - A `.txt` line counts as running text when a stretch between commas has four words or more and does not end like a file name. That turns the false alarm of the fourth group into a note where the line has such a stretch.
 - The findings on the 93 projects as they are stayed the same. With renamed files there are 31 more mismatches in 57 more lines, all behind aliases or in lists for pip, and all were corrected.
+
+## Linux on ARM, 2.1.0
+
+Written and tested on 31 December 2026 on an ARM machine (Cortex-A78, Linux 6.18, 4 KB pages) and on GitHub's `ubuntu-24.04-arm`.
+
+- What differs from x86: ARM never had the old calls such as `open`, `stat` and `rename`, a call has its number in `x8` and its arguments in `x0` to `x5`, and a program may keep a mark of its own in the top byte of a pointer.
+  Everything else in the watcher is the same.
+- All tests pass there, with notifications and with the slower way for old kernels, for programs with and without shared libraries. So do the steps of the workflow for Linux: Alpine 3.25, a disk that ignores
+  case, our own build, `tests/harmless.sh` and the action. The step with a running Gradle daemon is left out, because that machine has no Gradle.
+- 32-bit ARM programs: neither machine can start one. The test has a small program for it, which works in an emulator, but we have not seen the tool meet one.
+- Not tried: a Raspberry Pi itself, kernels with 16 or 64 KB pages, Asahi Linux, Android, and the lists of healthy projects apart from the games.
+
+A test counted on 300 short-lived programs to ask fast enough. On a slow machine some were killed before their first question, so it failed once on x86 with 270 questions. Now each asks at least once.
+
+## What the audit of `--patch` found, 2.0.0
+
+On 31 December 2026, before the release. It looked at the code that reads the settings of git, because the 252 combinations above were all made by hand. Now random ones ran against git 2.43 itself.
+
+| Compared with git | Cases | Different before | Different now |
+|---|--:|--:|--:|
+| attributes, with `git check-attr -a` | 6,000 repositories | not measured | 0 |
+| settings, with `git config --list` | 10,000 files, of which git accepts 4,364 | not measured | 0 |
+| the whole tool and then `git apply` | 400 projects | 87 | 0 |
+| the same with more seeds | 5,700 projects | not run | 0 |
+
+What was wrong, each with a test that failed before:
+
+- Git refused the whole patch because of a file behind a filter such as Git LFS, or behind an encoding given by a pattern with `[Cc]`, by a macro or by a name in quotes. Those files are left out now.
+- `src/*.txt` also counted for `src/deep/a.txt`, and `UTF8` without a hyphen for an encoding of its own. Names were left out that could have been in the patch.
+- `ident` rewrites `$Id$` when git writes the file. Such files are left out as well.
+- The warning about line ends was missing with `[include]`, `core.attributesFile`, in worktrees and submodules, with the old attribute `crlf`, and on Windows without `core.eol`, where git takes Windows ends. It came
+  for nothing with `core.autocrlf=input` next to `core.eol=crlf`.
+- When a file has some Windows ends and no line of the patch shows one, git turns them into Unix ends. Nothing warned of that.
+- An empty folder `.git` counted for a repository. Git passes it by.
+
+3,000 projects with junk in 20 files each, UTF-16 with odd bytes included, went through a build with address and undefined-behaviour checks: no error, git took every patch, only letters had changed. A pattern with 900 stars costs no time.
+
+Still not followed: `[includeIf]`, `config.worktree`, the variables `GIT_DIR` and `GIT_CONFIG_COUNT`, and a `.gitattributes` that is only in the index. On `windows-2025` only the tests ran, not the random projects.
 
 ## What the audits for 0.3.21 found
 

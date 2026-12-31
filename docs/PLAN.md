@@ -77,18 +77,18 @@ On `main` since 31 December 2026 as `rspathcase --read --patch FILE`, tested on 
 
 ## 3.0.0: a patch that renames files after a run
 
-Nothing of this is written yet.
+Written on 31 December 2026 as `rspathcase --patch FILE -- command`. It waits on the branch `rename-patch` until 2.0.0 and 2.1.0 are out and the number is free.
 
-`--patch` corrects names that stand in a text. Many do not. A program builds `drop_1.ogg` out of `drop_` and a number, and there is no line to correct. A run sees such names, and it sees something that no text shows: under
-which spelling the program really asks for each file. When it always asks for `drop_1.ogg` and the disk has `Drop_1.ogg`, renaming the file ends the matter. 3.0.0 writes that as a patch:
-`rspathcase --patch FILE -- command`, to be read and applied with `git apply`.
+`--patch` with `--read` corrects names that stand in a text. Many do not. A program builds `drop_1.ogg` out of `drop_` and a number, and there is no line to correct. A run sees such names, and it sees something that no text
+shows: under which spelling the program really asks for each file. When it always asks for `drop_1.ogg` and the disk has `Drop_1.ogg`, renaming the file ends the matter.
 
-- The tool still renames nothing itself.
-- A file goes in only when the run asked for it under one single spelling, no text of the project names it as it is on the disk, and nothing else has the new name. Otherwise the report says why it stays out.
-- Folders are riskier than files. They come last or not at all.
-- To try first: git needs its own kind of header for a rename, with names from the top of the repository, and it is said to have trouble with a rename that changes only the case on Windows and macOS. If that cannot be
-  solved, the patch is for Linux and the report says so.
-- To measure, with the rule written down before the first run: the games of our list with renamed files. After `git apply` the same run has to be quiet and ask for just as many files.
+- The tool itself renames nothing.
+- A file goes in only when the run asked for it under one single spelling, no text and no link of the project names it as it is on the disk, and nothing else has the new name. Otherwise the report says why it stays out.
+- Folders, program code and files without an ending stay out.
+- Git on Windows refuses such a rename in the folder itself, but does it in the index. So the report prints another command there.
+- `docs/NOTES.md` has the rule for the measurement, written before the code ran, and what came out.
+
+Still to do before a release: two clean audits in a row, the packages, the README in a clean place, and the action in the example repository.
 
 Two other ideas are dropped. The second was to show in which text the name of a run is written. A small trial on 15 games found the place of 7 in 61 names that `--read` misses, and 6 of 249 places were wrong. `docs/NOTES.md` has it.
 
@@ -98,13 +98,9 @@ It read about 36,500 texts with 5,556 names of files in them and found no mismat
 
 - The number 3.0.0 is taken by a release of 31 December 2026 that 0.3.21 replaced. It can only be used once that release and its tag are gone.
 
-## Linux on ARM, with a small number
+## 2.1.0: Linux on ARM
 
-A Raspberry Pi, an ARM server and GitHub's `ubuntu-24.04-arm` cannot run the tool today.
-
-- GitHub's machines with ARM are free for public repositories, so we can test it without owning one.
-- What differs: the numbers of the calls, no old calls such as `open` and `stat`, and how a program's registers are read and written.
-- It gets the same tests, the lists of healthy projects, and a file of its own on the release page.
+Written on 31 December 2026 and tested on GitHub's `ubuntu-24.04-arm`. It waits on a branch until 2.0.0 is out. `docs/NOTES.md` says what was tried and what was not.
 
 ## The job
 
