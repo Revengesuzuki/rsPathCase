@@ -1,5 +1,6 @@
 // Collects path requests and decides which of them are case mismatches.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -40,6 +41,9 @@ struct Finding {
   std::string note;         // empty for a mismatch, otherwise why it is harmless
   std::string link;         // the path that led there through a link
   bool second = false;      // made a new file next to one that differs only in case
+  bool renamed = false;     // the patch gives the file the asked name
+  std::string stays;        // or why it does not
+  std::string doubt;        // the note that --strict made a mismatch of
 };
 
 class Recorder {
@@ -74,6 +78,14 @@ class Recorder {
     return it != processes_.end() && it->second.requests > it->second.marked;
   }
   std::vector<Finding> findings();   // mismatches first, then notes
+  // The files that programs reached under their right names, and those that the run made. Relative to the root, and a folder on the
+  // way may be a link.
+  std::unordered_set<std::string> used() const {
+    std::unordered_set<std::string> all = started_;
+    for (auto& [id, p] : processes_) all.insert(p.used.begin(), p.used.end());
+    return all;
+  }
+  const std::unordered_set<std::string>& made() const { return new_; }
 
   std::uint64_t requests() const { return requests_; }
   std::uint64_t inRoot() const { return inRoot_; }
@@ -126,6 +138,8 @@ class Recorder {
   std::multimap<std::string, Entry*> twins_;   // by the old name
   std::unordered_map<int, Process> processes_;
   std::deque<std::pair<std::string, std::uint64_t>> made_;   // files the run made lately, and at which request
+  std::unordered_set<std::string> new_;   // every file that was not there before
+  std::unordered_set<std::string> started_;   // Windows: programs under the root that ran under their right names
   std::uint64_t requests_ = 0, inRoot_ = 0, ignored_ = 0;
   bool right_ = false, missing_ = false, waits_ = false;   // about the last request; the third: a later one may explain it
 };

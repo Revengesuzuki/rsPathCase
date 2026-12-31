@@ -1,6 +1,7 @@
 // Looks for wrong names in the text files of a project, without running anything. It only reads.
 #pragma once
 #include <cstdint>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -37,6 +38,20 @@ struct ReadResult {
   std::vector<std::string> gitNotes; // what git would do to the patch besides applying it
 };
 
+// Folders that other programs look after.
+bool skippedFolder(const std::string& name);
+// A name as git writes it in a patch.
+std::string quotedPath(const std::string& path);
+
+// Where a text names one of these files as it is on the disk now, or may do so. The files are given with the name that they would
+// get. Comments and running text do not count, tests do. A link that leads to a file and a file that is no text count as well, with line 0.
+struct NamedFiles {
+  std::map<std::string, Place> places;   // the first place for each file
+  std::uint64_t large = 0;
+  std::vector<std::string> failed;
+};
+NamedFiles namedInTexts(const std::string& root, const std::map<std::string, std::string>& files);
+
 // The first line of every patch we write. We know our own files by it.
 extern const std::string kPatchStart;
 
@@ -52,4 +67,5 @@ struct Name {
   static constexpr size_t kNowhere = (size_t)-1;   // we added these letters ourselves
 };
 // The strings of one line that may be paths. inBlock says whether a comment of several lines is open, and is kept up to date.
-std::vector<Name> namesIn(const std::string& line, const std::string& file, bool& inBlock);
+// With careful a doubtful comment is none.
+std::vector<Name> namesIn(const std::string& line, const std::string& file, bool& inBlock, bool careful = false);

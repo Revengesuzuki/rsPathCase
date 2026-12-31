@@ -8,11 +8,11 @@ It is for people who write games, apps or tests on Windows or macOS that also ha
 own command after the `--`:
 
 ```sh
-curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v2.0.0/rspathcase-2.0.0-linux-x86_64.tar.gz | tar xz
-rspathcase-2.0.0-linux-x86_64/rspathcase -- npm test
+curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.0.0/rspathcase-3.0.0-linux-x86_64.tar.gz | tar xz
+rspathcase-3.0.0-linux-x86_64/rspathcase -- npm test
 ```
 
-For Windows there is a zip on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
+For Linux on ARM and for Windows there are files on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
 
 ```console
 $ python3 game.py
@@ -45,7 +45,7 @@ mismatch  asked for  Save.dat
 rspathcase: 1 mismatch (7 requests under /home/me/game)
 ```
 
-It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem.
+It works on 64-bit Linux, where the open fails, and on 64-bit Windows, where it succeeds and hides the problem. Linux may also run on ARM, as on a Raspberry Pi with a 64-bit system.
 
 ## Look without running
 
@@ -92,6 +92,30 @@ also turn the line ends of these files into the kind you asked for, and the repo
 text file that git changes before it compares can make it refuse the whole patch. These are files with a `working-tree-encoding`, a filter such as Git LFS, or `$Id$` and the attribute
 `ident`. Names in there stay out, and the report names the files.
 
+## Or let it rename the files
+
+Some names stand in no text, because the program puts them together out of `drop_` and a number. Then there is no line to correct, but the run shows under which name the program wants each file.
+With `--patch` a run writes a patch that gives the files these names. Again you read it, and git applies it:
+
+```console
+$ rspathcase --keep-going --patch names.patch -- python3 rain.py
+
+mismatch  asked for  sounds/drop_1.ogg
+          on disk    sounds/Drop_1.ogg
+          openat by python3, 1 time
+rspathcase: 1 mismatch (7 requests under /home/me/rain)
+rspathcase: 1 file gets its new name in names.patch
+rspathcase: read it, then run in /home/me/rain: git apply -p1 --whitespace=nowarn names.patch
+$ git apply -p1 --whitespace=nowarn names.patch
+```
+
+A file stays as it is when anything speaks for its old name, and the report says what: the run asked for it under two names, a text or a link of the project names it as it is on the disk, or another file
+such as `Drop_1.ogg.import` belongs to it. A part of the name is enough, such as `"Drop_" + n`, `Drop_{n}.ogg` or `Drop_*`. Folders, program code and files without an ending are never renamed, and neither
+is a file when Git LFS or `.gitignore` treats the new name in another way. The run says nothing about parts of the program that it did not reach, so start the program again afterwards.
+
+On Windows `git apply` refuses to change only the case of a name. There the report prints `git apply --cached -p1 names.patch`, which needs a repository. It corrects the names in what you commit. The
+files on your own disk keep their letters, and Windows opens them either way.
+
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
 ## Get it
@@ -134,7 +158,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v2.0.0
+- uses: Revengesuzuki/rsPathCase@v3.0.0
   with:
     run: python3 game.py
 ```
@@ -146,12 +170,14 @@ machine needs a compiler; `ubuntu-24.04` and `windows-2025` have one.
 With `read: true` it also looks through your files, and the mark stands at the line with the wrong name. That needs no `run`:
 
 ```yaml
-- uses: Revengesuzuki/rsPathCase@v2.0.0
+- uses: Revengesuzuki/rsPathCase@v3.0.0
   with:
     read: true
 ```
 
 From 2.0.0 on, add `patch: names.patch` and the corrections are in that file after the step, for example for `actions/upload-artifact`.
+
+With `run` alone `patch` renames files.
 
 [rsPathCase-example](https://github.com/Revengesuzuki/rsPathCase-example) is a small game with two wrong names. Its workflow uses both ways, and its runs show what the
 report looks like.
@@ -199,7 +225,7 @@ no other project file in between. `--keep-going` reports the opens among these.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there. It also does when `/proc` is missing or shows the
   processes of another namespace, as after `unshare -p` without `--mount-proc`.
 
-There is no macOS version. We have not tried it on a Steam Deck, on ARM, on Linux systems other than Ubuntu 24.04 and
+There is no macOS version. We have not tried it on a Steam Deck, on a Raspberry Pi itself, on Windows for ARM, on Linux systems other than Ubuntu 24.04 and
 Alpine 3.25, or on any Windows but GitHub's `windows-2025` machine.
 
 ## What it changes for your program

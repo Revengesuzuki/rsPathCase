@@ -631,8 +631,18 @@ static void act(const std::string& verb, const std::string& arg) {
   }
   else if (verb == "mortal") {   // children that are killed while they ask
     for (int i = 0; i < 300; ++i) {
+      int asked[2];   // each one has asked at least once, however slow the machine is
+      if (pipe(asked)) _exit(98);
       pid_t p = fork();
-      while (!p) close(open(arg.c_str(), O_RDONLY));
+      if (!p) {
+        close(open(arg.c_str(), O_RDONLY));
+        if (write(asked[1], "x", 1) != 1) _exit(1);
+        for (;;) close(open(arg.c_str(), O_RDONLY));
+      }
+      char x;
+      close(asked[1]);
+      if (read(asked[0], &x, 1) != 1) _exit(98);
+      close(asked[0]);
       usleep(500 + i % 7 * 100);
       kill(p, SIGKILL);
       waitpid(p, nullptr, 0);

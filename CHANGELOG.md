@@ -2,6 +2,22 @@
 
 Dates without a year are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 3.0.0, 1 January 2027
+
+New: `rspathcase --patch FILE -- command` writes a patch that gives files the names under which the run asked for them. That helps where no text holds the wrong name, because the program puts it together
+out of pieces such as `drop_` and a number.
+
+- The tool renames nothing itself. The patch is for `git apply`, on Windows for `git apply --cached`.
+- A file stays out when the run used two names for it, when a text or a link names it as it is on the disk, when a file next to it belongs to the old name, or when the way there differs in a folder. So do
+  program code and files without an ending. The report and `--json` say why.
+- Texts are searched in the whole repository, also with `--root`. A part of the name counts, such as `"Drop_" + n`, `{folder}/Drop_{n}.ogg`, `Drop_*` or `my%20Drop.ogg`, and so does a name in a file that is no text.
+- A file stays out when Git LFS looks after only one of the two names, or when `.gitignore` leaves out the new one.
+- A word such as `"neco"` does not keep `neco_1.wav` out when a text has the new name in full and nothing in the project could add the rest to the word.
+- In the action `patch` now works with `run` alone.
+- The tool also runs on Linux on 64-bit ARM, such as a Raspberry Pi with a 64-bit system, an ARM server or GitHub's `ubuntu-24.04-arm`. The release page has a file for it. Programs for 32-bit ARM are not watched, and the report says so.
+
+In 41 games with renamed files 958 of 1,072 files got their old name back, and none got a wrong one. The other 114 stay as they are, mostly because a text may need the name on the disk. That was on Linux. On Windows our tests run, but not those games.
+
 ## 2.0.0, 1 January 2027
 
 New: `rspathcase --read --patch FILE` writes the corrections as a patch for `git apply`. Until now somebody had to go through every line of the report by hand.

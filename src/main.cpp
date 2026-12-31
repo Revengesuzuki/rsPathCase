@@ -5,6 +5,7 @@
 #include <string_view>
 #include <utility>
 
+#include "rename.hpp"
 #include "report.hpp"
 
 #ifdef _WIN32
@@ -103,25 +104,28 @@ static int run(const std::vector<std::string>& args) {
     if (!json) return fail("cannot write " + o.json);
   }
 
+  // The same goes for the patch.
+  const std::filesystem::path patch = toNative(o.patch);
+  if (!o.patch.empty()) {
+    const auto there = std::filesystem::symlink_status(patch, ec);
+    if (std::filesystem::is_symlink(there)) return fail(o.patch + " is a link, so --patch leaves it alone");
+    if (std::filesystem::is_directory(there)) return fail(o.patch + " is a folder");
+    if (std::filesystem::is_regular_file(there) && !isPatch(patch)) return fail(o.patch + " is there already and is no patch of ours, so --patch leaves it alone");
+  }
+  // The command for git runs in the root, and that may be another folder than ours.
+  std::string shown = o.patch;
+  if (!shown.empty() && !std::filesystem::equivalent(root, ".", ec)) shown = toUtf8(std::filesystem::absolute(patch, ec).lexically_normal());
+  if (shown.find(' ') != std::string::npos) shown = "\"" + shown + "\"";
+  auto writePatch = [&](const std::string& more, const std::string& changes) {
+    std::ofstream out(patch, std::ios::binary);
+    out << kPatchStart << " Read it, then run in the folder it was made for: git apply -p1 --whitespace=nowarn FILE\n" << more << "\n" << changes;
+    out.close();
+    return (bool)out;
+  };
+
   if (o.read) {
-    const std::filesystem::path patch = toNative(o.patch);
-    if (!o.patch.empty()) {
-      const auto there = std::filesystem::symlink_status(patch, ec);
-      if (std::filesystem::is_symlink(there)) return fail(o.patch + " is a link, so --patch leaves it alone");
-      if (std::filesystem::is_directory(there)) return fail(o.patch + " is a folder");
-      if (std::filesystem::is_regular_file(there) && !isPatch(patch)) return fail(o.patch + " is there already and is no patch of ours, so --patch leaves it alone");
-    }
     ReadResult read = readProject(disk.root(), o.ignore, !o.patch.empty());
-    if (!o.patch.empty()) {
-      std::ofstream out(patch, std::ios::binary);
-      out << kPatchStart << " Read it, then run in the folder it was made for: git apply -p1 --whitespace=nowarn FILE\n\n" << read.patch;
-      out.close();
-      if (!out) return fail("cannot write " + o.patch);
-    }
-    // The command for git runs in the root, and that may be another folder than ours.
-    std::string shown = o.patch;
-    if (!shown.empty() && !std::filesystem::equivalent(root, ".", ec)) shown = toUtf8(std::filesystem::absolute(patch, ec).lexically_normal());
-    if (shown.find(' ') != std::string::npos) shown = "\"" + shown + "\"";
+    if (!o.patch.empty() && !writePatch("", read.patch)) return fail("cannot write " + o.patch);
     std::fputs(asText(read, o.strict, shown).c_str(), stderr);
     if (o.github) {
       std::string page = asSummary(read, o.strict, !o.patch.empty());
@@ -156,9 +160,13 @@ static int run(const std::vector<std::string>& args) {
   if (!result.error.empty()) return fail(result.error);
 
   Report report = makeReport(o, disk, recorder, result);
+  if (!o.patch.empty()) {
+    report.patch = true;
+    if (!writePatch("On Windows git does this only in the index of a repository: git apply --cached -p1 FILE\n", renamePatch(report, disk, recorder))) return fail("cannot write " + o.patch);
+  }
   std::fflush(stdout);
   // The program may have left its last line open.
-  std::fputs(("\n" + asText(report)).c_str(), stderr);
+  std::fputs(("\n" + asText(report, shown)).c_str(), stderr);
   if (o.github) show(asAnnotations(report), asSummary(report));
   if (json.is_open()) {
     json << asJson(report);

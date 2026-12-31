@@ -54,7 +54,16 @@ std::string printable(const std::string& s) {
 
 static constexpr size_t kNotesShown = 5;
 
-std::string asText(const Report& r) {
+std::string endsNote(bool windows, std::uint64_t files) {
+  return std::string("core.autocrlf or eol gives ") + (windows ? "Windows" : "Unix") + " line ends to " + plural(files, "file", "files") + " when git applies the patch";
+}
+
+static std::string renamed(const Report& r, const std::string& where) {
+  if (!r.renamed) return "there is no new name for a file in " + where;
+  return plural(r.renamed, "file gets its", "files get their") + " new name in " + where;
+}
+
+std::string asText(const Report& r, const std::string& patchFile) {
   std::string s;
   size_t bad = 0, notes = 0;
   bool missed = false;   // something the program did not get
@@ -69,6 +78,7 @@ std::string asText(const Report& r) {
     if (!f.link.empty()) s += "          through a link, as " + printable(f.link) + "\n";
     if (!f.note.empty()) s += "          " + f.note + "\n";
     if (f.second) s += "          on Linux this makes a second file\n";
+    if (r.patch && !f.stays.empty()) s += "          not in the patch, " + printable(f.stays) + "\n";
   }
   if (notes > kNotesShown)
     s += "          and " + plural(notes - kNotesShown, "more note", "more notes") + ", --json lists all\n";
@@ -80,6 +90,15 @@ std::string asText(const Report& r) {
   if (r.timedOut) s += "rspathcase: stopped the program after " + plural(r.timeLimit, "second", "seconds") + "\n";
   for (auto& why : r.incomplete) s += "rspathcase: incomplete run, " + printable(why) + "\n";
   for (auto& hint : r.hints) s += "rspathcase: " + printable(hint) + "\n";
+  if (r.patch) {
+    s += "rspathcase: " + renamed(r, printable(patchFile)) + "\n";
+    for (auto& note : r.gitNotes) s += "rspathcase: " + printable(note) + "\n";
+#ifdef _WIN32
+    if (r.renamed) s += "rspathcase: read it, then run in " + printable(r.root) + " and commit: git apply --cached -p1 " + printable(patchFile) + "\n";
+#else
+    if (r.renamed) s += "rspathcase: read it, then run in " + printable(r.root) + ": git apply -p1 --whitespace=nowarn " + printable(patchFile) + "\n";
+#endif
+  }
 #ifndef _WIN32   // Windows opens the file anyway, nothing stays hidden
   if (missed && !r.keepGoing)
     s += "rspathcase: the program may have stopped asking after this, --keep-going shows more\n";
@@ -122,8 +141,10 @@ std::string asJson(const Report& r) {
                   ",\n  \"requests_ignored\": " + std::to_string(r.ignored) +
                   ",\n  \"time_limit_reached\": " + b(r.timedOut) + ",\n  \"incomplete\": [";
   for (size_t i = 0; i < r.incomplete.size(); ++i) s += (i ? ", " : "") + quote(r.incomplete[i]);
+  std::vector<std::string> hints = r.hints;
+  hints.insert(hints.end(), r.gitNotes.begin(), r.gitNotes.end());
   s += "],\n  \"hints\": [";
-  for (size_t i = 0; i < r.hints.size(); ++i) s += (i ? ", " : "") + quote(r.hints[i]);
+  for (size_t i = 0; i < hints.size(); ++i) s += (i ? ", " : "") + quote(hints[i]);
   s += "],\n  \"findings\": [";
   for (size_t i = 0; i < r.findings.size(); ++i) {
     const Finding& f = r.findings[i];
@@ -134,6 +155,8 @@ std::string asJson(const Report& r) {
     if (!f.note.empty()) s += ", \"why\": " + quote(f.note);
     if (!f.link.empty()) s += ", \"link\": " + quote(f.link);
     if (f.second) s += ", \"second_file\": true";
+    if (r.patch && f.note.empty()) s += std::string(", \"in_patch\": ") + b(f.renamed);
+    if (r.patch && !f.stays.empty()) s += ", \"left_out\": " + quote(f.stays);
     s += "}";
   }
   s += r.findings.empty() ? "]\n}\n" : "\n  ]\n}\n";
@@ -195,6 +218,8 @@ std::string asSummary(const Report& r) {
   if (r.timedOut) s += "\nThe program was stopped after " + plural(r.timeLimit, "second", "seconds") + ".\n";
   for (auto& why : r.incomplete) s += "\nIncomplete run: " + code(why, false) + "\n";
   for (auto& hint : r.hints) s += "\nNot checked: " + code(hint, false) + "\n";
+  if (r.patch) s += "\nPatch: " + renamed(r, "it") + ".\n";
+  for (auto& note : r.gitNotes) s += "\nPatch: " + code(note, false) + "\n";
   return s + "\n";
 }
 

@@ -28,6 +28,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME cli_ptrace
     COMMAND test_cli $<TARGET_FILE:rspathcase> $<TARGET_FILE:asker> ${CMAKE_CURRENT_BINARY_DIR}/work_ptrace old)
   set_tests_properties(cli_ptrace PROPERTIES TIMEOUT 300)
-  # The bytes that go into Windows programs still match their source.
-  add_test(NAME filter COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/filter.sh --check)
+  # The bytes that go into Windows programs still match their source. Only an assembler for x86 can tell.
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    add_test(NAME filter COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/filter.sh --check)
+  endif()
 endif()

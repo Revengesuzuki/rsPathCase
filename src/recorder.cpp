@@ -1,6 +1,7 @@
 #include "recorder.hpp"
 
 #include <algorithm>
+#include <utility>
 
 // How many later requests of the same process may still explain a miss.
 static constexpr std::uint64_t kSearchWindow = 200;
@@ -321,11 +322,15 @@ std::string Recorder::judge(Request& r) {
   while (!made_.empty() && requests_ - made_.front().second > kProbeWindow) made_.pop_front();
   if (covered && r.creates && s.kind != Spelling::CaseOnly) {
     made_.push_back({disk_.shorten(r.path), requests_});
+    if (!good) new_.insert(made_.back().first);
     if (!good || p.keepsNames) wasFree(r.process, made_.back().first);   // another process of theirs may have been faster
   }
 
   if (good) {
-    if (r.starts) return "";
+    if (r.starts) {
+      if (covered) started_.insert(disk_.shorten(r.path));
+      return "";
+    }
     if (covered) {
       p.last = disk_.shorten(r.path);
       p.lastAt = p.requests;
@@ -488,7 +493,7 @@ std::vector<Finding> Recorder::findings() {
       else if (everyLetterTurned(f.asked, f.real) && everyone([&](auto& p) { return p.folders.count(f.real) > 0; }))
         f.note = "only checked, with every letter turned, and the program uses the folder's real name";
     }
-    if (strict_) f.note.clear();
+    if (strict_) f.doubt = std::exchange(f.note, "");
     if (!f.note.empty()) f.second = false;
     out.push_back(std::move(f));
   }

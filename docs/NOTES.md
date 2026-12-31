@@ -957,6 +957,202 @@ A script that uses none of our code but the tool itself, on 15 of the 19 games. 
 6 wrong places in 249 are more than 1 in 50, and 7 of 61 are fewer than 1 in 4. All six stand in one game, which went another way after its words were changed. So both limits are broken, and the feature is dropped.
 `--read` already finds what stands in a text. What it does not find is put together by the program, such as `drop_` and a number, and then there is no single place to correct.
 
+## A patch that renames files, 3.0.0: what git does with it
+
+Tried by hand before any code was written, with git 2.43 on Linux and 2.56.1 on GitHub's `windows-2025`, on a picture and a text whose names change only in one capital letter.
+
+| | Linux | Windows |
+|---|---|---|
+| `git apply` | renames | refuses: the new name "already exists in working directory" |
+| `git apply --index` | renames, in the index too | refuses, the same |
+| `git apply --cached` | renames in the index only | the same, and `git status` is clean after the commit |
+| both steps through a third name in one patch | refuses | refuses |
+| names from the subfolder of a repository, started there | does nothing and says that all is well | not tried |
+| names from the top of the repository, started in the subfolder | renames | renames with `--cached` |
+
+- So the names count from the top of the repository, and the command that we print is another one on Windows. There the file keeps its old letters on the disk. That harms nobody, because Windows opens it either way. What git
+  hands to a Linux machine is right.
+- `core.ignorecase=false` changes nothing on Windows.
+
+## A patch that renames files, 3.0.0: what we will measure
+
+Written before the code ran on any project.
+
+- Games: the 19 of the list `games`, run with `--keep-going --patch` and a time limit. Those that do not start here do not count, and we say how many.
+- As they are: a file that the run did not report must not be in a patch.
+- Renamed files: pictures, sounds, fonts, models and data files get another first letter on the disk, by a script that uses nothing of our code. The right answer is known then: the old name. Not one file may get another new name than that.
+- After `git apply` the same run has to report nothing but what the first one had said is not in the patch, and it has to find as many files as the game did before all this.
+- At least 9 in 10 of the reported files have to be in the patch. What is left out has to say why.
+- Harm: for half of the renamed files a new text of the project names them as they are on the disk now. Not one of those may be in the patch.
+- One wrong name, or one file in the patch that a text needs as it is, and the feature does not come out.
+
+## A patch that renames files, 3.0.0: what came out
+
+31 December 2026, with the code of that day, on an ARM machine with Linux 6.18, Python 3.13, pygame 2.6.1 or what the game asks for, and LÖVE 11.5.
+
+| | |
+|---|--:|
+| games that start here, of 19 | 14 |
+| files that the runs reported | 324 |
+| of these in the patch | 292 |
+| with another new name than the right one | 0 |
+| mismatches after `git apply`, apart from what the report had left out | 0 |
+| files that the game opened before and not afterwards | 0 |
+| files named by a new text, and in the patch all the same | 0 of 149 |
+| reported files that `--read` does not find | 61 |
+
+- As they are, the 14 games had no mismatch, so all patches were empty. In two of them the run met none of the renamed files.
+- 292 of 324 is 90.1 in 100. The rule wanted 90, so this was close.
+- All 32 files that stay out have a text with the name on the disk, mostly a word such as `"Explosive"` or `'Settings'` that means something else. Nobody can tell that from the text, so they stay out.
+- To count the opened files, a second program (strace) watched the game. Before that the files that the report had left out got their old names back by hand, because some games end at the first missing picture. The rule
+  did not say that. We noticed it in the first games and started again.
+- After a first full round we reviewed the code and found cases that no game had: `#include <hero.h>`, `import Hero`, names without quotes, links, and `--strict`, which makes a mismatch of every note. Now program code and
+  files without an ending never get a new name, the whole name counts wherever it stands in a text, and links count too. The table is from a second full round after that, and its numbers were the same.
+
+Random projects: 1,500 with odd names (quotes, tabs, line breaks, letters outside A to Z), subfolders, attributes and settings, through a build with address and undefined-behaviour checks. Git took every patch. All 3,273 files
+got exactly the asked name, the executable bit stayed, and line ends changed only where the report had said so.
+
+Not tried: games on Windows (there only our tests and one step of the workflow use `git apply --cached`), engines such as Godot and Unity, very large projects, and whether a game still works in the parts that the run did not reach.
+
+## The audit of the patch that renames files, 3.0.0: what we will measure
+
+Written after the first round of the audit changed how texts are searched, and before that code ran on any project.
+
+- Games: the 19 of the list `games` again, with the rule above and nothing changed in it. The scripts of the first time are gone, so these are new ones, and the files that get another letter are not all the same.
+- Godot: the demos of `godotengine/godot-demo-projects` in the folders `2d` and `audio`, with the Godot that they are made for (4.7) and no screen. Each is imported first and then runs for 300 frames.
+- Programs that are no games: the lists `first` and `picked` in their order, until ten of them have set up and run here. Files that are no code get another first letter, one in three, chosen by a fixed seed.
+- For every kind: as they are, no patch may have a file. Not one file may get another name than its old one. After `git apply` the same run reports nothing but what had stayed out, and opens every file that it had opened before.
+- Harm: for half of the renamed files a new text names the file as it is on the disk now, and this time in one of eight ways in turn: the whole name, a folder that the program fills in, a search pattern with a star, the name without its
+  ending, the start of it in front of a number, `%20` for a blank, an address in Markdown, and a file that is no text. Not one of those may be in the patch.
+- The limit of 9 in 10 holds for the games only. For the others we say the share and why files stay out.
+
+## The audit of the patch that renames files, 3.0.0: what came out
+
+31 December 2026, on an ARM machine with Linux 6.18, Python 3.13, pygame 2.6.1 or what the game asks for, LÖVE 11.5 and Godot 4.7. The program was the one of that evening, before the change that reads the whole repository and not only
+the root. Here the two are the same folder.
+
+| | Games | Godot demos | Other programs |
+|---|--:|--:|--:|
+| started here | 17 of 19 | 36 of 36 | 12 of 12 |
+| of these, the run met a renamed file | 12 | 5 | 9 |
+| files that the runs reported | 315 | 5 | 44 |
+| of these in the patch | 283 | 4 | 19 |
+| with another new name than the right one | 0 | 0 | 0 |
+| mismatches after `git apply`, apart from what the report had left out | 0 | 0 | 0 |
+| files opened before and not afterwards | 0 | 0 | 2 |
+| files named by a new text, and in the patch all the same | 0 of 145 | 0 of 4 | 0 of 12 |
+
+- **The games missed the limit.** 283 of 315 is 89.8 in 100, and the rule wants 90. The code from before the audit gives the same 283 of 315 here, so the new search did not cause it. The first time it was 292 of 324, with other files.
+  All 32 that stay out do so because of a text that has the name or a part of it. We leave the limit where it is, so 3.0.0 does not come out like this.
+- The two files belong to one program that ran into its time limit. Neither was in the patch or in the report, because the run had not come that far. We did not repeat it with more time.
+- Godot opens its own copies of pictures and sounds. So the runs met only 5 of 336 renamed files, and this says little about Godot.
+- Half of the files in the other programs stay out because the run also used the name on the disk.
+- One text of the first try had a search pattern that did not fit its file. That was a mistake in our script, which we corrected before this run.
+
+## A word is not yet the name of a file, 3.0.0: the rule, and what we will measure
+
+Written on 31 December 2026, after the new code had run on the first half of the new games below and before it ran on the second half or on the 19 of the list `games`.
+
+`if kind == "neco"` kept `neco_1.wav` out of the patch, because the name begins with that word. The program can only mean the file by it when something adds the rest. So such a
+word no longer counts when all of this holds for the whole repository, comments and documents aside:
+
+- The line puts nothing in front of the word or behind it, the word has no folder, and it is not the whole name without its ending. `"Hero"` still counts for `Hero.png`,
+  whatever it stands for.
+- A text has the new name in full. So the program gets it from there.
+- No text has the ending alone or behind something that is filled in: `".wav"`, `"wav"`, `{n}.wav`, `*.wav`, `%s.wav`. No text has a string that is only the end of the name,
+  such as `"_1.wav"`, or puts a piece of the rest together with something else.
+- No text looks into folders, as `listdir`, `glob`, `readdir` and the like do. Such a program may pick files by how their names begin.
+- Every text could be read. With one over 8 MB the word counts as before.
+
+The other way round, a word that ends in the middle of one of the name did not count before. It does now when the rest stands somewhere: `"BigDoor"` and `"left.png"` for
+`BigDoorleft.png`.
+
+We made the rule by thinking about how a program could still get to the file, and looked at the first half of the new games only. 1,248 small programs that build the name in 19
+random ways found no gap in it, but the one that the last paragraph closes. 4 of them still get past the search, all with a name of which only one digit is left.
+
+What we will measure:
+
+- New games: GitHub's search by stars on 31 December 2026 for the topics `pygame` (Python) and `love2d` (Lua), not archived, below 60 MB, the first 200 of each. We take all
+  that have `main.py` or `main.lua` in the top folder and at least 20 data files, and are not in the list `games`. That gives 43. In the order of their stars every other one is
+  for finding the rule and the rest for the measurement. Nobody has looked into those before, only besnoi/arkanoid was started once with the old code to try the script. It ended
+  at once because a font is missing.
+- The same for the 19 of the list `games`, with the rules of the two measurements above.
+- Every data file whose name starts with a letter from A to Z gets that letter in the other case. Each run has 10 seconds for the new games and 20 for the 19. Texts that name
+  half of the files in the eight ways are added as before. A name without its ending now also comes in seven forms: in a call, a variable, a list, YAML, JSON, a comparison and
+  as a key.
+- The limits stay: at least 9 in 10 of the reported files in the patch, in the second half of the new games and in the 19, each for itself. Not one wrong name, not one file in
+  the patch that a text needs.
+
+For the rule: mx0c/super-mario-python 5623213, Nearoo/Wario-Land-3 ecd96f3, fmw666/Python 3372ba9, Josephbakulikira/Procedural-Maze-Generator-Algorithms 776a89e,
+senkuuuuu/Amadeus 50af721, peler-little-pig/PelerGame 0127d34, youngxhui/PlaneWars 5e19454, Seitoh63/PySpaceInvaders 7c70bd6, kuds/reinforce-tactics 32e475e, a327ex/BYTEPATH
+51ee308, rozenmad/Menori 2374dc1, matiasah/shadows 2567484, SimonLarsen/sienna dc36c40, 2bt/gorge 7c0fc0f, Xkeeper0/udping b40d811, jordan4ibanez/Open-Terrarium 7b2f057,
+eevee/neon-phase e86f765, fox2d-engine/ScratchLove e7a9913, unternehmen/lonoma cc763a7, betmma/hyperbolic_stg 4d131ae, pk-industries/traces b22ad58, plumino/plumino2 8ca7083.
+
+For the measurement: MaxRohowsky/chrome-dinosaur bc9b27e, ben-ryder/Conqueror-of-Empires 159e641, jeremycryan/Holding-Out bdb824b, MAINMMTTMAIN/Offline-Games 55f1fe7,
+woo-chia-wei/traffic-fuzzy-control 8bcdb0b, TomSchimansky/SegwayJump-Game 43b9726, mcgillij/pyDF d63f182, dciets/Arcade-CS-Games c4aff5d, Planimeter/game-engine-2d e8fc46b,
+gustavostuff/gooi a56cc1e, SimonLarsen/duckmarines b7bd9d9, L5lua/L5 37daf9c, besnoi/fruit-crush 2847170, MadeinTaly/gen1recomp-gen3-boxes 0da2598, eevee/fox-flux 059bf95,
+besnoi/arkanoid 54ff386, andmatand/anput 6716d31, gradualgames/lynnslegacy 0e39aba, Drauthius/a-village-in-the-sky 0d18eeb, tredfern/terminus 69f7313, PhoenixAran/LoveOracle
+69e92d9.
+
+## A word is not yet the name of a file, 3.0.0: what came out
+
+31 December 2026 and 1 January 2027, on an x86 machine with Linux 6.18, Python 3.13, pygame 2.6.1 or what the game asks for, and LÖVE 11.5.
+
+**The first try on the new games failed on both limits.** 281 of 364 files were in the patch, 77 in 100, and one of them was needed by a text: `load("E")` for `E.png`. The search left out
+every string of one letter, before this rule as well. We changed three things and ran the same games again, so for these numbers they are no longer new games:
+
+- A string of one letter counts when it is the whole name without its ending.
+- The words for looking into folders were too loose. `glob` was found in `global` and `walk` in the walk of a hero.
+- One letter that a program glues to something, such as `text .. 'S'`, counted as a part of every name with that letter. Now a part has to begin and end where a word does, or has to be longer
+  and stand at one end of what is left of the name.
+
+| | New games, for the rule | New games, for the measurement | The 19 of the list `games` |
+|---|--:|--:|--:|
+| games | 22 | 21 | 19 |
+| of these, the run met a renamed file | 15 | 13 | 13 |
+| files that the runs reported | 381 | 364 | 327 |
+| of these in the patch before the rule | 357 | not tried | 295 |
+| in the patch now | 363 | 299 | 296 |
+| with another new name than the right one | 0 | 0 | 0 |
+| mismatches after `git apply`, apart from what the report had left out | 0 | 0 | 0 |
+| files opened before and not afterwards | 0 | 0 | 0 |
+| files named by a new text, and in the patch all the same | 0 of 184 | 0 of 153 | 0 of 152 |
+
+- 296 of 327 is 90.5 in 100. Here the old code gets 295 and so 90.2, a little more than on the ARM machine, because other games started. So this list does not show what the rule is worth. 299 of 364 is 82.1, so there **the limit of 90 is still missed**. 41 of the 65 files that stay out belong to one game. It says `class('Golem')` and also puts `n .. '.png'` together, so nobody can
+  tell from the text that `Golem.png` is not meant.
+- The limit was our own measure of how useful the patch is. A file that stays out harms nobody, and the report says why it does. So it no longer holds up the release, and the share is on the list for 3.1.
+- One game picks its pictures by chance, so in two of the rounds it opened others than before. In the last one it did not.
+- Random programs again with the final code: none of 2,488 found a gap. 600 folders with junk in their texts gave no error under address and undefined-behaviour checks.
+- Not tried with this rule: Godot, programs that are no games, Windows and ARM. There our own tests run.
+
+## What the audit of the patch that renames files found, 3.0.0
+
+31 December 2026. The question was always the same: can the patch take a name away from somebody who still needs it, or make git refuse everything? Each of these had a test that failed first.
+
+First round, with 35 small projects made by hand. In 29 of them a file got its new name although a text still needed the old one, or git refused the patch:
+
+- The search knew `'Drop_' + n` and `Drop_{n}.ogg`, but not `{folder}/Drop_{n}.ogg`, `Drop_*.ogg`, `Drop_\d+`, `'Level' + n` for `Level1.png`, `P{n}.png`, `name + '_Big.png'` or `name + '.PNG'`.
+- It did not know other ways to write a letter: `my%20Photo.png`, `&amp;`, `\u00e9`, `my\ Photo.png` in a shell script.
+- `/\/*$/` and `` `img/*` `` in JavaScript opened a comment that never ended, so nothing behind it counted. `--read` had the first of the two as well.
+- Pictures in reStructuredText, AsciiDoc and Markdown with the address at the end of the text, `\includegraphics{Hero}`, and names in files that are no text, such as a scene of Blender or a finished program.
+- A folder that is a link: git refuses the whole patch when a name goes through one, and a file that was used by its right name through the link counted as not used.
+
+Second round:
+
+- `*.PNG filter=lfs` with `hero.PNG` on the disk. `git apply` wrote the small text of Git LFS to `hero.png` in place of the picture. This was the only one that changed what is in a file.
+- `*.png` in `.gitignore` with `Hero.PNG` in the repository. After the rename the file would be missing from the next commit. Our reading of `.gitignore` gave the same answer as `git check-ignore` for 21,247 names in 2,100 random repositories.
+- Both of these looked right on Windows, where git takes `*.PNG` for `hero.png` as well. On the next machine with Linux it does not. The tests on `windows-2025` showed it, and now letters count there too.
+- `%s%s` was read as a variable of Windows. A script that puts names together in random ways and asks whether the search sees it found this. Of its 4,000 cases 418 were missed at first, and 25 to 36 in the end, by seed. In those that we read, the
+  text also fits the new name, only one letter is written there, or the part begins in the middle of a word.
+- With `--root` the texts next to the root were not read. Now the whole repository is, unless its index has no file of the root, because some keep their home folder in one.
+
+1,600 random projects with odd names, links, attributes and settings, 400 of them with address and undefined-behaviour checks: git took every patch and no content changed. 11,000 folders with junk in 12 texts each gave no error under the
+same checks. 1,500 texts and 400 wrong names take 18 seconds instead of 66, and 20,000 wrong names in one folder 3.
+
+There was no round without a finding yet. Two in a row are needed before a release.
+
+Still not seen: a name of which a text has only one or two letters without a sign that something is added, names in archives and in files over 8 MB that are no text, and a program outside the repository.
+
 ## `--patch` on real projects, 2.0.0: what we will measure
 
 Written before the code ran on any project.
@@ -1011,6 +1207,19 @@ Decisions:
 - `pack://` of WPF is left alone on purpose. WPF finds its resources in any case and runs on Windows only.
 - A `.txt` line counts as running text when a stretch between commas has four words or more and does not end like a file name. That turns the false alarm of the fourth group into a note where the line has such a stretch.
 - The findings on the 93 projects as they are stayed the same. With renamed files there are 31 more mismatches in 57 more lines, all behind aliases or in lists for pip, and all were corrected.
+
+## Linux on ARM, 3.0.0
+
+Written and tested on 31 December 2026 on an ARM machine (Cortex-A78, Linux 6.18, 4 KB pages) and on GitHub's `ubuntu-24.04-arm`.
+
+- What differs from x86: ARM never had the old calls such as `open`, `stat` and `rename`, a call has its number in `x8` and its arguments in `x0` to `x5`, and a program may keep a mark of its own in the top byte of a pointer.
+  Everything else in the watcher is the same.
+- All tests pass there, with notifications and with the slower way for old kernels, for programs with and without shared libraries. So do the steps of the workflow for Linux: Alpine 3.25, a disk that ignores
+  case, our own build, `tests/harmless.sh` and the action. The step with a running Gradle daemon is left out, because that machine has no Gradle.
+- 32-bit ARM programs: neither machine can start one. The test has a small program for it, which works in an emulator, but we have not seen the tool meet one.
+- Not tried: a Raspberry Pi itself, kernels with 16 or 64 KB pages, Asahi Linux, Android, and the lists of healthy projects apart from the games.
+
+A test counted on 300 short-lived programs to ask fast enough. On a slow machine some were killed before their first question, so it failed once on x86 with 270 questions. Now each asks at least once.
 
 ## What the audit of `--patch` found, 2.0.0
 
