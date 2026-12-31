@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <string_view>
 #include <utility>
 
 #include "report.hpp"
@@ -56,6 +57,15 @@ static std::pair<std::filesystem::path, std::filesystem::path> projectFolder(con
 #endif
 }
 
+// Whoever forgets the file in "--json ./game --level 2" must not lose the game. So we replace nothing but a report of ours.
+static bool mayReplace(const std::filesystem::path& file) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(file, ec) || !std::filesystem::file_size(file, ec)) return true;
+  constexpr std::string_view kStart = "{\n  \"version\": ";
+  std::string start(kStart.size(), '\0');
+  return std::ifstream(file, std::ios::binary).read(start.data(), (std::streamsize)start.size()) && start == kStart;
+}
+
 static int run(const std::vector<std::string>& args) {
   Options o = parseOptions(args);
   if (o.help) { std::fputs(kUsage, stdout); return 0; }
@@ -75,6 +85,7 @@ static int run(const std::vector<std::string>& args) {
   // Open it now, so a bad path is reported before a long run.
   std::ofstream json;
   if (!o.json.empty()) {
+    if (!mayReplace(toNative(o.json))) return fail(o.json + " is there already and is no report, so --json leaves it alone");
     json.open(toNative(o.json), std::ios::binary);
     if (!json) return fail("cannot write " + o.json);
   }

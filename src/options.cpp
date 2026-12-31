@@ -15,7 +15,7 @@ const char* const kUsage =
     "  --ignore PATTERN   skip requested paths that match, written as in the\n"
     "                     report, * and ? allowed\n"
     "  --strict           count notes as mismatches\n"
-    "  --json FILE        also write the report as JSON\n"
+    "  --json FILE        also write the report as JSON, replaces only an older one\n"
     "  --github           mark mismatches in a GitHub Actions run and its summary\n"
     "  --version, --help\n"
     "\n"
