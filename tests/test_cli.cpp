@@ -1461,12 +1461,55 @@ int main(int argc, char** argv) {
   SEE(o, stays("hero.png", "levels.json:2 may need") && stays("tree.png", "the run also used") && stays("fish.png", "Fish.png.meta belongs"));
   SEE(o, stays("two.ogg", "the run asked for it under more") && stays("low/x.csv", "the name of a folder"));
   SEE(o, stays("new.txt", "the run makes this file itself"));
+  if (git) {
+    // The root is only a part of the repository, and the program lies next to it.
+    std::ofstream("Bell.wav") << "x";
+    std::ofstream("../ring.py") << "\nplay('sub/Bell.wav')\n";
+    o = ask("open bell.wav", "--patch ../../other.patch");
+    SEE(o, stays("bell.wav", "../ring.py:2 may need"));
+    // Some keep their whole home folder in a repository, which knows nothing of the project in there.
+    CHECK(std::system("git add ../ring.py") == 0);
+    o = ask("open bell.wav", "--patch ../../other.patch");
+    SEE(o, count(o.json, "\"in_patch\": true") == 1);
+    CHECK(std::system("git add Hero.png") == 0);
+    o = ask("open bell.wav", "--patch ../../other.patch");
+    SEE(o, stays("bell.wav", "../ring.py:2 may need"));
+    CHECK(std::system("git rm -q --cached Hero.png ../ring.py") == 0);
+    fs::remove("../ring.py");
+    o = ask("open bell.wav", "--patch ../../other.patch");
+    SEE(o, count(o.json, "\"in_patch\": true") == 1);
+    fs::remove("Bell.wav");
+    // Git LFS would take the picture under its old name and write its own small text under the new one. And what a new name brings under
+    // .gitignore is missing from the next commit.
+    for (const char* f : {"Big.PNG", "Pic.JPG", "Odd.JPG", "Map.TGA", "Low/Key.TGA", "Low/Lid.TGA"}) std::ofstream(f) << "content of " << f;
+    std::ofstream(".gitattributes") << "*.PNG filter=lfs\n";
+    std::ofstream(".gitignore") << "# *.tga\n*.jpg\n!Odd.jpg\n*.JPG\n/map.tga\nLow/k*.tga\nlid.tga/\n";
+    o = ask("open Big.png open Pic.jpg open map.tga open Low/key.tga open Low/lid.TGA", "--patch ../../other.patch");
+    SEE(o, stays("Big.png", "Git LFS looks after only one") && !stays("Pic.jpg", ".gitignore") && stays("map.tga", ".gitignore leaves out") && stays("Low/key.tga", ".gitignore leaves out") && count(o.json, "\"in_patch\": true") == 2);
+    std::ofstream(".gitignore") << "*.jpg\n!Odd.jpg\nLow/key.*\nmy pic.*   \n";
+    std::ofstream("My pic.gif") << "x";
+    o = ask("open Pic.jpg open Odd.jpg open Low/key.TGA open \"my pic.gif\"", "--patch ../../other.patch");
+    SEE(o, stays("Pic.jpg", ".gitignore leaves out") && stays("Low/key.TGA", ".gitignore leaves out") && stays("my pic.gif", ".gitignore leaves out") && count(o.json, "\"in_patch\": true") == 1);
+    for (const char* f : {"Big.PNG", "Pic.JPG", "Odd.JPG", "Map.TGA", "Low/Key.TGA", "Low/Lid.TGA", ".gitattributes", ".gitignore", "My pic.gif"}) fs::remove(f);
+  }
   // Code is named in ways that no list of names shows, and so are files without an ending.
   std::ofstream("Tool.h") << "x";
   std::ofstream("License") << "x";
   o = ask("open tool.h open license", "--patch ../../other.patch");
   SEE(o, stays("tool.h", "it is program code") && stays("license", "it has no ending") && has(o.text, "there is no new name for a file"));
 #ifndef _WIN32   // where "low" is "Low", and nobody looks in a second folder
+  // Git refuses a whole patch with a name behind a link, and the same file may have been asked for by both ways.
+  fs::create_directory_symlink("Low", "way");
+  for (const char* f : {"Low/One.ogg", "Low/Six.ogg", "Low/Ten.ogg"}) std::ofstream(f) << "x";
+  o = ask("open way/one.ogg open Low/six.ogg open way/Six.ogg open Low/ten.ogg open way/TEN.ogg", "--patch ../../other.patch");
+  SEE(o, stays("way/one.ogg", "the way there goes through a link") && stays("Low/six.ogg", "the run also used") && stays("Low/ten.ogg", "the run asked for it under more"));
+  o = ask("open way/one.ogg open Low/one.ogg", "--patch ../../other.patch");
+  SEE(o, stays("way/one.ogg", "the way there goes through a link") && count(o.json, "\"in_patch\": true") == 1);
+  fs::create_symlink("Low/One.ogg", "icon.ogg");
+  o = ask("open Low/one.ogg", "--patch ../../other.patch");
+  SEE(o, stays("Low/one.ogg", "icon.ogg may need the name"));
+  fs::remove("icon.ogg");
+  fs::remove("way");
   // What is a note without --strict stays a doubt.
   fs::create_directories("low");
   std::ofstream("low/Conf.csv") << "x";

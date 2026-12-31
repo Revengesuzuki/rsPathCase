@@ -954,6 +954,9 @@ static void namesInLines() {
   CHECK(reads("x = 'a#b' # 'Hero.png'", "x.py", "#Hero.png") && reads("x = '#'; y = 'Hero.png'", "x.py", "Hero.png"));
   CHECK(reads("load(\"Hero.png\"); // \"Tree.png\"", "x.cpp", "Hero.png") && reads("load(\"Hero.png\"); // \"Tree.png\"", "x.cpp", "#Tree.png"));
   CHECK(reads("a(\"http://x\", \"Hero.png\")", "x.js", "Hero.png") && reads("REM \"Hero.png\"", "x.bat", "#Hero.png"));
+  bool regex = false;
+  namesIn("x.replace(/\\/*$/, '')", "x.js", regex);
+  CHECK(!regex);
   bool inBlock = false;
   namesIn("/* one", "x.cpp", inBlock);
   CHECK(inBlock);
@@ -1270,6 +1273,43 @@ static void namedFiles() {
 #endif
   // the text is in UTF-16, and what we wrote ourselves does not count
   CHECK(hero("a.rc", std::string("\xff\xfe'\0H\0e\0r\0o\0'\0", 14)) && !hero("old.patch", kPatchStart + "\n'Hero.png'"));
+  auto stays = [&](const std::string& file, const std::string& text, const std::string& path, const std::string& wanted) {
+    write("named/" + file, text);
+    write("named/" + path, "x");
+    const bool found = namedInTexts(toUtf8(gRoot) + "/named", {{path, wanted}}).places.count(path) > 0;
+    fs::remove(gRoot / "named" / file);
+    return found;
+  };
+  // a folder that the program fills in
+  CHECK(drop("f'{ASSETS}/Drop_{i}.ogg'") && drop("'%s/Drop_%d.ogg'") && drop("`${dir}/Drop_${a[i]}.ogg`") && drop("f'{dir}/Drop_{i/2}.ogg'") && !drop("f'{dir}/drop_{i}.ogg'"));
+  CHECK(hero("a.py", "f'{dir}/Hero' + e") && hero("a.sh", "play $DIR/Hero") && hero("a.bat", "copy %DIR%\\Hero x") && !hero("a.py", "f'{dir}/hero'"));
+  // search patterns, and a command in one string
+  CHECK(drop("'Drop_*.ogg'") && drop("'Drop_?.ogg'") && drop("'Drop_[0-9].ogg'") && drop("r'Drop_\\d+\\.ogg'") && drop("r'Drop_(.*)'") && drop("'Drop_<n>'") && drop("\"Drop_\\(i).ogg\""));
+  CHECK(!drop("'*.ogg'") && !drop("'*_1.ogg'") && !drop("'D{a}'") && drop("'play Drop_%d.ogg now'") && !drop("'Drop it'"));
+  // a number or a new word starts without a sign between them
+  auto level = [&](const std::string& text) { return stays("a.py", text, "Level1.png", "level1.png"); };
+  CHECK(level("'Level' + str(n)") && level("f'L{x}1.png'") && stays("a.py", "f'W{piece}.png'", "WP.png", "wP.png") && stays("a.py", "f'lvl{x}P{n}.png'", "lvl1P2.png", "lvl1p2.png") && !level("'Leve'") && !level("'Levels'") && !level("'level' + n"));
+  CHECK(stays("a.py", "'Hero' + 'Big.png'", "HeroBig.png", "heroBig.png") && stays("a.py", "f'P{n}.png'", "P1.png", "p1.png"));
+  // the end of a name
+  auto big = [&](const std::string& text) { return stays("a.py", text, "hero_Big.png", "hero_big.png"); };
+  CHECK(big("name + '_Big.png'") && big("name + 'Big.png'") && big("f'{name}_Big.png'") && big("f'{name}_Big' + e") && !big("name + '_big.png'") && !big("'ig.png'"));
+  CHECK(stays("a.py", "name + '.PNG'", "hero.PNG", "hero.png") && !stays("a.py", "save(x, 'PNG')", "hero.PNG", "hero.png"));
+  CHECK(big("a + 'Big' + b") && big("a .. '_Big' .. b") && !big("a + 'big' + b") && !big("say('Big')") && big("'%s%s_Big.png' % v") && drop("'%s/Drop%s%s' % v"));
+  CHECK(stays("a.py", "'Up' + n", "Up12.png", "up12.png") && stays("a.py", "f'{dir}/P{n}'", "P12.png", "p12.png") && !stays("a.py", "f'P{n}'", "P12.png", "p12.png"));
+  CHECK(stays("a.py", "'Run' + n", "Runtree.png", "runtree.png") && !stays("a.py", "say('Run')", "Runtree.png", "runtree.png") && stays("a.py", "n + ' Fire' + m", "big Fire 1.png", "big fire 1.png"));
+  // other ways to write a letter
+  CHECK(stays("a.html", "<img src=\"my%20Photo.png\">", "my Photo.png", "my photo.png") && hero("a.js", "x('o/assets%2FHero.png?alt')"));
+  CHECK(stays("a.html", "<img src=\"a &amp; B.png\">", "a & B.png", "a & b.png") && stays("a.html", "'a&#32;B&#x2e;png'", "a B.png", "a b.png"));
+  CHECK(stays("a.json", "[\"\\u00e9B.png\"]", "\xc3\xa9" "B.png", "\xc3\xa9" "b.png") && stays("a.sh", "cp my\\ Photo.png x", "my Photo.png", "my photo.png"));
+  CHECK(hero("a.py", "'a.png\\nHero.png'.split()") && hero("a.json", "[\"assets\\/Hero.png\"]") && !stays("a.html", "<img src=\"my%20photo.png\">", "my Photo.png", "my photo.png"));
+  // what only looks like the start of a comment
+  CHECK(hero("a.js", "x.replace(/\\/*$/, '');\nload('Hero.png')") == 2 && hero("a.js", "glob(`img/*`);\nload('Hero.png')") == 2 && hero("a.js", "/* x */ load('Hero.png')"));
+  CHECK(!hero("a.js", "/* load('Hero.png') */\n/*\n'Hero.png'\n*/") && !hero("a.html", "<b/><!-- Hero.png\n Hero.png -->") && !hero("a.js", "x(); /* 'Hero.png' */"));
+  // documents name pictures without quotes, and TeX without their ending
+  CHECK(hero("a.rst", ".. image:: assets/Hero.png") && hero("a.adoc", "image::Hero.png[x]") && hero("a.md", "[x]: assets/Hero.png") && hero("a.tex", "\\includegraphics[a]{Hero}"));
+  // files that are no text
+  CHECK(stays("scene.blend", std::string("B\0\0//Hero.png\0", 14), "assets/Hero.png", "assets/hero.png") && stays("game.exe", std::string("\0\0H\0e\0r\0o\0.\0p\0n\0g\0", 18), "assets/Hero.png", "assets/hero.png"));
+  CHECK(!stays("scene.blend", std::string("B\0\0//hero.png\0", 14), "assets/Hero.png", "assets/hero.png") && !stays("old.zip", std::string("PK\0Hero.png\0", 12), "assets/Hero.png", "assets/hero.png"));
   fs::remove_all(gRoot / "named");
 }
 
