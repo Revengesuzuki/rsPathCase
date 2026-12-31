@@ -138,8 +138,8 @@ no other project file in between. `--keep-going` reports the opens among these.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there. It also does when `/proc` is missing or shows the
   processes of another namespace, as after `unshare -p` without `--mount-proc`.
 
-There is no macOS version. We have not tried it on a Steam Deck, on ARM, or on Linux systems other than Ubuntu 24.04 and
-Alpine 3.25.
+There is no macOS version. We have not tried it on a Steam Deck, on ARM, on Linux systems other than Ubuntu 24.04 and
+Alpine 3.25, or on any Windows but GitHub's `windows-2025` machine.
 
 ## What it changes for your program
 
