@@ -26,6 +26,7 @@ four audits: harm to files of the user, how the tool itself is started, what the
 ## Version numbers
 
 1.0.0, 2.0.0 and 3.0.0 come in this order, and each brings one large thing that people who use the tool will notice. Fixes, audits and documents get small numbers.
+Since 1 January 2027 the three come out as soon as the large thing works on real projects, the tests are green, the package runs in a clean place and nothing is harmed. Other faults wait for 3.1.
 
 ## 1.0.0: names in files that the run never opened
 
@@ -64,7 +65,7 @@ The workflows for Linux and Windows, `tests/harmless.sh`, the files of the relea
 
 ## 2.0.0: a patch that corrects the names
 
-On `main` since 31 December 2026 as `rspathcase --read --patch FILE`, tested on Linux and Windows. The release is still to be published. Then the README gets its links to v2.0.0, and the changelog its date.
+Out since 1 January 2027 as `rspathcase --read --patch FILE`, for Linux and Windows.
 
 `--read` says where a wrong name stands, and then somebody has to go through every line. 2.0.0 writes these corrections as a patch, to be read and then applied with `git apply`.
 
@@ -77,7 +78,7 @@ On `main` since 31 December 2026 as `rspathcase --read --patch FILE`, tested on 
 
 ## 3.0.0: a patch that renames files after a run
 
-Nothing of this is written yet.
+The code is on the branch `rename-patch` and not released.
 
 `--patch` corrects names that stand in a text. Many do not. A program builds `drop_1.ogg` out of `drop_` and a number, and there is no line to correct. A run sees such names, and it sees something that no text shows: under
 which spelling the program really asks for each file. When it always asks for `drop_1.ogg` and the disk has `Drop_1.ogg`, renaming the file ends the matter. 3.0.0 writes that as a patch:
@@ -96,7 +97,7 @@ The first idea was to look into finished packages such as `.love`, `.jar` and `.
 31 December 2026: four `.love`, four `.jar`, a Godot game with its `.pck`, and a Python wheel. We unpacked them, took the strings out of the Java classes, and let `--read` look at all of it.
 It read about 36,500 texts with 5,556 names of files in them and found no mismatch. The strings in a package are those of the source, so `--read` on the project says the same and says it earlier.
 
-- The number 3.0.0 is taken by a release of 31 December 2026 that 0.3.21 replaced. It can only be used once that release and its tag are gone.
+- The releases 3.0.0 to 3.0.3 of 31 December 2026 and their tags are gone, so the number is free.
 
 ## Linux on ARM, with a small number
 
