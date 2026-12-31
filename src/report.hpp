@@ -18,6 +18,8 @@ struct Report {
 };
 
 Report makeReport(const Options& o, const Disk& disk, Recorder& rec, const WatchResult& run);
+// Without control characters, so a name can neither steer the terminal nor start a line that GitHub obeys.
+std::string printable(const std::string& s);
 std::string asText(const Report& r);
 std::string asJson(const Report& r);
 std::string asAnnotations(const Report& r);   // GitHub workflow commands

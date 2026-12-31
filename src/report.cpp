@@ -38,8 +38,7 @@ static std::string plural(std::uint64_t n, const std::string& one, const std::st
   return std::to_string(n) + " " + (n == 1 ? one : many);
 }
 
-// Control characters in a file name must not reach the terminal.
-static std::string printable(const std::string& s) {
+std::string printable(const std::string& s) {
   static const char* hex = "0123456789abcdef";
   std::string out;
   for (size_t i = 0; i < s.size(); ++i) {
