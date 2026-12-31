@@ -10,9 +10,12 @@ out of pieces such as `drop_` and a number.
 - The tool renames nothing itself. The patch is for `git apply`, on Windows for `git apply --cached`.
 - A file stays out when the run used two names for it, when a text or a link names it as it is on the disk, when a file next to it belongs to the old name, or when the way there differs in a folder. So do
   program code and files without an ending. The report and `--json` say why.
+- Texts are searched in the whole repository, also with `--root`. A part of the name counts, such as `"Drop_" + n`, `{folder}/Drop_{n}.ogg`, `Drop_*` or `my%20Drop.ogg`, and so does a name in a file that is no text.
+- A file stays out when Git LFS looks after only one of the two names, or when `.gitignore` leaves out the new one.
+- `--read` took everything behind `/\/*$/` in JavaScript for a comment, so wrong names there were only notes.
 - In the action `patch` now works with `run` alone.
 
-In 14 games with renamed files 292 of 324 files got their old name back, none got a wrong one, and nothing else changed.
+In 12 games with renamed files 283 of 315 files got their old name back, none got a wrong one, and nothing else changed.
 
 ## 2.1.0, not released yet
 

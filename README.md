@@ -113,9 +113,9 @@ rspathcase: read it, then run in /home/me/rain: git apply -p1 --whitespace=nowar
 $ git apply -p1 --whitespace=nowarn names.patch
 ```
 
-A file stays as it is when anything speaks for its old name, and the report says what: the run asked for it under two names, a text or a link of the project names it as it is on the disk, even without the
-ending, or another file such as `Drop_1.ogg.import` belongs to it. Folders, program code and files without an ending are never renamed. The run says nothing about parts of the program that it did not
-reach, so start the program again afterwards.
+A file stays as it is when anything speaks for its old name, and the report says what: the run asked for it under two names, a text or a link of the project names it as it is on the disk, or another file
+such as `Drop_1.ogg.import` belongs to it. A part of the name is enough, such as `"Drop_" + n`, `Drop_{n}.ogg` or `Drop_*`. Folders, program code and files without an ending are never renamed, and neither
+is a file when Git LFS or `.gitignore` treats the new name in another way. The run says nothing about parts of the program that it did not reach, so start the program again afterwards.
 
 On Windows `git apply` refuses to change only the case of a name. There the report prints `git apply --cached -p1 names.patch`, which needs a repository. It corrects the names in what you commit. The
 files on your own disk keep their letters, and Windows opens them either way.
