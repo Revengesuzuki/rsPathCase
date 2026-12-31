@@ -68,6 +68,8 @@ jobs:
           python -c "import json; assert json.load(open('../report.json'))['requests_ignored']"
           same 1 rspathcase --root "$PWD" --json ../report.json -- node game.js
           rspathcase --help > /dev/null
+          same 1 rspathcase --read
+          same 0 rspathcase --read --ignore game.js
       - name: The first two commands of the README
         if: runner.os == 'Linux'
         run: |
@@ -105,6 +107,24 @@ jobs:
         with:
           working-directory: example
           run: cat Pyproject.toml || true
-      - name: Check that it failed
+      - name: Nothing is wrong in its documents
+        id: read
+        continue-on-error: true
+        uses: ./tool
+        with:
+          working-directory: example
+          root: docs
+          read: true
+      - name: Write one
         shell: bash
-        run: test "${{ steps.wrong.outcome }}" = failure
+        run: mkdir written; echo "load('Hero.png')" > written/game.py; echo x > written/hero.png
+      - name: Now it fails
+        id: written
+        continue-on-error: true
+        uses: ./tool
+        with:
+          root: written
+          read: true
+      - name: Check what failed
+        shell: bash
+        run: test "${{ steps.wrong.outcome }} ${{ steps.read.outcome }} ${{ steps.written.outcome }}" = "failure success failure"
