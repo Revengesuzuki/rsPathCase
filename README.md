@@ -4,6 +4,15 @@ The level file says `door`. The picture is called `Door.png`. Windows opens it a
 runs on Linux with a door that isn't there.
 
 rsPathCase runs your program, watches every file it asks for, and tells you which names have the wrong letter case.
+It is for people who write games, apps or tests on Windows or macOS that also have to run on Linux. To try it on Linux, put your
+own command after the `--`:
+
+```sh
+curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.0.1/rspathcase-3.0.1-linux-x86_64.tar.gz | tar xz
+rspathcase-3.0.1-linux-x86_64/rspathcase -- npm test
+```
+
+For Windows there is a zip on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
 
 ```console
 $ python3 game.py
@@ -80,7 +89,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v3.0.0
+- uses: Revengesuzuki/rsPathCase@v3.0.1
   with:
     run: python3 game.py
 ```
@@ -126,24 +135,25 @@ no other project file in between. `--keep-going` reports the opens among these.
 - Searches with a pattern, such as `*.PNG` on Windows. A search for one name is checked.
 - On Windows, the name of the command you give to rsPathCase itself. The programs that it starts are checked.
 - On Windows, the folder part of a path that leaves the current folder and comes straight back in.
-- On Linux, a disk that ignores letter case. The tool stops with code 2 there.
+- On Linux, a disk that ignores letter case. The tool stops with code 2 there. It also does when `/proc` is missing or shows the
+  processes of another namespace, as after `unshare -p` without `--mount-proc`.
 
 There is no macOS version. We have not tried it on a Steam Deck, on ARM, or on Linux systems other than Ubuntu 24.04 and
 Alpine 3.25.
 
 ## What it changes for your program
 
-Watching costs time. With Linux 6.18 the flask tests took 1.7 seconds instead of 1.6, and a googletest build 6.2 with and
-without the tool. `--keep-going` costs about the same. Opening the same file again costs next to nothing on Windows: 100,000 opens took 1.8
+Watching costs time. With Linux 6.18 the flask tests took 3.0 seconds instead of 2.6, and a googletest build 9.3 instead
+of 8.9. `--keep-going` costs about the same. Opening the same file again costs next to nothing on Windows: 100,000 opens took 1.8
 seconds with and without the tool. Whole Gradle builds on GitHub's Windows machine took 74 to 97 seconds without the tool and 79 to 113 with it, twice
 even more than two minutes. The machine itself varies too much to say how much of that is ours. Linux kernels before 5.19 need a
-slower method. We have no such machine, but with that method switched on here the flask tests took 2.3 seconds.
+slower method. We have no such machine, but with that method switched on here the flask tests took 4.5 seconds.
 
 While a program is watched on Linux it cannot gain extra rights through `sudo`, and io_uring is switched off for it.
 Programs that filter system calls for others with seccomp notifications fail under it, and so do gdb and strace.
 LeakSanitizer cannot work there either, so its leak check is switched off. Run that one without rsPathCase.
-Processes left in the background are stopped two seconds after the main program ends. If they were still working, the exit code
-is 3.
+Processes that your program leaves in the background are stopped two seconds after it ends. If they were still working, the exit
+code is 3.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
@@ -159,8 +169,8 @@ healthy open-source projects. Some of them stopped at a missing library or a tes
 | Linux | 167 | 9,478,780 | 2 |
 | Windows | 97 | 1,736,439 | 6 |
 | Linux with `--keep-going`, the same projects | 36 | 704,499 | 2 |
-| Linux, the same projects with version 0.3.18 | 85 | 3,144,657 | 0 |
-| Windows, the same projects with newer versions | 54 | 2,001,226 | 0 |
+| Linux, the same projects with version 3.0 | 82 | 2,296,478 | 0 |
+| Windows, the same projects with versions 0.3.12 to 3.0 | 86 | 4,703,786 | 0 |
 
 They are games, libraries, apps and build tools in Python, JavaScript, Lua, C, C++, Rust, Go, Ruby, PHP, Java, Kotlin and C#. A fixed rule
 picked most of them from GitHub's search, so that we could not choose the easy ones. [docs/NOTES.md](docs/NOTES.md) has every list.
@@ -174,7 +184,7 @@ it each of the 15 games met one missing file, reported as a mismatch, and got no
 anyway, all 274 that we renamed in ten of them are reported since 0.3.17. In one more program, which is not in the table, the tool found a
 real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 0.3.20 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 3.0.1 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects.
 
 ## License

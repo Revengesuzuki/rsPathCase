@@ -13,6 +13,7 @@
 #include "check.hpp"
 #ifndef _WIN32
 #include <stdlib.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __linux__
@@ -1230,6 +1231,41 @@ int main(int argc, char** argv) {
   int began = std::system(("exec 5<>../jobs; \"" + gTool + "\" --json ../out.json -- sh -c 'cat Assets/hero.png; echo x > ../jobs' >../out.txt 2>../err.txt").c_str());
   o = {WEXITSTATUS(began), slurp("../err.txt"), slurp("../out.json"), slurp("../out.txt")};
   SEE(o, o.code == 0 && has(o.json, "\"hints\": []"));
+
+  // "unshare -pf" without --mount-proc: every number in /proc is another process there. We found nothing and called it clean.
+  if (std::system("unshare -rpf true 2>/dev/null")) std::puts("no process namespaces here, their test is left out");
+  else for (const char* options : {"", "--keep-going "}) {
+    began = std::system(("unshare -rpf \"" + gTool + "\" " + options + "-- cat Assets/Hero.png >../out.txt 2>../err.txt").c_str());
+    o = {WEXITSTATUS(began), slurp("../err.txt"), "", slurp("../out.txt")};
+    SEE(o, o.code == 2 && has(o.text, "/proc"));
+  }
+
+  // Whoever started us may have blocked the signals that we live on. A shell would open them again, so there is none here.
+  auto blocked = std::chrono::steady_clock::now();
+  pid_t closed = fork();
+  if (!closed) {
+    sigset_t ours;
+    sigemptyset(&ours);
+    sigaddset(&ours, SIGALRM);
+    sigaddset(&ours, SIGTERM);
+    sigprocmask(SIG_BLOCK, &ours, nullptr);
+    if (!freopen("../err.txt", "w", stderr)) _exit(9);
+    execl(gTool.c_str(), gTool.c_str(), "--json", "../out.json", "--time-limit", "1", "--", gAsker.c_str(), "open", "Assets/hero.png", "sleep", "9000", nullptr);
+    _exit(9);
+  }
+  waitpid(closed, &began, 0);
+  o = {WEXITSTATUS(began), slurp("../err.txt"), slurp("../out.json"), ""};
+  SEE(o, o.code == 0 && std::chrono::steady_clock::now() - blocked < std::chrono::seconds(6));
+
+  // "server & exec rspathcase -- ..." makes the server our child. Nobody asked us to wait for it, or to stop it.
+  for (const char* limit : {"", "--time-limit 1 "}) {
+    auto begin = std::chrono::steady_clock::now();
+    began = std::system(("sleep 9 & echo $! >../sleeper; exec \"" + gTool + "\" --json ../out.json " + limit + "-- sh -c 'cat Assets/hero.png; " +
+                         (*limit ? "sleep 20" : "true") + "' >../out.txt 2>../err.txt").c_str());
+    o = {WEXITSTATUS(began), slurp("../err.txt"), slurp("../out.json"), slurp("../out.txt")};
+    SEE(o, o.code == 0 && std::chrono::steady_clock::now() - begin < std::chrono::seconds(6));
+    CHECK(!std::system("kill $(cat ../sleeper)"));
+  }
 
   // a process that starts while the others are stopped has to go as well
   for (int i = 0; i < 4; ++i) {
