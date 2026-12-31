@@ -990,12 +990,19 @@ int main(int argc, char** argv) {
   o = ask("open Assets/hero.png nofolder x");   // its own mistake
   SEE(o, o.code == 0);
   {
-    // a 32-bit program that only ends: exit(0) by int 0x80
-    std::string elf(84, '\0'), run32 = "\x31\xdb\x31\xc0\x40\xcd\x80";
+    // a 32-bit program that only ends: exit(0) by int 0x80, or by svc 0 on ARM
+#ifdef __x86_64__
+    const std::string run32 = "\x31\xdb\x31\xc0\x40\xcd\x80";
+    constexpr std::uint32_t kMachine = 3, kFlags = 0;
+#else
+    const std::string run32("\x00\x00\xa0\xe3\x01\x70\xa0\xe3\x00\x00\x00\xef", 12);
+    constexpr std::uint32_t kMachine = 40, kFlags = 0x5000000;
+#endif
+    std::string elf(84, '\0');
     auto put = [&elf](size_t at, std::uint32_t v, int bytes) { for (int i = 0; i < bytes; ++i) elf[at + i] = (char)(v >> 8 * i); };
     elf.replace(0, 7, "\x7f" "ELF\1\1\1");
-    put(16, 2, 2), put(18, 3, 2), put(20, 1, 4), put(24, 0x8048054, 4), put(28, 52, 4), put(40, 52, 2), put(42, 32, 2), put(44, 1, 2);
-    put(52, 1, 4), put(60, 0x8048000, 4), put(64, 0x8048000, 4), put(68, 91, 4), put(72, 91, 4), put(76, 5, 4), put(80, 4096, 4);
+    put(16, 2, 2), put(18, kMachine, 2), put(20, 1, 4), put(24, 0x8048054, 4), put(28, 52, 4), put(36, kFlags, 4), put(40, 52, 2), put(42, 32, 2), put(44, 1, 2);
+    put(52, 1, 4), put(60, 0x8048000, 4), put(64, 0x8048000, 4), put(68, 84 + (std::uint32_t)run32.size(), 4), put(72, 84 + (std::uint32_t)run32.size(), 4), put(76, 5, 4), put(80, 4096, 4);
     std::ofstream("small", std::ios::binary) << elf << run32;
     fs::permissions("small", fs::perms::owner_all);
   }
