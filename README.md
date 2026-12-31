@@ -90,8 +90,9 @@ a name that fits two files with different spellings, such as `tree.png` next to 
 exists already and is not an older patch of the tool, it stops and leaves the file alone.
 
 `git apply` works without a repository too. It writes the files anew, so your git settings count: with `core.autocrlf` or an `eol` attribute git may
-also turn the line ends of these files into the kind you asked for, and the report warns you when that will happen. A file that only you could read gets the usual rights. Git would
-refuse the whole patch because of a text file with a `working-tree-encoding` attribute, so names in such files stay out and the report names the files.
+also turn the line ends of these files into the kind you asked for, and the report warns you when that will happen. A file that only you could read gets the usual rights. One
+text file that git changes before it compares can make it refuse the whole patch. These are files with a `working-tree-encoding`, a filter such as Git LFS, or `$Id$` and the attribute
+`ident`. Names in there stay out, and the report names the files.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
