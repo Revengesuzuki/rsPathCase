@@ -2,18 +2,21 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct Place {
   std::string file;         // relative to the root
   std::uint64_t line = 0;
   const char* why = nullptr;   // why nothing opens a file under that name here
+  bool patched = false;        // the patch corrects it
 };
 
 struct Written {
   std::string name, real;   // as the file has it, and what the disk has instead
   std::uint64_t others = 0; // more files that would fit as well as real
   std::vector<Place> places;
+  bool unclear = false;     // one of the others is spelled differently, so nobody can say which spelling is meant
   bool note() const {
     for (auto& p : places) if (!p.why) return false;
     return true;
@@ -28,11 +31,23 @@ struct ReadResult {
   std::uint64_t ignored = 0;
   std::uint64_t large = 0;         // text files over the limit
   std::vector<std::string> failed; // could not be read
+  std::string patch;               // for git apply, empty when there is nothing to correct
+  std::uint64_t patchedNames = 0, patchedFiles = 0;
 };
 
-// root is absolute and UTF-8.
-ReadResult readProject(const std::string& root, const std::vector<std::string>& ignore);
+// The first line of every patch we write. We know our own files by it.
+extern const std::string kPatchStart;
 
-struct Name { std::string text; const char* why = nullptr; bool include = false; };
+// root is absolute and UTF-8. With patch it also works out how to correct the names. It writes nothing.
+ReadResult readProject(const std::string& root, const std::vector<std::string>& ignore, bool patch = false);
+
+struct Name {
+  std::string text;
+  const char* why = nullptr;
+  bool include = false;
+  // Where the pieces of text stand in the line: from this place of text on, the letters start at that place of the line.
+  std::vector<std::pair<size_t, size_t>> from;
+  static constexpr size_t kNowhere = (size_t)-1;   // we added these letters ourselves
+};
 // The strings of one line that may be paths. inBlock says whether a comment of several lines is open, and is kept up to date.
 std::vector<Name> namesIn(const std::string& line, const std::string& file, bool& inBlock);

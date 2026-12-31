@@ -8,8 +8,8 @@ It is for people who write games, apps or tests on Windows or macOS that also ha
 own command after the `--`:
 
 ```sh
-curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v1.0.0/rspathcase-1.0.0-linux-x86_64.tar.gz | tar xz
-rspathcase-1.0.0-linux-x86_64/rspathcase -- npm test
+curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v2.0.0/rspathcase-2.0.0-linux-x86_64.tar.gz | tar xz
+rspathcase-2.0.0-linux-x86_64/rspathcase -- npm test
 ```
 
 For Windows there is a zip on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
@@ -66,6 +66,31 @@ It reads code in any language, level files, web pages, project files and links i
 Names in comments, in running text and in tests are only notes. It cannot see the `door` from the first sentence, because the ending is missing there. A run
 can. So use both: `--read` for the whole project, and a run for the names that exist only while the program runs.
 
+## Let it write the corrections
+
+`--patch` turns what `--read` found into a patch. The tool changes no file of your project. You read the patch, and git applies it:
+
+```console
+$ rspathcase --read --patch names.patch
+
+mismatch  written    assets/Tree.png
+          on disk    assets/tree.png
+          in         levels/two.json:3
+rspathcase: 1 mismatch (3 names of files in 5 text files under /home/me/game)
+rspathcase: corrections of 1 name in 1 file are in names.patch
+rspathcase: read it, then run in /home/me/game: git apply -p1 --whitespace=nowarn names.patch
+rspathcase: nothing was run, so names that the program puts together were not seen
+$ git apply -p1 --whitespace=nowarn names.patch
+```
+
+Only the case of letters changes. Windows line ends, UTF-16 and a missing line end at the end of a file stay as they are. Notes never go in, and neither does
+a name that fits two files with different spellings, such as `tree.png` next to `one/Tree.png` and `two/TREE.png`. The report says what was left out. If the patch file
+exists already and is not an older patch of the tool, it stops and leaves the file alone.
+
+`git apply` works without a repository too. It writes the files anew, so your git settings count: with `core.autocrlf` or an `eol` attribute git may
+also turn the line ends of these files into the kind you asked for, and a file that only you could read gets the usual rights. A text file with a
+`working-tree-encoding` attribute makes git refuse the whole patch. Skip such files with `--ignore`.
+
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
 ## Get it
@@ -108,7 +133,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v1.0.0
+- uses: Revengesuzuki/rsPathCase@v2.0.0
   with:
     run: python3 game.py
 ```
@@ -120,10 +145,12 @@ machine needs a compiler; `ubuntu-24.04` and `windows-2025` have one.
 With `read: true` it also looks through your files, and the mark stands at the line with the wrong name. That needs no `run`:
 
 ```yaml
-- uses: Revengesuzuki/rsPathCase@v1.0.0
+- uses: Revengesuzuki/rsPathCase@v2.0.0
   with:
     read: true
 ```
+
+Add `patch: names.patch` and the corrections are in that file after the step, for example for `actions/upload-artifact`.
 
 [rsPathCase-example](https://github.com/Revengesuzuki/rsPathCase-example) is a small game with two wrong names. Its workflow uses both ways, and its runs show what the
 report looks like.
@@ -223,6 +250,10 @@ the fix and stayed quiet after it. Watching has not changed since. `tests/health
 `--read` was measured on its own. In 65 projects that we had never looked at, picked by a fixed rule, it reported 13 names. 11 of them are wrong for Linux, two were false alarms in
 one text file. Two earlier groups had too many false alarms, 6 in 71 projects and 4 in 72, so we changed the rules after each of them. In 19 games we gave 798 files whose names stand in some text another first letter, and 777 were
 reported. We did not try `--read` on the seven known bugs above.
+
+For `--patch` we took 83 games, libraries and apps and gave 2,472 of their files another first letter, and in a second round 2,225 folders. `--read` found 14,355 lines with a wrong
+name in them, and 14,350 were in the patches. The other five fit two files that are spelled differently. `git apply` took every patch, nothing but the case of letters in these
+names had changed, and a second `--read` found only the five. We looked for differences byte by byte, but we did not build or start the projects afterwards.
 
 ## License
 

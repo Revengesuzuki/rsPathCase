@@ -70,6 +70,12 @@ jobs:
           rspathcase --help > /dev/null
           same 1 rspathcase --read
           same 0 rspathcase --read --ignore game.js
+          cp game.js ../before.js
+          same 1 rspathcase --read --patch names.patch
+          git apply -p1 --whitespace=nowarn names.patch
+          same 0 rspathcase --read
+          same 0 rspathcase -- npm test
+          mv ../before.js game.js
       - name: The first two commands of the README
         if: runner.os == 'Linux'
         run: |

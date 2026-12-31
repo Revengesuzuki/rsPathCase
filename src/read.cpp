@@ -10,6 +10,7 @@
 #include <set>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 #include "disk.hpp"
 #include "recorder.hpp"
@@ -124,9 +125,10 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
   const std::string_view code = trimmed(line);
   const bool include = !code.empty() && code[0] == '#' && trimmed(code.substr(1)).substr(0, 7) == "include";
   std::vector<Name> found;
+  // s is a piece of the line. What follows it is an ending that we put there.
   auto add = [&](std::string_view s, size_t at, bool link = false) {
     s = trimmed(s);
-    if (s.size() > 1 && s.size() <= kLongest) found.push_back({std::string(s), why(at, link), include});
+    if (s.size() > 1 && s.size() <= kLongest) found.push_back({std::string(s), why(at, link), include, {{0, (size_t)(s.data() - line.data())}}});
   };
 
   // Two strings with a comma between them are a path only in a call like os.path.join() or Path.Combine().
@@ -144,33 +146,44 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
 
   // Every stretch between two quotes of the same kind, whichever of them opens. What lies between two strings fits no file anyway.
   for (char q : {'"', '\'', '`'}) {
-    struct Quoted { size_t from, to; std::string text; };
+    struct Quoted { size_t from, to; std::string_view text; };
     std::vector<Quoted> strings;
     size_t last = std::string::npos;
     for (size_t i = 0; i < line.size(); ++i) {
       if (line[i] != q) continue;
       if (last != std::string::npos && i > last + 1 && i - last - 1 <= kLongest) {
-        std::string text = line.substr(last + 1, i - last - 1);
+        const std::string_view text = std::string_view(line).substr(last + 1, i - last - 1);
         add(text, last + 1);
         if (size_t colon = text.rfind(':'); colon != std::string::npos && colon > 1 && text.compare(colon, 3, "://") != 0)
-          add(std::string_view(text).substr(colon + 1), last + 1);   // "image:Hero.png"
-        strings.push_back({last, i, std::move(text)});
+          add(text.substr(colon + 1), last + 1);   // "image:Hero.png"
+        strings.push_back({last, i, text});
       }
       last = i;
     }
     // join("Assets", "Hero.png"), Path("Assets") / "Hero.png" and "Assets/" + "Hero.png"
     for (size_t i = 0; i < strings.size(); ++i) {
-      std::string joined = strings[i].text;
+      std::string joined(strings[i].text);
+      std::vector<std::pair<size_t, size_t>> from{{0, strings[i].from + 1}};
       size_t end = strings[i].to;
       for (size_t k = i + 1; k < strings.size() && k < i + 12; ++k) {
         if (strings[k].from <= end) continue;
         std::string between;
         for (char c : line.substr(end + 1, strings[k].from - end - 1)) if (!blank(c) && c != ')') between += c;
-        if ((between == "," && joins(strings[i].from)) || between == "/") joined += "/" + strings[k].text;
-        else if (between == "+" || between == "..") joined += strings[k].text;
-        else break;
+        if ((between == "," && joins(strings[i].from)) || between == "/") joined += "/";
+        else if (between != "+" && between != "..") break;
+        from.push_back({joined.size(), strings[k].from + 1});
+        joined += strings[k].text;
         end = strings[k].to;
-        add(joined, strings[i].from + 1);
+        // Without the blanks around it, like the others.
+        const std::string_view s = trimmed(joined);
+        const size_t skipped = (size_t)(s.data() - joined.data());
+        if (s.size() < 2 || s.size() > kLongest) continue;
+        std::vector<std::pair<size_t, size_t>> pieces;
+        for (auto [at, place] : from) {
+          if (at <= skipped) pieces.assign(1, {0, place + skipped - at});
+          else pieces.push_back({at - skipped, place});
+        }
+        found.push_back({std::string(s), why(strings[i].from + 1, false), include, std::move(pieces)});
       }
     }
   }
@@ -189,8 +202,8 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
       std::string module = line.substr(from + 1, to - from - 1);
       std::replace(module.begin(), module.end(), '.', '/');
       if (module.empty()) continue;
-      add(module + ".lua", from);
-      add(module + "/init.lua", from);
+      for (const char* end : {".lua", "/init.lua"})
+        if (module.size() + 9 <= kLongest) found.push_back({module + end, why(from, false), include, {{0, from + 1}, {module.size(), Name::kNowhere}}});
     }
   // [text](Hero.png), url(Hero.png), src=Hero.png
   if (oneOf(e, {"md", "markdown", "mdx", "css", "scss", "less", "html", "htm", "vue", "svelte", "svg"}))
@@ -232,12 +245,14 @@ class Project {
   }
   // 0: fits nothing, 1: right, 2: wrong. A picture may lie anywhere, because programs put folders in front of its name. Source code
   // has to be where the name leads from the folder of the text, or from one above it. Names like "test.xml" are too common.
-  int look(const std::string& name, const std::string& text, bool relative, bool include, bool anywhere, std::string& real, std::uint64_t& others) const {
+  int look(const std::string& name, const std::string& text, bool relative, bool include, bool anywhere, std::string& real, std::uint64_t& others, bool& unclear) const {
     auto it = byName_.find(foldCase(lastPart(name)));
     if (it == byName_.end()) return 0;
     const std::string folded = foldCase(name);
     const std::string* best = nullptr;
     others = 0;
+    unclear = false;
+    std::string spelled;
     for (size_t i : it->second) {
       const auto& [p, folder] = paths_[i];
       if (folder && name.find('/') == std::string::npos) continue;   // "Company.Tool" is more often a name than a folder
@@ -246,6 +261,8 @@ class Project {
       if (end == name) return 1;
       if (foldCase(end) != folded || !(anywhere || leadsTo(name, text, p, relative) || (include && header(text, p)))) continue;
       if (best) ++others;
+      if (best && end != spelled) unclear = true;
+      spelled = std::move(end);
       if (!best || p.size() < best->size() || (p.size() == best->size() && p < *best)) best = &p;
     }
     if (!best) return 0;
@@ -273,13 +290,16 @@ class Project {
 }  // namespace
 
 // What a written name says about a file here, or nothing: "./Hero.png?v=2" is "Hero.png".
-// relative says that the name tells where to start.
-static std::string cleaned(std::string s, bool& relative) {
+// relative says that the name tells where to start. source says for every letter that is left where it was in s.
+static std::string cleaned(std::string s, bool& relative, std::vector<size_t>& source) {
+  source.clear();
   relative = s.rfind("./", 0) == 0 || s.rfind("../", 0) == 0 || s.rfind(".\\", 0) == 0 || s.rfind("..\\", 0) == 0;
-  if (s.rfind("res://", 0) == 0) s.erase(0, 6);
+  const size_t cut = s.rfind("res://", 0) == 0 ? 6 : 0;
+  s.erase(0, cut);
   if (s.find("://") != std::string::npos) return "";
   if (s.rfind("//", 0) == 0 || s.rfind("\\\\", 0) == 0 || s[0] == '~' || (s.size() > 1 && s[1] == ':')) return "";
   std::string out;
+  std::vector<size_t> was;
   for (size_t i = 0; i < s.size(); ++i) {
     char c = s[i];
     if ((unsigned char)c < 0x20 || c == '*' || c == '"' || c == '<' || c == '>' || c == '|' || c == '\n') return "";
@@ -288,21 +308,27 @@ static std::string cleaned(std::string s, bool& relative) {
     if (c == '\\') c = '/';
     if (c == '/' && !out.empty() && out.back() == '/') continue;
     out += c;
+    was.push_back(i + cut);
   }
   // "." and ".." say where to start, and that we do not know for sure.
-  std::vector<std::string> parts;
+  std::vector<std::pair<size_t, std::string>> parts;
   for (size_t i = 0; i < out.size();) {
     size_t j = std::min(out.find('/', i), out.size());
     std::string part = out.substr(i, j - i);
+    const size_t from = i;
     i = j + 1;
     if (part.empty() || part == ".") continue;
     if (part == "..") { if (!parts.empty()) parts.pop_back(); }
     else if (part.find_first_of("${}%") != std::string::npos || part == "@") parts.clear();   // "$ROOT/", "{folder}/" and "@/" stand for a folder
-    else parts.push_back(part);
+    else parts.push_back({from, part});
   }
   if (!out.empty() && out.back() != '/' && parts.empty()) return "";
   std::string joined;
-  for (auto& p : parts) joined += (joined.empty() ? "" : "/") + p;
+  for (auto& [from, part] : parts) {
+    if (!joined.empty()) { joined += "/"; source.push_back(Name::kNowhere); }
+    for (size_t i = 0; i < part.size(); ++i) source.push_back(was[from + i]);
+    joined += part;
+  }
   return joined;
 }
 
@@ -323,8 +349,10 @@ static bool telling(const std::string& name) {
 }
 
 // Reads a whole text file as UTF-8. Returns false when it is no text.
-static bool textOf(std::ifstream& f, std::string& text) {
+// bytes gets the file as it is, but only when that is something else.
+static bool textOf(std::ifstream& f, std::string& text, std::string& bytes) {
   text.assign(std::istreambuf_iterator<char>(f), {});
+  bytes.clear();
   const auto byte = [&](size_t i) { return (unsigned char)text[i]; };
   if (text.size() > 1 && ((byte(0) == 0xff && byte(1) == 0xfe) || (byte(0) == 0xfe && byte(1) == 0xff))) {   // UTF-16, as Visual Studio writes it
     const bool little = byte(0) == 0xff;
@@ -335,7 +363,7 @@ static bool textOf(std::ifstream& f, std::string& text) {
       else if (c < 0x800) { out += (char)(0xc0 | c >> 6); out += (char)(0x80 | (c & 63)); }
       else { out += (char)(0xe0 | c >> 12); out += (char)(0x80 | (c >> 6 & 63)); out += (char)(0x80 | (c & 63)); }
     }
-    text = std::move(out);
+    bytes = std::exchange(text, std::move(out));
     return true;
   }
   return text.find('\0') == std::string::npos;
@@ -354,7 +382,97 @@ static std::string moduleOf(const std::string& name) {
   return name;
 }
 
-ReadResult readProject(const std::string& root, const std::vector<std::string>& ignore) {
+const std::string kPatchStart = "rsPathCase corrects wrong letters in file names.";
+static const std::string kReportStart = "{\n  \"version\": \"";
+
+// What --json and --patch wrote earlier repeats the wrong names, and is no part of the project.
+static bool ours(const std::string& text) {
+  return text.starts_with(kPatchStart) || (text.starts_with(kReportStart) && (text.find("\n  \"names_ignored\": ") != std::string::npos || text.find("\n  \"requests_under_root\": ") != std::string::npos));
+}
+
+// Letters of one line that are to change, and what they become.
+using Letters = std::map<size_t, char>;
+
+// The letters to change so that n names real. False when one of them stands nowhere in the line.
+static bool correct(const Name& n, const std::string& name, const std::vector<size_t>& source, const std::string& real, const std::string& line, Letters& to) {
+  const std::string_view right = std::string_view(real).substr(real.size() - name.size());
+  for (size_t i = 0; i < name.size(); ++i) {
+    if (name[i] == right[i]) continue;
+    if (source[i] == Name::kNowhere) return false;
+    auto piece = std::prev(std::partition_point(n.from.begin(), n.from.end(), [&](auto& p) { return p.first <= source[i]; }));
+    if (piece->second == Name::kNowhere) return false;
+    const size_t at = piece->second + source[i] - piece->first;
+    if (at >= line.size() || line[at] != name[i]) return false;
+    to[at] = right[i];
+  }
+  return !to.empty();
+}
+
+// A name as git writes it in a patch.
+static std::string patchPath(const std::string& path) {
+  if (std::none_of(path.begin(), path.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f || c == '"' || c == '\\'; }))
+    return path + (path.find(' ') == std::string::npos ? "" : "\t");
+  std::string s = "\"";
+  for (unsigned char c : path) {
+    if (c == '"' || c == '\\') { s += '\\'; s += (char)c; }
+    else if (c < 0x20 || c == 0x7f) { s += '\\'; s += (char)('0' + (c >> 6)); s += (char)('0' + (c >> 3 & 7)); s += (char)('0' + (c & 7)); }
+    else s += (char)c;
+  }
+  return s + "\"";
+}
+
+// The difference between bytes and bytes with these letters changed. A change never adds or removes a byte.
+// There is no "diff --git" line: git would then take the names from the top of the repository and skip in silence what it does not find there.
+static std::string difference(const std::string& path, const std::string& bytes, const Letters& letters) {
+  constexpr size_t kAround = 3;
+  std::vector<size_t> starts{0};
+  for (size_t i = 0; (i = bytes.find('\n', i)) != std::string::npos;) if (++i < bytes.size()) starts.push_back(i);
+  auto text = [&](size_t n, char mark, bool changed) {
+    const size_t from = starts[n], to = n + 1 < starts.size() ? starts[n + 1] : bytes.size();
+    std::string s = mark + bytes.substr(from, to - from);
+    if (changed) for (auto it = letters.lower_bound(from); it != letters.end() && it->first < to; ++it) s[1 + it->first - from] = it->second;
+    if (s.back() != '\n') s += "\n\\ No newline at end of file\n";
+    return s;
+  };
+  std::vector<size_t> lines;   // with a change
+  for (auto& [at, letter] : letters) {
+    size_t n = (size_t)(std::upper_bound(starts.begin(), starts.end(), at) - starts.begin()) - 1;
+    if (lines.empty() || lines.back() != n) lines.push_back(n);
+  }
+  std::string s = "--- " + patchPath("a/" + path) + "\n+++ " + patchPath("b/" + path) + "\n";
+  for (size_t i = 0; i < lines.size();) {
+    size_t last = i;
+    while (last + 1 < lines.size() && lines[last + 1] - lines[last] <= 2 * kAround) ++last;
+    const size_t from = lines[i] - std::min(lines[i], kAround), to = std::min(lines[last] + kAround + 1, starts.size());
+    const std::string range = std::to_string(from + 1) + "," + std::to_string(to - from);
+    s += "@@ -" + range + " +" + range + " @@\n";
+    for (size_t n = from; n < to;) {
+      if (i > last || n != lines[i]) { s += text(n++, ' ', false); continue; }
+      size_t end = i;   // lines in a row go together
+      while (end < last && lines[end + 1] == lines[end] + 1) ++end;
+      for (size_t k = i; k <= end; ++k) s += text(lines[k], '-', false);
+      for (size_t k = i; k <= end; ++k) s += text(lines[k], '+', true);
+      n = lines[end] + 1;
+      i = end + 1;
+    }
+  }
+  return s;
+}
+
+// From places in the text that textOf() made out of UTF-16 to places in the file.
+static Letters inUtf16(const Letters& letters, const std::string& bytes) {
+  const size_t low = (unsigned char)bytes[0] == 0xff ? 0 : 1;
+  Letters out;
+  auto next = letters.begin();
+  for (size_t i = 2, at = 0; i + 1 < bytes.size() && next != letters.end(); i += 2) {
+    if (at == next->first) { out[i + low] = next->second; ++next; }
+    const unsigned c = (unsigned char)bytes[i + low] | (unsigned char)bytes[i + 1 - low] << 8;
+    at += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+  }
+  return out;
+}
+
+ReadResult readProject(const std::string& root, const std::vector<std::string>& ignore, bool patch) {
   ReadResult r;
   r.root = root;
   Project project;
@@ -386,7 +504,8 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
   std::sort(texts.begin(), texts.end());
 
   std::map<std::string, Written> wrong;
-  std::string text;
+  std::string text, bytes;
+  std::vector<size_t> source;
   for (auto& [path, size] : texts) {
     if (ignored(path)) continue;
     std::ifstream f(forSystem(root + "/" + path), std::ios::binary);
@@ -397,7 +516,8 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
       r.large += std::find(start.begin(), start.begin() + f.gcount(), '\0') == start.begin() + f.gcount();
       continue;
     }
-    if (!textOf(f, text)) continue;
+    if (!textOf(f, text, bytes) || ours(text)) continue;
+    Letters letters;   // to change in this file
     ++r.files;
     bool inBlock = false;
     const bool test = inTests(path);
@@ -409,22 +529,44 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
       std::map<std::string, Written> wrongHere;
       std::set<std::string> right;     // in small letters
       std::set<std::string> modules;   // require() found their file
-      for (auto& n : namesIn(text.substr(i, to - i), path, inBlock)) {
+      std::map<std::string, std::vector<std::pair<bool, Letters>>> fixes;   // for every place of a wrong name in this line
+      const std::string line = text.substr(i, to - i);
+      auto fix = [&](const Name& n, const std::string& name) {
+        auto w = wrongHere.find(name);
+        if (!patch || w == wrongHere.end() || n.why || test) return;
+        Letters change;
+        const bool can = !w->second.unclear && correct(n, name, source, w->second.real, line, change);
+        fixes[name].push_back({can, std::move(change)});
+      };
+      for (auto& n : namesIn(line, path, inBlock)) {
         bool relative = false;
-        const std::string name = cleaned(n.text, relative);
-        if (name.empty() || !telling(name) || !here.insert(name).second) continue;
+        const std::string name = cleaned(n.text, relative, source);
+        if (name.empty() || !telling(name)) continue;
+        if (!here.insert(name).second) { fix(n, name); continue; }
         std::string real;
         std::uint64_t others = 0;
-        int kind = project.look(name, path, relative, n.include, mayLieAnywhere(name), real, others);
+        bool unclear = false;
+        int kind = project.look(name, path, relative, n.include, mayLieAnywhere(name), real, others, unclear);
         if (!kind) continue;
         ++r.names;
         if (kind == 1) { right.insert(foldCase(name)); modules.insert(moduleOf(name)); continue; }
         if (ignored(name)) { ++r.ignored; continue; }
         const char* why = n.why ? n.why : test ? "only in a test" : real == path ? "a file that names itself" : nullptr;
-        wrongHere[name] = {name, real, others, {{path, number, why}}};
+        wrongHere[name] = {name, real, others, {{path, number, why}}, unclear};
+        fix(n, name);
       }
+      Letters lineLetters;
       for (auto& [name, w] : wrongHere) {
         if (modules.count(moduleOf(name))) continue;
+        // <file name="SYSTEM.CNF" source="system.cnf"/>
+        if (!w.places[0].why && right.count(foldCase(name))) w.places[0].why = "the right name is on the same line";
+        if (auto all = fixes.find(name); all != fixes.end() && !w.places[0].why) {
+          // Two names may share a letter and want it differently. Then neither gets it.
+          w.places[0].patched = std::all_of(all->second.begin(), all->second.end(), [&](auto& f) {
+            return f.first && std::all_of(f.second.begin(), f.second.end(), [&](auto& l) { auto had = lineLetters.find(l.first); return had == lineLetters.end() || had->second == l.second; });
+          });
+          if (w.places[0].patched) for (auto& f : all->second) lineLetters.insert(f.second.begin(), f.second.end());
+        }
         // join("assets", "Hero.png") says it twice, once with the folder
         bool twice = false;
         for (size_t at = name.find('/'); at != std::string::npos && !twice; at = name.find('/', at + 1)) {
@@ -432,14 +574,17 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
           twice = shorter != wrongHere.end() && shorter->second.real == w.real;
         }
         if (twice) continue;
-        // <file name="SYSTEM.CNF" source="system.cnf"/>
-        if (!w.places[0].why && right.count(foldCase(name))) w.places[0].why = "the right name is on the same line";
+        r.patchedNames += w.places[0].patched;
         Written& all = wrong[name];
         if (all.places.empty()) all = w;
         else all.places.push_back(w.places[0]);
       }
+      for (auto& [at, letter] : lineLetters) letters.emplace_hint(letters.end(), i + at, letter);
       i = to + 1;
     }
+    if (letters.empty()) continue;
+    r.patch += difference(path, bytes.empty() ? text : bytes, bytes.empty() ? letters : inUtf16(letters, bytes));
+    ++r.patchedFiles;
   }
   for (int notes : {0, 1})
     for (auto& [name, w] : wrong) if (w.note() == (bool)notes) r.findings.push_back(w);

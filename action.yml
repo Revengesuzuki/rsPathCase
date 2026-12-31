@@ -27,6 +27,9 @@ inputs:
   ignore:
     description: Requested paths to skip, one pattern per line. With read also text files.
     default: ""
+  patch:
+    description: With read, write the corrections to this file, as a patch for git apply.
+    default: ""
   json:
     description: Also write the report to this file. With read and run it is the one of the command.
     default: ""
@@ -58,6 +61,7 @@ runs:
         RSPC_LIMIT: ${{ inputs.time-limit }}
         RSPC_IGNORE: ${{ inputs.ignore }}
         RSPC_JSON: ${{ inputs.json }}
+        RSPC_PATCH: ${{ inputs.patch }}
       run: |
         tool="$RUNNER_TEMP/rspathcase/ready/bin/rspathcase"
         bash="$BASH"
@@ -76,10 +80,15 @@ runs:
         esac
         case "$RSPC_RUN" in *[![:space:]]*) command=1 ;; *) command= ;; esac
         if [ -z "$read$command" ]; then echo "::error::There is nothing to do. Give a command in run, or set read to true"; exit 2; fi
+        patch=()
+        if [ -n "$RSPC_PATCH" ]; then
+          if [ -z "$read" ]; then echo "::error::patch needs read: true"; exit 2; fi
+          patch=(--patch "$RSPC_PATCH")
+        fi
         code=0
         if [ -n "$read" ]; then
-          if [ -n "$command" ]; then "$tool" --read "${args[@]}" || code=$?
-          else "$tool" --read "${args[@]}" "${report[@]}"; exit; fi
+          if [ -n "$command" ]; then "$tool" --read "${args[@]}" "${patch[@]}" || code=$?
+          else "$tool" --read "${args[@]}" "${patch[@]}" "${report[@]}"; exit; fi
         fi
         case "$RSPC_KEEP" in
           [Tt]rue|TRUE) args+=(--keep-going) ;;

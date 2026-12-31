@@ -73,6 +73,12 @@ static bool mayReplace(const std::filesystem::path& file) {
   return std::ifstream(file, std::ios::binary).read(start.data(), (std::streamsize)start.size()) && start == kStart;
 }
 
+// The same for "--read --patch game.py". An empty file may be part of the project, so it stays as well.
+static bool isPatch(const std::filesystem::path& file) {
+  std::string start(kPatchStart.size(), '\0');
+  return std::ifstream(file, std::ios::binary).read(start.data(), (std::streamsize)start.size()) && start == kPatchStart;
+}
+
 static int run(const std::vector<std::string>& args) {
   Options o = parseOptions(args);
   if (o.help) { std::fputs(kUsage, stdout); return 0; }
@@ -98,10 +104,27 @@ static int run(const std::vector<std::string>& args) {
   }
 
   if (o.read) {
-    ReadResult read = readProject(disk.root(), o.ignore);
-    std::fputs(asText(read, o.strict).c_str(), stderr);
+    const std::filesystem::path patch = toNative(o.patch);
+    if (!o.patch.empty()) {
+      const auto there = std::filesystem::symlink_status(patch, ec);
+      if (std::filesystem::is_symlink(there)) return fail(o.patch + " is a link, so --patch leaves it alone");
+      if (std::filesystem::is_directory(there)) return fail(o.patch + " is a folder");
+      if (std::filesystem::is_regular_file(there) && !isPatch(patch)) return fail(o.patch + " is there already and is no patch of ours, so --patch leaves it alone");
+    }
+    ReadResult read = readProject(disk.root(), o.ignore, !o.patch.empty());
+    if (!o.patch.empty()) {
+      std::ofstream out(patch, std::ios::binary);
+      out << kPatchStart << " Read it, then run in the folder it was made for: git apply -p1 --whitespace=nowarn FILE\n\n" << read.patch;
+      out.close();
+      if (!out) return fail("cannot write " + o.patch);
+    }
+    // The command for git runs in the root, and that may be another folder than ours.
+    std::string shown = o.patch;
+    if (!shown.empty() && !std::filesystem::equivalent(root, ".", ec)) shown = toUtf8(std::filesystem::absolute(patch, ec).lexically_normal());
+    if (shown.find(' ') != std::string::npos) shown = "\"" + shown + "\"";
+    std::fputs(asText(read, o.strict, shown).c_str(), stderr);
     if (o.github) {
-      std::string page = asSummary(read, o.strict);
+      std::string page = asSummary(read, o.strict, !o.patch.empty());
       // GitHub wants the way from the repository, and the root may be a folder in there.
       const char* top = std::getenv("GITHUB_WORKSPACE");
       std::filesystem::path way = top ? std::filesystem::relative(root, toNative(top), ec) : std::filesystem::path();
@@ -110,7 +133,7 @@ static int run(const std::vector<std::string>& args) {
       show(asAnnotations(read, o.strict), page);
     }
     if (json.is_open()) {
-      json << asJson(read, o.strict);
+      json << asJson(read, o.strict, !o.patch.empty());
       json.close();
       if (!json) return fail("cannot write " + o.json);
     }
