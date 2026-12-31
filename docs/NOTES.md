@@ -977,6 +977,15 @@ Decisions:
 - An existing empty file is not replaced, unlike with `--json`, because an empty `__init__.py` is part of a project. A link is not followed either.
 - When nothing is to be corrected the file is still written, with its first line only. An older patch would otherwise stay and look like a new one.
 
+### Added after the measurement
+
+- The report says what the settings of git will do. We read `.git/config`, the settings of the user and of the machine, and every `.gitattributes`, and start no git. Not followed: `[include]`, `.git` that is a
+  file as in worktrees and submodules, `core.attributesFile`, and macros. We compared the warning with what `git apply` did in 252 combinations of setting, attribute, folder and line end. It was the same in all.
+- `@assets/Hero.png` stands for `Hero.png` somewhere, because only the build tool knows the folder. `avares://` of Avalonia names a library and then the way.
+- `pack://` of WPF is left alone on purpose. WPF finds its resources in any case and runs on Windows only.
+- A `.txt` line counts as running text when a stretch between commas has four words or more and does not end like a file name. That turns the false alarm of the fourth group into a note where the line has such a stretch.
+- The findings on the 93 projects as they are stayed the same. With renamed files there are 31 more mismatches in 57 more lines, all behind aliases or in lists for pip, and all were corrected.
+
 ## What the audits for 0.3.21 found
 
 There were four, each with a build of its own. The last one comes first here. The fourth build is what came out as 0.3.21.
