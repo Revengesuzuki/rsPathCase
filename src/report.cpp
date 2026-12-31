@@ -247,7 +247,8 @@ std::string asText(const ReadResult& r, bool strict, const std::string& patchFil
     if (size_t left = patchFile.empty() ? 0 : notInPatch(w)) {
       s += "          not in the patch";
       if (left < w.places.size()) s += " in " + plural(left, "line", "lines");
-      s += w.unclear ? ", because the files that fit are spelled in more than one way\n" : ", because the wrong letters could not be placed for sure\n";
+      const bool recoded = std::any_of(w.places.begin(), w.places.end(), [](auto& p) { return p.recoded; });
+      s += w.unclear ? ", because the files that fit are spelled in more than one way\n" : recoded ? ", because of working-tree-encoding\n" : ", because the wrong letters could not be placed for sure\n";
     }
   }
   if (notes > kNotesShown) s += "          and " + plural(notes - kNotesShown, "more note", "more notes") + ", --json lists all\n";
@@ -258,6 +259,7 @@ std::string asText(const ReadResult& r, bool strict, const std::string& patchFil
   for (auto& why : notRead(r)) s += "rspathcase: incomplete, " + printable(why) + "\n";
   if (r.large) s += "rspathcase: " + tooLarge(r) + "\n";
   if (!patchFile.empty()) {
+    for (auto& note : r.gitNotes) s += "rspathcase: " + printable(note) + "\n";
     s += "rspathcase: " + patched(r, printable(patchFile)) + "\n";
     if (r.patchedNames) s += "rspathcase: read it, then run in " + printable(r.root) + ": git apply -p1 --whitespace=nowarn " + printable(patchFile) + "\n";
   }
@@ -271,10 +273,12 @@ std::string asJson(const ReadResult& r, bool strict, bool patch) {
     for (size_t i = 0; i < v.size(); ++i) s += (i ? ", " : "") + quote(v[i]);
     return s + "]";
   };
+  std::vector<std::string> hints = r.gitNotes;
+  if (r.large) hints.insert(hints.begin(), tooLarge(r));
   std::string s = "{\n  \"version\": " + quote(RSPATHCASE_VERSION) + ",\n  \"mode\": \"read\",\n  \"exit_code\": " + std::to_string(codeOf(r, strict)) +
                   ",\n  \"root\": " + quote(r.root) + ",\n  \"text_files\": " + std::to_string(r.files) + ",\n  \"names\": " + std::to_string(r.names) +
                   ",\n  \"names_ignored\": " + std::to_string(r.ignored) + ",\n  \"incomplete\": " + list(notRead(r)) + ",\n  \"hints\": " +
-                  list(r.large ? std::vector{tooLarge(r)} : std::vector<std::string>{}) + ",\n  \"findings\": [";
+                  list(hints) + ",\n  \"findings\": [";
   for (size_t i = 0; i < r.findings.size(); ++i) {
     const Written& w = r.findings[i];
     s += i ? ",\n    {" : "\n    {";
@@ -328,6 +332,7 @@ std::string asSummary(const ReadResult& r, bool strict, bool patch) {
   }
   for (auto& why : notRead(r)) s += "\nIncomplete: " + code(why, false) + "\n";
   if (r.large) s += "\nNot checked: " + tooLarge(r) + ".\n";
+  for (auto& note : r.gitNotes) s += "\nPatch: " + code(note, false) + "\n";
   if (patch) s += "\n" + std::string(r.patchedNames ? "The " : "Patch: ") + patched(r, "the patch") + ".\n";
   return s + "\n";
 }

@@ -7,12 +7,14 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
 
 #include "disk.hpp"
+#include "git_rules.hpp"
 #include "recorder.hpp"
 
 namespace fs = std::filesystem;
@@ -217,7 +219,22 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
       add(s, i, true);
     }
 
+  // "-r base.txt" in a list for pip
+  if (oneOf(e, {"txt", "in"}))
+    for (std::string_view option : {"-r ", "-c ", "--requirement ", "--constraint ", "--requirement=", "--constraint="})
+      if (code.starts_with(option)) add(code.substr(option.size(), std::min(code.find(" #"), code.size()) - option.size()), 0);
+
   if (Bare kind = bareNames(file); kind != No) {
+    // A .txt file is a list of names or running text. Running text has a stretch of four words and more that is no name.
+    bool prose = false;
+    if (e == "txt")
+      for (size_t i = 0; i < line.size() && line.size() < 10000 && !prose;) {
+        size_t to = std::min(line.find_first_of(",;:\t", i), line.size());
+        const std::string_view part = trimmed(std::string_view(line).substr(i, to - i));
+        prose = std::count(part.begin(), part.end(), ' ') > 2 && endingOf(std::string(part)).empty();
+        i = to + 1;
+      }
+    const size_t before = found.size();
     static const std::string_view kEnds = "\t,;=<>|\"'`()[]{}";
     for (size_t i = 0; i <= line.size();) {
       size_t to = i;
@@ -230,6 +247,7 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
       if (item.substr(0, 2) == "- ") add(item.substr(2), i);
       i = to + 1;
     }
+    if (prose) for (size_t i = before; i < found.size(); ++i) if (!found[i].why) found[i].why = "only in the text of a document";
   }
   return found;
 }
@@ -294,7 +312,8 @@ class Project {
 static std::string cleaned(std::string s, bool& relative, std::vector<size_t>& source) {
   source.clear();
   relative = s.rfind("./", 0) == 0 || s.rfind("../", 0) == 0 || s.rfind(".\\", 0) == 0 || s.rfind("..\\", 0) == 0;
-  const size_t cut = s.rfind("res://", 0) == 0 ? 6 : 0;
+  size_t cut = s.rfind("res://", 0) == 0 ? 6 : 0;
+  if (s.rfind("avares://", 0) == 0) cut = std::min(s.find('/', 9), s.size());   // Avalonia, with the name of a library in front
   s.erase(0, cut);
   if (s.find("://") != std::string::npos) return "";
   if (s.rfind("//", 0) == 0 || s.rfind("\\\\", 0) == 0 || s[0] == '~' || (s.size() > 1 && s[1] == ':')) return "";
@@ -319,7 +338,7 @@ static std::string cleaned(std::string s, bool& relative, std::vector<size_t>& s
     i = j + 1;
     if (part.empty() || part == ".") continue;
     if (part == "..") { if (!parts.empty()) parts.pop_back(); }
-    else if (part.find_first_of("${}%") != std::string::npos || part == "@") parts.clear();   // "$ROOT/", "{folder}/" and "@/" stand for a folder
+    else if (part.find_first_of("${}%") != std::string::npos || (part[0] == '@' && !from && j < out.size())) parts.clear();   // "$ROOT/", "{folder}/", "@/" and "@assets/" stand for a folder
     else parts.push_back({from, part});
   }
   if (!out.empty() && out.back() != '/' && parts.empty()) return "";
@@ -506,6 +525,10 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
   std::map<std::string, Written> wrong;
   std::string text, bytes;
   std::vector<size_t> source;
+  std::optional<GitRules> git;
+  if (patch) git.emplace(root);
+  std::uint64_t newEnds = 0;
+  std::vector<std::string> recodedFiles;
   for (auto& [path, size] : texts) {
     if (ignored(path)) continue;
     std::ifstream f(forSystem(root + "/" + path), std::ios::binary);
@@ -518,8 +541,9 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
     }
     if (!textOf(f, text, bytes) || ours(text)) continue;
     Letters letters;   // to change in this file
+    const bool recoded = patch && git->recodes(path);
     ++r.files;
-    bool inBlock = false;
+    bool inBlock = false, skippedHere = false;
     const bool test = inTests(path);
     std::uint64_t number = 0;
     for (size_t i = 0; i < text.size();) {
@@ -535,7 +559,8 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
         auto w = wrongHere.find(name);
         if (!patch || w == wrongHere.end() || n.why || test) return;
         Letters change;
-        const bool can = !w->second.unclear && correct(n, name, source, w->second.real, line, change);
+        if (recoded) skippedHere = w->second.places[0].recoded = true;
+        const bool can = !recoded && !w->second.unclear && correct(n, name, source, w->second.real, line, change);
         fixes[name].push_back({can, std::move(change)});
       };
       for (auto& n : namesIn(line, path, inBlock)) {
@@ -582,9 +607,18 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
       for (auto& [at, letter] : lineLetters) letters.emplace_hint(letters.end(), i + at, letter);
       i = to + 1;
     }
+    if (skippedHere) recodedFiles.push_back(path);
     if (letters.empty()) continue;
+    if (git->changesEnds(path, bytes.empty() ? text : bytes)) ++newEnds;
     r.patch += difference(path, bytes.empty() ? text : bytes, bytes.empty() ? letters : inUtf16(letters, bytes));
     ++r.patchedFiles;
+  }
+  if (newEnds) r.gitNotes.push_back("core.autocrlf or eol gives Windows line ends to " + std::to_string(newEnds) + (newEnds == 1 ? " file" : " files") + " when git applies the patch");
+  if (!recodedFiles.empty()) {
+    std::string which;
+    for (size_t i = 0; i < recodedFiles.size() && i < 3; ++i) which += (i ? ", " : "") + recodedFiles[i];
+    if (recodedFiles.size() > 3) which += " and " + std::to_string(recodedFiles.size() - 3) + " more";
+    r.gitNotes.push_back("not in the patch because of working-tree-encoding, git would refuse it: " + which);
   }
   for (int notes : {0, 1})
     for (auto& [name, w] : wrong) if (w.note() == (bool)notes) r.findings.push_back(w);

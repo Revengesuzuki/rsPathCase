@@ -10,6 +10,7 @@ struct Place {
   std::uint64_t line = 0;
   const char* why = nullptr;   // why nothing opens a file under that name here
   bool patched = false;        // the patch corrects it
+  bool recoded = false;        // it cannot, because git changes the encoding of the file
 };
 
 struct Written {
@@ -33,6 +34,7 @@ struct ReadResult {
   std::vector<std::string> failed; // could not be read
   std::string patch;               // for git apply, empty when there is nothing to correct
   std::uint64_t patchedNames = 0, patchedFiles = 0;
+  std::vector<std::string> gitNotes; // what git would do to the patch besides applying it
 };
 
 // The first line of every patch we write. We know our own files by it.
