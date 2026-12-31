@@ -12,6 +12,7 @@ cp "$tool" "the tool/"; tool="$PWD/the tool/${tool##*/}"
 python=$(command -v python)
 export PYTHONDONTWRITEBYTECODE=1
 if [ -n "$windows" ]; then
+  own=("USERPROFILE=$USERPROFILE" "TEMP=$TEMP" "TMP=$TMP")   # for PowerShell below, which writes into them
   export USERPROFILE; USERPROFILE=$(cygpath -w "$PWD/the home"); export TEMP; TEMP=$(cygpath -w "$PWD/the temp"); export TMP="$TEMP"
 else
   export HOME="$PWD/the home" TMPDIR="$PWD/the temp"
@@ -56,7 +57,7 @@ python -c "import json; json.load(open('out/report.json'))"; same "a report outs
 
 left() {
   if [ -n "$windows" ]; then
-    powershell -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object CommandLine -like '*wait.py*').Count" | tr -d '\r'
+    env "${own[@]}" powershell -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object CommandLine -like '*wait.py*').Count" | tr -d '\r'
   else
     pgrep -fc 'python.* wait\.py' || true
   fi
