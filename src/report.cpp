@@ -247,8 +247,9 @@ std::string asText(const ReadResult& r, bool strict, const std::string& patchFil
     if (size_t left = patchFile.empty() ? 0 : notInPatch(w)) {
       s += "          not in the patch";
       if (left < w.places.size()) s += " in " + plural(left, "line", "lines");
-      const bool recoded = std::any_of(w.places.begin(), w.places.end(), [](auto& p) { return p.recoded; });
-      s += w.unclear ? ", because the files that fit are spelled in more than one way\n" : recoded ? ", because of working-tree-encoding\n" : ", because the wrong letters could not be placed for sure\n";
+      auto refused = std::find_if(w.places.begin(), w.places.end(), [](auto& p) { return p.refused; });
+      s += w.unclear ? ", because the files that fit are spelled in more than one way\n"
+           : refused != w.places.end() ? std::string(", because of ") + refused->refused + "\n" : ", because the wrong letters could not be placed for sure\n";
     }
   }
   if (notes > kNotesShown) s += "          and " + plural(notes - kNotesShown, "more note", "more notes") + ", --json lists all\n";

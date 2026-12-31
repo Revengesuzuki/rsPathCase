@@ -527,8 +527,8 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
   std::vector<size_t> source;
   std::optional<GitRules> git;
   if (patch) git.emplace(root);
-  std::uint64_t newEnds = 0;
-  std::vector<std::string> recodedFiles;
+  std::map<GitRules::Ends, std::uint64_t> newEnds;
+  std::map<std::string, std::vector<std::string>> refusedFiles;   // by the reason
   for (auto& [path, size] : texts) {
     if (ignored(path)) continue;
     std::ifstream f(forSystem(root + "/" + path), std::ios::binary);
@@ -541,7 +541,7 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
     }
     if (!textOf(f, text, bytes) || ours(text)) continue;
     Letters letters;   // to change in this file
-    const bool recoded = patch && git->recodes(path);
+    const char* refused = patch ? git->refuses(path, bytes.empty() ? text : bytes) : nullptr;
     ++r.files;
     bool inBlock = false, skippedHere = false;
     const bool test = inTests(path);
@@ -559,8 +559,8 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
         auto w = wrongHere.find(name);
         if (!patch || w == wrongHere.end() || n.why || test) return;
         Letters change;
-        if (recoded) skippedHere = w->second.places[0].recoded = true;
-        const bool can = !recoded && !w->second.unclear && correct(n, name, source, w->second.real, line, change);
+        if (refused) skippedHere = true, w->second.places[0].refused = refused;
+        const bool can = !refused && !w->second.unclear && correct(n, name, source, w->second.real, line, change);
         fixes[name].push_back({can, std::move(change)});
       };
       for (auto& n : namesIn(line, path, inBlock)) {
@@ -607,18 +607,21 @@ ReadResult readProject(const std::string& root, const std::vector<std::string>& 
       for (auto& [at, letter] : lineLetters) letters.emplace_hint(letters.end(), i + at, letter);
       i = to + 1;
     }
-    if (skippedHere) recodedFiles.push_back(path);
+    if (skippedHere) refusedFiles[refused].push_back(path);
     if (letters.empty()) continue;
-    if (git->changesEnds(path, bytes.empty() ? text : bytes)) ++newEnds;
-    r.patch += difference(path, bytes.empty() ? text : bytes, bytes.empty() ? letters : inUtf16(letters, bytes));
+    const std::string change = difference(path, bytes.empty() ? text : bytes, bytes.empty() ? letters : inUtf16(letters, bytes));
+    ++newEnds[git->endsOf(path, bytes.empty() ? text : bytes, change.find("\r\n") != std::string::npos)];
+    r.patch += change;
     ++r.patchedFiles;
   }
-  if (newEnds) r.gitNotes.push_back("core.autocrlf or eol gives Windows line ends to " + std::to_string(newEnds) + (newEnds == 1 ? " file" : " files") + " when git applies the patch");
-  if (!recodedFiles.empty()) {
+  for (auto& [ends, n] : newEnds)
+    if (ends != GitRules::Same)
+      r.gitNotes.push_back(std::string("core.autocrlf or eol gives ") + (ends == GitRules::Windows ? "Windows" : "Unix") + " line ends to " + std::to_string(n) + (n == 1 ? " file" : " files") + " when git applies the patch");
+  for (auto& [why, files] : refusedFiles) {
     std::string which;
-    for (size_t i = 0; i < recodedFiles.size() && i < 3; ++i) which += (i ? ", " : "") + recodedFiles[i];
-    if (recodedFiles.size() > 3) which += " and " + std::to_string(recodedFiles.size() - 3) + " more";
-    r.gitNotes.push_back("not in the patch because of working-tree-encoding, git would refuse it: " + which);
+    for (size_t i = 0; i < files.size() && i < 3; ++i) which += (i ? ", " : "") + files[i];
+    if (files.size() > 3) which += " and " + std::to_string(files.size() - 3) + " more";
+    r.gitNotes.push_back("not in the patch because of " + why + ", git might refuse all of it: " + which);
   }
   for (int notes : {0, 1})
     for (auto& [name, w] : wrong) if (w.note() == (bool)notes) r.findings.push_back(w);
