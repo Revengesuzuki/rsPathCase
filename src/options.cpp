@@ -4,16 +4,19 @@
 
 const char* const kUsage =
     "usage: rspathcase [options] -- command [args...]\n"
+    "       rspathcase --read [options]\n"
     "\n"
     "Runs the command and reports files it asks for under a name that differs\n"
-    "from the one on disk only in letter case.\n"
+    "from the one on disk only in letter case. With --read it runs nothing and\n"
+    "looks for such names in the text files of the project.\n"
     "\n"
+    "  --read             read the files under the root instead of running a command\n"
     "  --root DIR         only look at files under DIR (default: current folder)\n"
     "  --keep-going       hand the program the real file and carry on, so one run\n"
     "                     shows more than the first mismatch (Linux only)\n"
     "  --time-limit SEC   stop the program after SEC seconds\n"
     "  --ignore PATTERN   skip requested paths that match, written as in the\n"
-    "                     report, * and ? allowed\n"
+    "                     report, * and ? allowed; with --read also text files\n"
     "  --strict           count notes as mismatches\n"
     "  --json FILE        also write the report as JSON, replaces only an older one\n"
     "  --github           mark mismatches in a GitHub Actions run and its summary\n"
@@ -33,6 +36,7 @@ Options parseOptions(const std::vector<std::string>& args) {
     if (a == "--version") { o.version = true; return o; }
     if (a == "--keep-going") { o.watch.keepGoing = true; continue; }
     if (a == "--github") { o.github = true; continue; }
+    if (a == "--read") { o.read = true; continue; }
     if (a == "--strict") { o.strict = true; continue; }
 
     std::string value;
@@ -71,6 +75,9 @@ Options parseOptions(const std::vector<std::string>& args) {
     }
   }
   o.watch.command.assign(args.begin() + i, args.end());
-  if (o.watch.command.empty()) o.error = "no command given";
+  if (o.read) {
+    if (!o.watch.command.empty()) o.error = "--read runs no command";
+    else if (o.watch.keepGoing || o.watch.timeLimit) o.error = "--keep-going and --time-limit need a command, --read runs none";
+  } else if (o.watch.command.empty()) o.error = "no command given";
   return o;
 }

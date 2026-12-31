@@ -2,6 +2,7 @@
 #include <string>
 
 #include "options.hpp"
+#include "read.hpp"
 
 enum ExitCode { kClean = 0, kMismatch = 1, kCannotRun = 2, kIncomplete = 3 };
 
@@ -17,10 +18,16 @@ struct Report {
   ExitCode code = kClean;
 };
 
+ExitCode codeOf(const ReadResult& r, bool strict);
+
 Report makeReport(const Options& o, const Disk& disk, Recorder& rec, const WatchResult& run);
 // Without control characters, so a name can neither steer the terminal nor start a line that GitHub obeys.
 std::string printable(const std::string& s);
 std::string asText(const Report& r);
+std::string asText(const ReadResult& r, bool strict);
 std::string asJson(const Report& r);
+std::string asJson(const ReadResult& r, bool strict);
 std::string asAnnotations(const Report& r);   // GitHub workflow commands
+std::string asAnnotations(const ReadResult& r, bool strict);
 std::string asSummary(const Report& r);       // Markdown for the run page
+std::string asSummary(const ReadResult& r, bool strict);

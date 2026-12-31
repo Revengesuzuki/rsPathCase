@@ -197,3 +197,118 @@ std::string asSummary(const Report& r) {
   for (auto& hint : r.hints) s += "\nNot checked: " + code(hint, false) + "\n";
   return s + "\n";
 }
+
+static std::string at(const Place& p) { return p.file + ":" + std::to_string(p.line); }
+static bool wrong(const Written& w, bool strict) { return strict || !w.note(); }
+static size_t wrongIn(const ReadResult& r, bool strict) {
+  return (size_t)std::count_if(r.findings.begin(), r.findings.end(), [&](auto& w) { return wrong(w, strict); });
+}
+// What a clean result cannot speak for.
+static std::vector<std::string> notRead(const ReadResult& r) {
+  std::vector<std::string> why;
+  if (!r.files && r.failed.empty()) why.push_back("there is no text file under " + r.root);
+  for (size_t i = 0; i < r.failed.size() && i < 10; ++i) why.push_back("could not read " + r.failed[i]);
+  if (r.failed.size() > 10) why.push_back("could not read " + std::to_string(r.failed.size() - 10) + " more");
+  return why;
+}
+static std::string tooLarge(const ReadResult& r) {
+  return r.large ? "left out " + plural(r.large, "text file", "text files") + " over 8 MB" : "";
+}
+
+ExitCode codeOf(const ReadResult& r, bool strict) {
+  return wrongIn(r, strict) ? kMismatch : r.files && r.failed.empty() ? kClean : kIncomplete;
+}
+
+std::string asText(const ReadResult& r, bool strict) {
+  constexpr size_t kPlaces = 3;
+  std::string s;
+  const size_t bad = wrongIn(r, strict), notes = r.findings.size() - bad;
+  size_t shown = 0;
+  for (auto& w : r.findings) {
+    const bool note = !wrong(w, strict);
+    if (note && ++shown > kNotesShown) break;
+    s += note ? "note      " : "mismatch  ";
+    s += "written    " + printable(w.name) + "\n          on disk    " + printable(w.real);
+    if (w.others) s += " and " + plural(w.others, "other place", "other places");
+    s += "\n          in         ";
+    for (size_t i = 0; i < w.places.size() && i < kPlaces; ++i) s += (i ? ", " : "") + printable(at(w.places[i]));
+    if (w.places.size() > kPlaces) s += " and " + plural(w.places.size() - kPlaces, "more line", "more lines");
+    s += "\n";
+    if (note) s += std::string("          ") + w.places[0].why + "\n";
+  }
+  if (notes > kNotesShown) s += "          and " + plural(notes - kNotesShown, "more note", "more notes") + ", --json lists all\n";
+  s += bad ? "rspathcase: " + plural(bad, "mismatch", "mismatches") : "rspathcase: no mismatch in the names we could read";
+  if (notes) s += ", " + plural(notes, "note", "notes");
+  if (r.ignored) s += ", " + plural(r.ignored, "name", "names") + " ignored";
+  s += " (" + plural(r.names, "name", "names") + " of files in " + plural(r.files, "text file", "text files") + " under " + printable(r.root) + ")\n";
+  for (auto& why : notRead(r)) s += "rspathcase: incomplete, " + printable(why) + "\n";
+  if (r.large) s += "rspathcase: " + tooLarge(r) + "\n";
+  s += "rspathcase: nothing was run, so names that the program puts together were not seen\n";
+  return s;
+}
+
+std::string asJson(const ReadResult& r, bool strict) {
+  auto list = [](const std::vector<std::string>& v) {
+    std::string s = "[";
+    for (size_t i = 0; i < v.size(); ++i) s += (i ? ", " : "") + quote(v[i]);
+    return s + "]";
+  };
+  std::string s = "{\n  \"version\": " + quote(RSPATHCASE_VERSION) + ",\n  \"mode\": \"read\",\n  \"exit_code\": " + std::to_string(codeOf(r, strict)) +
+                  ",\n  \"root\": " + quote(r.root) + ",\n  \"text_files\": " + std::to_string(r.files) + ",\n  \"names\": " + std::to_string(r.names) +
+                  ",\n  \"names_ignored\": " + std::to_string(r.ignored) + ",\n  \"incomplete\": " + list(notRead(r)) + ",\n  \"hints\": " +
+                  list(r.large ? std::vector{tooLarge(r)} : std::vector<std::string>{}) + ",\n  \"findings\": [";
+  for (size_t i = 0; i < r.findings.size(); ++i) {
+    const Written& w = r.findings[i];
+    s += i ? ",\n    {" : "\n    {";
+    s += "\"kind\": " + quote(wrong(w, strict) ? "mismatch" : "note") + ", \"written\": " + quote(w.name) + ", \"on_disk\": " + quote(w.real) +
+         ", \"other_files\": " + std::to_string(w.others) + ", \"places\": [";
+    for (size_t k = 0; k < w.places.size(); ++k)
+      s += (k ? ", " : "") + ("{\"file\": " + quote(w.places[k].file)) + ", \"line\": " + std::to_string(w.places[k].line) +
+           (w.places[k].why ? ", \"why\": " + quote(w.places[k].why) : "") + "}";
+    s += "]}";
+  }
+  return s + (r.findings.empty() ? "]\n}\n" : "\n  ]\n}\n");
+}
+
+std::string asAnnotations(const ReadResult& r, bool strict) {
+  // The place goes between commas and colons, which GitHub wants written differently there.
+  auto value = [](const std::string& s) {
+    std::string out;
+    for (char c : escaped(s)) out += c == ',' ? "%2C" : c == ':' ? "%3A" : std::string(1, c);
+    return out;
+  };
+  std::string s;
+  const size_t bad = wrongIn(r, strict);
+  size_t shown = 0;
+  for (auto& w : r.findings) {
+    if (!wrong(w, strict) || (bad > 10 && shown == 9)) break;
+    ++shown;
+    auto place = std::find_if(w.places.begin(), w.places.end(), [](auto& p) { return !p.why; });
+    if (place == w.places.end()) place = w.places.begin();
+    s += "::error file=" + value(place->file) + ",line=" + std::to_string(place->line) + ",title=Wrong letter case::" + escaped(w.name) +
+         " is written here, on disk it is " + escaped(w.real) + "\n";
+  }
+  if (bad > shown) s += "::error title=Wrong letter case::" + std::to_string(bad - shown) + " more in the log\n";
+  if (!bad)
+    for (auto& why : notRead(r)) s += "::error title=Incomplete::" + escaped(why) + "\n";
+  return s;
+}
+
+std::string asSummary(const ReadResult& r, bool strict) {
+  std::string s = "### rsPathCase, names in text files\n\n";
+  const size_t bad = wrongIn(r, strict);
+  if (bad) {
+    s += plural(bad, "name is", "names are") + " written with the wrong letter case.\n\n| Written | On disk | Where |\n|---|---|---|\n";
+    for (size_t i = 0; i < bad && i < 100; ++i) {
+      const Written& w = r.findings[i];
+      s += "| " + code(w.name, true) + " | " + code(w.real, true) + " | " + code(at(w.places[0]), true) +
+           (w.places.size() > 1 ? " and " + std::to_string(w.places.size() - 1) + " more" : "") + " |\n";
+    }
+    if (bad > 100) s += "\n" + std::to_string(bad - 100) + " more in the log.\n";
+  } else {
+    s += "No mismatch in the names we could read (" + plural(r.names, "name", "names") + " in " + plural(r.files, "text file", "text files") + ").\n";
+  }
+  for (auto& why : notRead(r)) s += "\nIncomplete: " + code(why, false) + "\n";
+  if (r.large) s += "\nNot checked: " + tooLarge(r) + ".\n";
+  return s + "\n";
+}

@@ -1,5 +1,5 @@
 name: rsPathCase
-description: Runs a command and fails when it asks for files under the wrong letter case.
+description: Runs a command, or reads your files, and fails when a file name has the wrong letter case.
 author: Revengesuzuki
 branding:
   icon: type
@@ -8,12 +8,15 @@ branding:
 inputs:
   run:
     description: The command to watch. Several lines are allowed; bash runs them.
-    required: true
+    default: ""
+  read:
+    description: Set to true to look for wrong names in the text files too, before the command. Needs no command.
+    default: "false"
   root:
     description: Only files under this folder count.
     default: .
   working-directory:
-    description: Where the command starts.
+    description: Where the command starts, and what root is seen from.
     default: .
   keep-going:
     description: Set to true to see more than the first mismatch. Linux only.
@@ -22,10 +25,10 @@ inputs:
     description: Stop the command after this many seconds.
     default: ""
   ignore:
-    description: Requested paths to skip, one pattern per line.
+    description: Requested paths to skip, one pattern per line. With read also text files.
     default: ""
   json:
-    description: Also write the report to this file.
+    description: Also write the report to this file. With read and run it is the one of the command.
     default: ""
 
 runs:
@@ -44,11 +47,12 @@ runs:
         { cmake -S "$SOURCE" -B "$build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release > "$build.log" &&
             cmake --build "$build" --config Release --parallel 4 &&
             cmake --install "$build" --config Release --prefix "$build/ready"; } >> "$build.log" || { cat "$build.log"; exit 2; }
-    - name: Watch the command
+    - name: Look for wrong names
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         RSPC_RUN: ${{ inputs.run }}
+        RSPC_READ: ${{ inputs.read }}
         RSPC_ROOT: ${{ inputs.root }}
         RSPC_KEEP: ${{ inputs.keep-going }}
         RSPC_LIMIT: ${{ inputs.time-limit }}
@@ -60,14 +64,28 @@ runs:
         if [ "$RUNNER_OS" = Windows ]; then bash="$(cygpath -w "$BASH")"; fi
         printf '%s\n' "$RSPC_RUN" > "$RUNNER_TEMP/rspathcase-run.sh"
         args=(--github --root "${RSPC_ROOT:-.}")
+        while IFS= read -r p; do
+          if [ -n "$p" ]; then args+=(--ignore "$p"); fi
+        done <<< "$RSPC_IGNORE"
+        report=()
+        if [ -n "$RSPC_JSON" ]; then report=(--json "$RSPC_JSON"); fi
+        case "$RSPC_READ" in
+          [Tt]rue|TRUE) read=1 ;;
+          [Ff]alse|FALSE|"") read= ;;
+          *) echo "::error::read has to be true or false, not ${RSPC_READ//[$'\r\n']/ }"; exit 2 ;;
+        esac
+        case "$RSPC_RUN" in *[![:space:]]*) command=1 ;; *) command= ;; esac
+        if [ -z "$read$command" ]; then echo "::error::There is nothing to do. Give a command in run, or set read to true"; exit 2; fi
+        code=0
+        if [ -n "$read" ]; then
+          if [ -n "$command" ]; then "$tool" --read "${args[@]}" || code=$?
+          else "$tool" --read "${args[@]}" "${report[@]}"; exit; fi
+        fi
         case "$RSPC_KEEP" in
           [Tt]rue|TRUE) args+=(--keep-going) ;;
           [Ff]alse|FALSE|"") ;;
           *) echo "::error::keep-going has to be true or false, not ${RSPC_KEEP//[$'\r\n']/ }"; exit 2 ;;
         esac
         if [ -n "$RSPC_LIMIT" ]; then args+=(--time-limit "$RSPC_LIMIT"); fi
-        if [ -n "$RSPC_JSON" ]; then args+=(--json "$RSPC_JSON"); fi
-        while IFS= read -r p; do
-          if [ -n "$p" ]; then args+=(--ignore "$p"); fi
-        done <<< "$RSPC_IGNORE"
-        "$tool" "${args[@]}" -- "$bash" -e "$RUNNER_TEMP/rspathcase-run.sh"
+        "$tool" "${args[@]}" "${report[@]}" -- "$bash" -e "$RUNNER_TEMP/rspathcase-run.sh"
+        exit "$code"

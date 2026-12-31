@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsPathCase VERSION 0.3.21 LANGUAGES CXX)
+project(rsPathCase VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,7 +18,7 @@ else()
   message(FATAL_ERROR "rsPathCase runs on 64-bit x86 Linux and Windows only.")
 endif()
 
-add_library(core STATIC src/disk.cpp src/recorder.cpp src/report.cpp src/options.cpp src/outside.cpp ${WATCHER})
+add_library(core STATIC src/disk.cpp src/recorder.cpp src/report.cpp src/options.cpp src/outside.cpp src/read.cpp ${WATCHER})
 target_include_directories(core PUBLIC src)
 if(NOT WIN32)
   find_package(Threads REQUIRED)

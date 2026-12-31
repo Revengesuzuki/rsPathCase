@@ -856,6 +856,81 @@ empty one. Only such files were renamed.
 livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
 mismatches.
 
+## `--read` on real projects, 1.0.0: what we will measure
+
+Written before the code ran on any project.
+
+- Projects: the lists of `tests/healthy.sh`, at the commits named there, only downloaded and not built. `first`, `picked` and `games` are for finding mistakes in the
+  rules. `next`, `extra`, `ruby` and `systems` come after the rules are done and are run once for the result. If a rule changes after that, the result says so.
+- We look at every mismatch by hand. It is right when the text means that file and Linux would not find it under the written name. Everything else is a false alarm,
+  also a test that writes a wrong name on purpose.
+- Allowed: at most 1 in 20 projects of the second group with a false alarm. With more than that `--read` does not come out.
+- Renamed files: in the games of the list `games` we give pictures, sounds and data files that a text file names in full another first letter. At least 9 in 10 have
+  to be reported, and nothing that was not renamed.
+- The seven known bugs: before the fix and after it.
+
+## `--read` on real projects: the second group, and a third one
+
+The second group had a false alarm in 6 of 71 projects, which is more than the 1 in 20 we allow. So the rules changed, and that group cannot give the result any more.
+What was wrong:
+
+- A name with dots such as `sample.dashboard.auth` was taken for a folder. A single word only fits files now.
+- `lower().endswith("cmakelists.txt")` was a mismatch. A line that turns letters gives a note now.
+- Tests that write a wrong name on purpose, or give a file they make a name that lies elsewhere in other letters. In a test only pictures, sounds, fonts and the like
+  can be a mismatch now, everything else is a note.
+- A README that describes files on another branch. In a document only links can be a mismatch now.
+- An `#include` found its header in a part of the project that has nothing to do with it.
+
+The third group, written down before the tool ran on any of it: GitHub's search by stars on 31 December 2026 for the topics `love2d`, `pygame`, `monogame`, `sdl2` with
+`game`, and `html5-game`, with 50 to 3,000 stars, a push since June 2025, not archived, below 100 MB. From each the first ten that are no link list and in none of our lists.
+To these come the 22 projects of the list `names`. Everything else is as above. Nobody has looked at their names before.
+
+## `--read` on real projects: the third group, and a fourth one
+
+A false alarm in 4 of 72 projects, one more than we allow. Again the rules changed and a new group was needed:
+
+- `<file name="SYSTEM.CNF" source="system.cnf"/>` has the right name on the same line. That is a note now.
+- A file whose text gives its own name in other letters. That is a note.
+- A test that makes a picture under a name of its own. Everything in tests is a note now. A test that opens a wrong name fails when it runs, and `rspathcase -- npm test`
+  sees it.
+- A single word such as `main.pas` fitted a file in a folder further up. It only fits its own folder and the root now, unless it is a picture, a sound, a font or the like.
+
+The fourth group, written down before the tool ran on any of it: the next ten of each of the five topics, and the first five each of the topics `electron-app`, `wpf` and `flask`
+with 500 to 3,000 stars. `sdl2` goes down to 20 stars, because there are no ten more above 50, and `html5-game` has only what is left. Link lists and tutorials are left out.
+
+## `--read` on real projects: what came out
+
+| Group | Projects | Text files | Names of project files in them | Mismatches | Notes | Projects with a false alarm |
+|---|--:|--:|--:|--:|--:|--:|
+| 1, used to find mistakes in the rules | 74 | 59,723 | 28,496 | 8 | 2 | 1 |
+| 2, with the rules of the time | 71 | | | | | 6 |
+| 3, with the rules of the time | 72 | | | | | 4 |
+| 4, with the rules of 1.0.0 | 65 | 22,697 | 28,175 | 13 | 6 | 1 |
+
+Only the fourth group counts, because the rules did not change after it. 1 in 65 is within the 1 in 20 we allow. After it we only changed how long lines are searched, so that a file with one line
+of 8 MB does not take minutes, and all nine reports of the four groups stayed the same to the letter. With the rules of 1.0.0 the groups 2 and 3 have 32 mismatches, and we saw no
+false alarm among them. That proves little, since the rules were made with them.
+
+The false alarm of the fourth group is a `README.TXT` that writes the names of two source files in capitals. Prose in a `.txt` file counts when a name stands between two commas.
+The one of the first group is a page that asks for `app.css`, which the build makes from `App.css`.
+
+11 of the 13 mismatches in the fourth group are names that Linux would not find: links in a README, pictures that examples load, projects in a build file, solutions
+that a workflow builds on Windows, a header. They are in six of the 65 projects. We tell nobody's name here.
+
+Renamed files, by a script of our own that does not use our code: it takes every picture, sound, font, model and data file whose name some text in the project has, and gives it another
+first letter.
+
+- The 19 games of the list `games`: 777 of 798 reported, nothing else. That is 97 in 100, the goal was 90. Most of the others stand in comments. A few get their name from two strings
+  that no call joins.
+- The fourth group, which had no goal: 969 of 1,279 reported, nothing else. The script also counts names in comments, in web addresses, in running text and in tests, which `--read`
+  leaves alone on purpose. It does miss names behind an alias of a build tool such as `@assets/`, `pack://` addresses in WPF, and `-r base.txt` in lists for pip.
+
+The seven known bugs were not tried with `--read`. The permission check on the machine we work on refused to download them this time. They were not run again with 1.0.0 either, and the code
+that watches programs is the one of 0.3.21.
+
+180,000 random files with address and undefined-behaviour checks: no error. The slowest project had 15,660 text files and took 6.5 seconds.
+`tests/read.sh` repeats 64 projects of the fourth group.
+
 ## What the audits for 0.3.21 found
 
 There were four, each with a build of its own. The last one comes first here. The fourth build is what came out as 0.3.21.

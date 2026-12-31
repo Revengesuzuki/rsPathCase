@@ -98,5 +98,28 @@ jobs:
         with:
           run: cat README.md > /dev/null
           keep-going: maybe
-      - name: Check that both failed
-        run: test "${{ steps.wrong.outcome }} ${{ steps.unknown.outcome }}" = "failure failure"
+      - name: Something wrong in a text file
+        run: mkdir written; echo "load('Hero.png')" > written/game.py; echo x > written/hero.png
+      - name: The action reads the files and still runs the command
+        id: read
+        continue-on-error: true
+        uses: ./
+        with:
+          read: true
+          root: written
+          run: cat written/hero.png > ran.txt
+      - name: The action needs something to do
+        id: nothing
+        continue-on-error: true
+        uses: ./
+      - name: The action is quiet when what it reads is right
+        uses: ./
+        with:
+          read: true
+          root: written
+          ignore: "*.py"
+          json: read.json
+      - name: Check that the four failed
+        run: |
+          test "${{ steps.wrong.outcome }} ${{ steps.unknown.outcome }} ${{ steps.read.outcome }} ${{ steps.nothing.outcome }}" = "failure failure failure failure"
+          test -s ran.txt; grep '"mode": "read"' read.json

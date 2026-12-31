@@ -29,16 +29,35 @@ four audits: harm to files of the user, how the tool itself is started, what the
 
 ## 1.0.0: names in files that the run never opened
 
+Out since 31 December 2026 as `rspathcase --read`.
+
 The first limit in the README is that a run says nothing about files it did not touch. If the test never enters level two, a wrong name in there stays. So 1.0.0
-gets a second way to look, without running anything: it reads the text files of the project, takes the strings that look like paths, and reports those that name a
+has a second way to look, without running anything: it reads the text files of the project, takes the strings that look like paths, and reports those that name a
 file of the project in other letters. It only reads. A run stays the stronger proof, because it also sees names that a program puts together.
 
-Nothing of this is written yet. Before that:
+What other tools do, looked up on 31 December 2026:
 
-- Look at the tools that check paths in source code, and say here what this one does that they do not.
-- Write down, before the first run, which projects count and how many false alarms are allowed. The healthy projects of `tests/healthy.sh`, the seven known bugs and
-  the games with renamed files are there already.
-- Decide how it counts a name that two folders could mean, and names in comments.
+| Tool | Reads | Leaves out |
+|---|---|---|
+| exactcase | imports, `url()`, HTML and Markdown links, and in other languages quoted paths that start with `./` or `../` | `"assets/Hero.png"`, `"Hero.png"`, `Assets\Hero.png`, folders and names in separate strings, files that git does not track |
+| godot-refcheck, godot-path-audit, godot-project-check, GamePack Doctor and more | `res://` in Godot projects | every other engine and language |
+| AssetGuard | `src` and `url()` in `.ui`, `.html` and `.css` | everything else |
+| site-refguard | links in finished HTML and CSS | everything else |
+| tmx-preflight | maps of Tiled | everything else |
+| casetrap, import-case-guard, TypeScript | imports | names of pictures, sounds and data |
+| CaseRePort | source trees; registered on SourceForge in 2005 | we did not try it |
+
+exactcase comes closest. It had one commit, nine days old, when we looked. We read its source and did not run it on projects. A game that loads `"images/Hero.png"`
+gets nothing from any of them unless it is made with Godot. That is the gap `--read` fills. A plain import checker would still add nothing.
+
+How it decides:
+
+- A written name counts when the project has a file or folder that ends in the same words in other letters. If any file ends in them exactly, the name is right, even
+  when it may have meant another one. So a name that two folders could mean is only wrong when it fits neither. That misses some mistakes and saves many false alarms.
+- A name in a comment, in the text of a document or in a test is a note. Nothing opens the first two. Tests write wrong names on purpose, and running them shows more.
+- A picture, a sound or a font may lie anywhere in the project. Any other file has to be where the name leads from the folder of the text or one above it.
+- Web addresses, and what lies in `.git`, `node_modules` and virtual environments, are not read.
+- `docs/NOTES.md` has the projects and the number of false alarms we allow, written down before the first run.
 
 It is out when the tests pass on both systems, an audit of the new code finds nothing, and `tests/harmless.sh` covers it. What 2.0.0 and 3.0.0 bring is open.
 
@@ -64,7 +83,7 @@ Checked on 25 December 2026.
 We found no maintained general tool that does this job. Three differently worded searches for one came back empty.
 That is not proof that none exists. Unity, Wine and Process Monitor were not checked.
 
-A second import checker would add nothing, so rsPathCase will not read source code.
+A second import checker would add nothing, so rsPathCase 0.1 did not read source code. For 1.0.0 we looked again, see above.
 
 ## What the prototype showed
 
