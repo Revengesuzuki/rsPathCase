@@ -1014,6 +1014,68 @@ got exactly the asked name, the executable bit stayed, and line ends changed onl
 
 Not tried: games on Windows (there only our tests and one step of the workflow use `git apply --cached`), engines such as Godot and Unity, very large projects, and whether a game still works in the parts that the run did not reach.
 
+## The audit of the patch that renames files, 3.0.0: what we will measure
+
+Written after the first round of the audit changed how texts are searched, and before that code ran on any project.
+
+- Games: the 19 of the list `games` again, with the rule above and nothing changed in it. The scripts of the first time are gone, so these are new ones, and the files that get another letter are not all the same.
+- Godot: the demos of `godotengine/godot-demo-projects` in the folders `2d` and `audio`, with the Godot that they are made for (4.7) and no screen. Each is imported first and then runs for 300 frames.
+- Programs that are no games: the lists `first` and `picked` in their order, until ten of them have set up and run here. Files that are no code get another first letter, one in three, chosen by a fixed seed.
+- For every kind: as they are, no patch may have a file. Not one file may get another name than its old one. After `git apply` the same run reports nothing but what had stayed out, and opens every file that it had opened before.
+- Harm: for half of the renamed files a new text names the file as it is on the disk now, and this time in one of eight ways in turn: the whole name, a folder that the program fills in, a search pattern with a star, the name without its
+  ending, the start of it in front of a number, `%20` for a blank, an address in Markdown, and a file that is no text. Not one of those may be in the patch.
+- The limit of 9 in 10 holds for the games only. For the others we say the share and why files stay out.
+
+## The audit of the patch that renames files, 3.0.0: what came out
+
+31 December 2026, on an ARM machine with Linux 6.18, Python 3.13, pygame 2.6.1 or what the game asks for, LÖVE 11.5 and Godot 4.7. The program was the one of that evening, before the change that reads the whole repository and not only
+the root. Here the two are the same folder.
+
+| | Games | Godot demos | Other programs |
+|---|--:|--:|--:|
+| started here | 17 of 19 | 36 of 36 | 12 of 12 |
+| of these, the run met a renamed file | 12 | 5 | 9 |
+| files that the runs reported | 315 | 5 | 44 |
+| of these in the patch | 283 | 4 | 19 |
+| with another new name than the right one | 0 | 0 | 0 |
+| mismatches after `git apply`, apart from what the report had left out | 0 | 0 | 0 |
+| files opened before and not afterwards | 0 | 0 | 2 |
+| files named by a new text, and in the patch all the same | 0 of 145 | 0 of 4 | 0 of 12 |
+
+- **The games missed the limit.** 283 of 315 is 89.8 in 100, and the rule wants 90. The code from before the audit gives the same 283 of 315 here, so the new search did not cause it. The first time it was 292 of 324, with other files.
+  All 32 that stay out do so because of a text that has the name or a part of it. We leave the limit where it is, so 3.0.0 does not come out like this.
+- The two files belong to one program that ran into its time limit. Neither was in the patch or in the report, because the run had not come that far. We did not repeat it with more time.
+- Godot opens its own copies of pictures and sounds. So the runs met only 5 of 336 renamed files, and this says little about Godot.
+- Half of the files in the other programs stay out because the run also used the name on the disk.
+- One text of the first try had a search pattern that did not fit its file. That was a mistake in our script, which we corrected before this run.
+
+## What the audit of the patch that renames files found, 3.0.0
+
+31 December 2026. The question was always the same: can the patch take a name away from somebody who still needs it, or make git refuse everything? Each of these had a test that failed first.
+
+First round, with 35 small projects made by hand. In 29 of them a file got its new name although a text still needed the old one, or git refused the patch:
+
+- The search knew `'Drop_' + n` and `Drop_{n}.ogg`, but not `{folder}/Drop_{n}.ogg`, `Drop_*.ogg`, `Drop_\d+`, `'Level' + n` for `Level1.png`, `P{n}.png`, `name + '_Big.png'` or `name + '.PNG'`.
+- It did not know other ways to write a letter: `my%20Photo.png`, `&amp;`, `\u00e9`, `my\ Photo.png` in a shell script.
+- `/\/*$/` and `` `img/*` `` in JavaScript opened a comment that never ended, so nothing behind it counted. `--read` had the first of the two as well.
+- Pictures in reStructuredText, AsciiDoc and Markdown with the address at the end of the text, `\includegraphics{Hero}`, and names in files that are no text, such as a scene of Blender or a finished program.
+- A folder that is a link: git refuses the whole patch when a name goes through one, and a file that was used by its right name through the link counted as not used.
+
+Second round:
+
+- `*.PNG filter=lfs` with `hero.PNG` on the disk. `git apply` wrote the small text of Git LFS to `hero.png` in place of the picture. This was the only one that changed what is in a file.
+- `*.png` in `.gitignore` with `Hero.PNG` in the repository. After the rename the file would be missing from the next commit. Our reading of `.gitignore` gave the same answer as `git check-ignore` for 21,247 names in 2,100 random repositories.
+- `%s%s` was read as a variable of Windows. A script that puts names together in random ways and asks whether the search sees it found this. Of its 4,000 cases 418 were missed at first, and 25 to 36 in the end, by seed. In those that we read, the
+  text also fits the new name, only one letter is written there, or the part begins in the middle of a word.
+- With `--root` the texts next to the root were not read. Now the whole repository is, unless its index has no file of the root, because some keep their home folder in one.
+
+1,600 random projects with odd names, links, attributes and settings, 400 of them with address and undefined-behaviour checks: git took every patch and no content changed. 11,000 folders with junk in 12 texts each gave no error under the
+same checks. 1,500 texts and 400 wrong names take 18 seconds instead of 66, and 20,000 wrong names in one folder 3.
+
+There was no round without a finding yet. Two in a row are needed before a release.
+
+Still not seen: a name of which a text has only one or two letters without a sign that something is added, names in archives and in files over 8 MB that are no text, and a program outside the repository.
+
 ## `--patch` on real projects, 2.0.0: what we will measure
 
 Written before the code ran on any project.

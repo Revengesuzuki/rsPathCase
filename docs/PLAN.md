@@ -83,12 +83,15 @@ Written on 31 December 2026 as `rspathcase --patch FILE -- command`. It waits on
 shows: under which spelling the program really asks for each file. When it always asks for `drop_1.ogg` and the disk has `Drop_1.ogg`, renaming the file ends the matter.
 
 - The tool itself renames nothing.
-- A file goes in only when the run asked for it under one single spelling, no text and no link of the project names it as it is on the disk, and nothing else has the new name. Otherwise the report says why it stays out.
+- A file goes in only when the run asked for it under one single spelling, no text and no link of the repository names it or a part of it as it is on the disk, and nothing else has the new name. Otherwise the report says why it stays out.
 - Folders, program code and files without an ending stay out.
 - Git on Windows refuses such a rename in the folder itself, but does it in the index. So the report prints another command there.
 - `docs/NOTES.md` has the rule for the measurement, written before the code ran, and what came out.
 
-Still to do before a release: two clean audits in a row, the packages, the README in a clean place, and the action in the example repository.
+The audit of 31 December 2026 found much, and no round of it was clean. Together with the games it also showed that 89.8 of 100 reported files get into the patch, and the rule wants 90. So the next step is to tell a word in a text better
+from the name of a file, by something else than these games.
+
+Still to do before a release: that limit, two clean audits in a row, the packages, the README in a clean place, and the action in the example repository.
 
 Two other ideas are dropped. The second was to show in which text the name of a run is written. A small trial on 15 games found the place of 7 in 61 names that `--read` misses, and 6 of 249 places were wrong. `docs/NOTES.md` has it.
 
