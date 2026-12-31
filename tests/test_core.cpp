@@ -334,6 +334,35 @@ static void rules() {
       CHECK(rec.findings().size() == 1 && rec.findings()[0].note == (fine ? kAway : "") && rec.findings()[0].second == !fine);
     }
     for (const char* file : {"Free/File.txt", "Free/more.txt"}) fs::remove(gRoot / file);
+    // Two processes of Mercurial want the same new folder, and the other one is faster.
+    for (const char* program : {"hg", "p"}) {
+      touch("Free/Dir/a");
+      Disk d(toUtf8(gRoot));
+      Recorder rec(d, {}, false);
+      Request make = creates("Free/dir/sub");
+      make.program = program;
+      rec.add(make);
+      fs::remove_all(gRoot / "Free/Dir");
+      touch("Free/dir/sub/x");
+      make.found = true;
+      rec.add(make);
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note.empty() == (*program == 'p'));
+      fs::remove_all(gRoot / "Free/dir");
+    }
+    // Others may have needed what they looked for.
+    for (const char* program : {"git", "p"}) {
+      touch("Free/File.txt");
+      Disk d(toUtf8(gRoot));
+      Recorder rec(d, {}, false);
+      Request look = ask("Free/file.txt", false, true), make = creates("Free/file.txt");
+      look.program = make.program = program;
+      rec.add(look);
+      fs::rename(gRoot / "Free/File.txt", gRoot / "Free/file.txt");
+      make.found = true;
+      rec.add(make);
+      CHECK(rec.findings().size() == 1 && rec.findings()[0].note.empty() == (*program == 'p'));
+      fs::remove(gRoot / "Free/file.txt");
+    }
   }
 #endif
   touch("Free/save.dat");

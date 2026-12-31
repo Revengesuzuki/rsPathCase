@@ -342,6 +342,53 @@ int main(int argc, char** argv) {
     as("git", "stat Test", option);   // leaves the program there
     o = run(option, "sh -c 'tools/git " + looks + "; tools/git remove Test/level.txt make Test/Level.txt'");
     SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
+    // "hg qpush" makes a folder in a new one, sees that this is not there yet, and makes both
+    const std::string twice = "mkdir Test/old mkdir Test/old/Sub ", old = "remove Test/Old/a.txt remove Test/Old " + kBusy;
+    again();
+    o = as("hg", "mkdir Test/old/Sub " + twice + old, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0 && count(o.program, "mkdir Test/old/Sub yes") == 1);
+    again();
+    o = as("hg", "mkdir Test/old/Sub mkdir Test/old " + old, option);   // and never the first one again
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    again();
+    o = as("hg", "open Test/old/a.txt " + kBusy + twice + old, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
+    again();
+    o = as("hg", "open Test/old/a.txt " + kBusy + "remove Test/Old/a.txt mkdir Test/old make Test/old/a.txt " + "remove Test/Old " + kBusy, option);   // to read it
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    again();
+    o = ask("mkdir Test/old/Sub " + twice + old, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 2);
+    again();
+    as("hg", "stat Test", option);
+    o = run(option, "sh -c 'tools/hg mkdir Test/old/Sub; tools/hg " + twice + old + "'");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+
+    // Who changes the letters of a folder and then makes the old one again has two.
+    again();
+    o = ask("rename Test/Old:Test/old " + kBusy + "mkdir Test/Old", option);
+    SEE(o, o.code == 1 && count(o.json, "\"second_file\": true") == 1);
+    again();
+    o = as("git", "remove Test/Old/a.txt remove Test/Old mkdir Test/old " + kBusy + "mkdir Test/Old", option);
+    SEE(o, o.code == 1 && count(o.json, "\"second_file\": true") == 1);
+
+    // "hg backout" asks in the end for the names that it deleted itself
+    const std::string change = "remove Test/level.txt make Test/Level.txt " + kBusy;
+    again();
+    o = as("hg", change + "stat Test/level.txt " + kBusy, option);
+    SEE(o, o.code == 0 && count(o.json, kBad) == 0);
+    again();
+    o = as("hg", change + "open Test/level.txt " + kBusy, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    again();
+    o = ask(change + "stat Test/level.txt " + kBusy, option);
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
+    again();
+    as("hg", "stat Test", option);
+    o = run(option, "sh -c 'tools/hg " + change + "; tools/hg stat Test/level.txt'");
+    SEE(o, o.code == 1 && count(o.json, kBad) == 1);
   }
 #endif
   fs::remove_all("Test");
