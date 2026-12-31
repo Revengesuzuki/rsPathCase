@@ -692,6 +692,27 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Moved/in/a.txt\""));
   fs::remove_all("moved");
   // and that holds for a program that starts later
+  // cmd.exe runs a script, and to it "&" starts another command
+  std::ofstream("greet.cmd") << "@echo hello %*\r\n";
+  for (const char* script : {"greet.cmd", "greet", "GREET.CMD"}) {
+    o = run("", std::string(script) + " \"a&cd.>pwned.txt\" \"b|c\" d^^e 100%");
+    SEE(o, o.code != 2 && has(o.program, "a&cd.>pwned.txt") && has(o.program, "b|c") && has(o.program, "d^e") && has(o.program, "100%") &&
+               !fs::exists("pwned.txt"));
+    fs::remove("pwned.txt");
+  }
+  o = run("", "greet.cmd \"{\\\"name\\\": 1}\"");
+  SEE(o, o.code != 2 && has(o.program, "name") && has(o.program, "1}"));
+  o = run("", "greet.cmd \"x\\\"^&cd.^>pwned.txt^&\\\"y\"");   // no way of writing this is safe
+  SEE(o, o.code == 2 && !fs::exists("pwned.txt") && !has(o.program, "hello"));
+  fs::remove("pwned.txt");
+  SetEnvironmentVariableA("RSPC_NAME", "%OS%");
+  o = run("", "greet.cmd %RSPC_NAME%");
+  SEE(o, o.code == 2 && !has(o.program, "hello"));
+  SetEnvironmentVariableA("RSPC_NAME", nullptr);
+  o = run("", "\"" + gAsker + "\" stat \"a&b\"");   // no script, so nothing to be careful with
+  SEE(o, has(o.program, "stat a&b no"));
+  fs::remove("greet.cmd");
+
   std::ofstream("later.cmd") << "@\"" << gAsker << "\" stat Assets/New.dat stat Assets/New.dat\r\n@\"" << gAsker
                              << "\" make Assets/new.dat\r\n@\"" << gAsker << "\" stat Assets/hero.png stat Assets/New.dat\r\n";
   o = run("", "later.cmd");
