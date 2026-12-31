@@ -219,7 +219,16 @@ ExitCode codeOf(const ReadResult& r, bool strict) {
   return wrongIn(r, strict) ? kMismatch : r.files && r.failed.empty() ? kClean : kIncomplete;
 }
 
-std::string asText(const ReadResult& r, bool strict) {
+// Places that a patch would have to correct and does not.
+static size_t notInPatch(const Written& w) {
+  return (size_t)std::count_if(w.places.begin(), w.places.end(), [](auto& p) { return !p.why && !p.patched; });
+}
+static std::string patched(const ReadResult& r, const std::string& where) {
+  if (!r.patchedNames) return "there is nothing to correct in " + where;
+  return "corrections of " + plural(r.patchedNames, "name", "names") + " in " + plural(r.patchedFiles, "file", "files") + " are in " + where;
+}
+
+std::string asText(const ReadResult& r, bool strict, const std::string& patchFile) {
   constexpr size_t kPlaces = 3;
   std::string s;
   const size_t bad = wrongIn(r, strict), notes = r.findings.size() - bad;
@@ -235,6 +244,11 @@ std::string asText(const ReadResult& r, bool strict) {
     if (w.places.size() > kPlaces) s += " and " + plural(w.places.size() - kPlaces, "more line", "more lines");
     s += "\n";
     if (note) s += std::string("          ") + w.places[0].why + "\n";
+    if (size_t left = patchFile.empty() ? 0 : notInPatch(w)) {
+      s += "          not in the patch";
+      if (left < w.places.size()) s += " in " + plural(left, "line", "lines");
+      s += w.unclear ? ", because the files that fit are spelled in more than one way\n" : ", because the wrong letters could not be placed for sure\n";
+    }
   }
   if (notes > kNotesShown) s += "          and " + plural(notes - kNotesShown, "more note", "more notes") + ", --json lists all\n";
   s += bad ? "rspathcase: " + plural(bad, "mismatch", "mismatches") : "rspathcase: no mismatch in the names we could read";
@@ -243,11 +257,15 @@ std::string asText(const ReadResult& r, bool strict) {
   s += " (" + plural(r.names, "name", "names") + " of files in " + plural(r.files, "text file", "text files") + " under " + printable(r.root) + ")\n";
   for (auto& why : notRead(r)) s += "rspathcase: incomplete, " + printable(why) + "\n";
   if (r.large) s += "rspathcase: " + tooLarge(r) + "\n";
+  if (!patchFile.empty()) {
+    s += "rspathcase: " + patched(r, printable(patchFile)) + "\n";
+    if (r.patchedNames) s += "rspathcase: read it, then run in " + printable(r.root) + ": git apply -p1 --whitespace=nowarn " + printable(patchFile) + "\n";
+  }
   s += "rspathcase: nothing was run, so names that the program puts together were not seen\n";
   return s;
 }
 
-std::string asJson(const ReadResult& r, bool strict) {
+std::string asJson(const ReadResult& r, bool strict, bool patch) {
   auto list = [](const std::vector<std::string>& v) {
     std::string s = "[";
     for (size_t i = 0; i < v.size(); ++i) s += (i ? ", " : "") + quote(v[i]);
@@ -264,7 +282,7 @@ std::string asJson(const ReadResult& r, bool strict) {
          ", \"other_files\": " + std::to_string(w.others) + ", \"places\": [";
     for (size_t k = 0; k < w.places.size(); ++k)
       s += (k ? ", " : "") + ("{\"file\": " + quote(w.places[k].file)) + ", \"line\": " + std::to_string(w.places[k].line) +
-           (w.places[k].why ? ", \"why\": " + quote(w.places[k].why) : "") + "}";
+           (w.places[k].why ? ", \"why\": " + quote(w.places[k].why) : "") + (patch ? w.places[k].patched ? ", \"in_patch\": true" : ", \"in_patch\": false" : "") + "}";
     s += "]}";
   }
   return s + (r.findings.empty() ? "]\n}\n" : "\n  ]\n}\n");
@@ -294,7 +312,7 @@ std::string asAnnotations(const ReadResult& r, bool strict) {
   return s;
 }
 
-std::string asSummary(const ReadResult& r, bool strict) {
+std::string asSummary(const ReadResult& r, bool strict, bool patch) {
   std::string s = "### rsPathCase, names in text files\n\n";
   const size_t bad = wrongIn(r, strict);
   if (bad) {
@@ -310,5 +328,6 @@ std::string asSummary(const ReadResult& r, bool strict) {
   }
   for (auto& why : notRead(r)) s += "\nIncomplete: " + code(why, false) + "\n";
   if (r.large) s += "\nNot checked: " + tooLarge(r) + ".\n";
+  if (patch) s += "\n" + std::string(r.patchedNames ? "The " : "Patch: ") + patched(r, "the patch") + ".\n";
   return s + "\n";
 }

@@ -17,6 +17,8 @@ const char* const kUsage =
     "  --time-limit SEC   stop the program after SEC seconds\n"
     "  --ignore PATTERN   skip requested paths that match, written as in the\n"
     "                     report, * and ? allowed; with --read also text files\n"
+    "  --patch FILE       with --read: write the corrections as a patch for git apply,\n"
+    "                     replaces only an older one and changes no other file\n"
     "  --strict           count notes as mismatches\n"
     "  --json FILE        also write the report as JSON, replaces only an older one\n"
     "  --github           mark mismatches in a GitHub Actions run and its summary\n"
@@ -46,7 +48,7 @@ Options parseOptions(const std::vector<std::string>& args) {
       a.resize(eq);
       joined = true;
     }
-    if (a != "--root" && a != "--json" && a != "--ignore" && a != "--time-limit") {
+    if (a != "--root" && a != "--json" && a != "--patch" && a != "--ignore" && a != "--time-limit") {
       o.error = "unknown option " + args[i];
       return o;
     }
@@ -57,6 +59,7 @@ Options parseOptions(const std::vector<std::string>& args) {
     if (value.empty()) { o.error = a + " needs a value"; return o; }
     if (a == "--root") o.root = value;
     else if (a == "--json") o.json = value;
+    else if (a == "--patch") o.patch = value;
     else if (a == "--ignore") {
 #ifdef _WIN32
       for (char& c : value) if (c == '\\') c = '/';   // the report has slashes, people type both
@@ -78,6 +81,7 @@ Options parseOptions(const std::vector<std::string>& args) {
   if (o.read) {
     if (!o.watch.command.empty()) o.error = "--read runs no command";
     else if (o.watch.keepGoing || o.watch.timeLimit) o.error = "--keep-going and --time-limit need a command, --read runs none";
-  } else if (o.watch.command.empty()) o.error = "no command given";
+  } else if (!o.patch.empty()) o.error = "--patch needs --read";
+  else if (o.watch.command.empty()) o.error = "no command given";
   return o;
 }

@@ -24,10 +24,10 @@ Report makeReport(const Options& o, const Disk& disk, Recorder& rec, const Watch
 // Without control characters, so a name can neither steer the terminal nor start a line that GitHub obeys.
 std::string printable(const std::string& s);
 std::string asText(const Report& r);
-std::string asText(const ReadResult& r, bool strict);
+std::string asText(const ReadResult& r, bool strict, const std::string& patchFile = "");
 std::string asJson(const Report& r);
-std::string asJson(const ReadResult& r, bool strict);
+std::string asJson(const ReadResult& r, bool strict, bool patch = false);
 std::string asAnnotations(const Report& r);   // GitHub workflow commands
 std::string asAnnotations(const ReadResult& r, bool strict);
 std::string asSummary(const Report& r);       // Markdown for the run page
-std::string asSummary(const ReadResult& r, bool strict);
+std::string asSummary(const ReadResult& r, bool strict, bool patch = false);
