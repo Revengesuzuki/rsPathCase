@@ -1,5 +1,6 @@
 name: Windows
 on: workflow_dispatch
+# For a moment only: what does git on Windows do with a rename that changes nothing but the case?
 
 permissions:
   contents: read
@@ -7,81 +8,26 @@ permissions:
 jobs:
   test:
     runs-on: windows-2025
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - name: Build
+      - shell: bash
         run: |
-          cmake -S . -B build
-          cmake --build build --config Release -j 4
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
-      - name: Say which tests this machine left out
-        shell: bash
-        run: |
-          { echo "Tests left out:"; echo; grep -hE "left out|says nothing" build/Testing/Temporary/LastTest.log || echo "- none"; } >> "$GITHUB_STEP_SUMMARY"
-      - name: A Gradle daemon that was running before is noticed
-        shell: bash
-        run: |
-          mkdir daemon; cd daemon
-          echo "rootProject.name = 'daemon'" > settings.gradle
-          echo "tasks.register('look') { doLast { println file('Settings.gradle').exists() } }" > build.gradle
-          cmd //c gradle -q look
-          for i in 1 2 3; do
-            code=0
-            "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- cmd //c gradle -q look || code=$?
-            test "$code" = 3
-          done
-      - name: A build in a Gradle daemon of its own is watched to the end
-        shell: bash
-        run: |
-          mkdir forked; cd forked; cp ../daemon/settings.gradle .
-          echo "tasks.register('look') { doLast { println file('Hero.txt').text } }" > build.gradle
-          echo hello > hero.txt
-          echo 'org.gradle.jvmargs=-Xmx700m' > gradle.properties
-          "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- cmd //c gradle --no-daemon look 2>&1 | tee ../forked.txt || true
-          grep "^mismatch .* Hero.txt" ../forked.txt
-          grep "BUILD SUCCESSFUL" ../forked.txt
-      - name: A mypy daemon behind a named pipe is mentioned
-        shell: bash
-        run: |
-          python -m pip install -q mypy==2.5.0
-          mkdir typed; cd typed
-          echo "x: int = 1" > a.py
-          dmypy run -- a.py
-          "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- dmypy run -- a.py 2>&1 | tee ../typed.txt
-          dmypy stop
-          grep "already running in this project" ../typed.txt
-      - name: npm is found the way a shell finds it
-        shell: bash
-        run: |
-          mkdir script; cd script
-          echo '{"scripts": {"hello": "node hello.js"}}' > package.json
-          echo "console.log(require('fs').existsSync('Data.json'))" > hello.js
-          echo x > data.json
-          "$GITHUB_WORKSPACE/build/Release/rspathcase.exe" -- npm run hello 2>&1 | tee ../script.txt || true
-          grep "^mismatch .* Data.json" ../script.txt
-      - name: Nothing of the user changes
-        shell: bash
-        run: bash tests/harmless.sh build/Release/rspathcase.exe "$RUNNER_TEMP/harmless test"
-      - name: Files with the names of build tools
-        shell: bash
-        run: |
-          echo "no program" > cmake
-          for name in cmake msbuild cl link ninja; do cp "$(cygpath -S)/whoami.exe" "$name.exe"; done
-      - name: The action finds nothing in a clean command
-        uses: ./
-        with:
-          run: |
-            cat README.md > /dev/null
-            python -c "open('docs/NOTES.md').read()"
-      - name: The action fails on a wrong name
-        id: wrong
-        continue-on-error: true
-        uses: ./
-        with:
-          working-directory: docs
-          run: cat Notes.md
-      - name: Check that it failed
-        shell: bash
-        run: test "${{ steps.wrong.outcome }}" = failure
+          set +e
+          W="$RUNNER_TEMP/ren"; mkdir -p "$W"; cd "$W"; git --version; git config --global user.name x; git config --global user.email x@x
+          pat() { printf 'diff --git a/%s b/%s\nsimilarity index 100%%\nrename from %s\nrename to %s\n' "$1" "$2" "$1" "$2"; }
+          mk() { rm -rf "$W/$1"; mkdir -p "$W/$1/s/a"; cd "$W/$1"; [ "$1" = none ] || git init -q .; printf 'x\0y' > s/a/Hero.png; printf 'one\r\ntwo\n' > s/a/Level.txt; [ "$1" = none ] || git add -A 2>/dev/null; }
+          say() { echo "$1: exit=$2 disk=$(ls s/a | tr '\n' ' ') index=$(git ls-files 2>/dev/null | tr '\n' ' ') status=[$(git status --short 2>/dev/null | tr '\n' ';')] $(head -c 300 "$W/err" | tr '\n' ' ')"; }
+          { pat s/a/Hero.png s/a/hero.png; pat s/a/Level.txt s/a/level.txt; } > "$W/p"
+          pat s/a/Hero.png s/a/x.tmp > "$W/1"; pat s/a/x.tmp s/a/hero.png > "$W/2"; cat "$W/1" "$W/2" > "$W/12"
+          mk none; git apply -p1 "$W/p" 2>"$W/err"; say "no repository" $?
+          mk repo; git apply -p1 "$W/p" 2>"$W/err"; say "plain" $?
+          mk repo; git apply -p1 --index "$W/p" 2>"$W/err"; say "--index" $?
+          mk repo; git apply -p1 --cached "$W/p" 2>"$W/err"; say "--cached, never committed" $?
+          mk repo; git commit -qm x; git apply -p1 --cached "$W/p" 2>"$W/err"; say "--cached, committed" $?; git commit -qm y; git status --short; git ls-tree -r --name-only HEAD
+          git checkout-index -f -a; say "then checkout-index" $?
+          mk repo; git commit -qm x; cd s; git apply -p1 --cached "$W/p" 2>"$W/err"; r=$?; cd ..; say "--cached from the subfolder" $r
+          mk repo; git config core.ignorecase false; git apply -p1 "$W/p" 2>"$W/err"; say "plain, core.ignorecase=false" $?
+          mk repo; git apply -p1 "$W/1" 2>"$W/err"; git apply -p1 "$W/2" 2>>"$W/err"; say "two patches" $?
+          mk repo; git apply -p1 "$W/12" 2>"$W/err"; say "both in one" $?
+          mk repo; git mv s/a/Hero.png s/a/hero.png 2>"$W/err"; say "git mv" $?
+          exit 0
