@@ -2,6 +2,17 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 3.0.3, 31 December
+
+If you use the action, please update to this version.
+
+- The action builds the tool in the runner's folder for temporary files now, apart from your project.
+- Windows: `rspathcase -- python game.py` takes `python` from `PATH`. A `python.exe` in the current folder comes last, as in a Linux shell it would not count at
+  all. Write `.\python.exe` to get that one. A program that is only in the current folder still starts under its bare name.
+- Windows: the tool loads its libraries from the system folder only.
+- Line breaks in options and in the inputs of the action no longer reach the log.
+- `tests/harmless.sh` checks that a run leaves the project, the home folder and the temporary files as they were.
+
 ## 3.0.2, 31 December
 
 - Every `dotnet build` in a folder such as `/home/me/MyApp` was a mismatch on Linux. NuGet asks for the folder it stands in, in small letters, to learn how

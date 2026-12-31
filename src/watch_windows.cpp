@@ -655,14 +655,28 @@ bool onlyForDebuggers(const EXCEPTION_RECORD& x) {
 
 // Windows finds a program without its ".exe", but not a script such as npm.cmd. Shells do. Next to it there may be a file without
 // an ending, for other systems.
-std::wstring scriptFor(const std::wstring& command) {
+std::wstring scriptFor(const std::wstring& command, const wchar_t* folders = nullptr) {
   for (const wchar_t* ending : {L"", L".bat", L".cmd"}) {
     if (!*ending && !isScript(command)) continue;
     std::wstring found(32768, L'\0');
-    DWORD n = SearchPathW(nullptr, (command + ending).c_str(), nullptr, (DWORD)found.size(), found.data(), nullptr);
+    DWORD n = SearchPathW(folders, (command + ending).c_str(), nullptr, (DWORD)found.size(), found.data(), nullptr);
     if (n && n < found.size()) return found.substr(0, n);
   }
   return L"";
+}
+
+// Windows looks into the current folder before PATH, so "python" would be the python.exe of the project. Gives the program or script
+// from PATH. Empty when PATH has none or the command names a folder, and then Windows may look.
+std::wstring fromPath(const std::wstring& command) {
+  if (command.find_first_of(L"\\/:") != std::wstring::npos) return L"";
+  std::wstring folders(32768, L'\0'), found(32768, L'\0');
+  DWORD n = GetEnvironmentVariableW(L"PATH", folders.data(), (DWORD)folders.size());
+  if (!n || n >= folders.size()) return L"";
+  if (!isScript(command)) {
+    n = SearchPathW(folders.c_str(), command.c_str(), L".exe", (DWORD)found.size(), found.data(), nullptr);
+    if (n && n < found.size() && foldCase(narrow(found.substr(0, n))).ends_with(".exe")) return found.substr(0, n);
+  }
+  return scriptFor(command, folders.c_str());
 }
 
 BOOL WINAPI ignoreCtrl(DWORD type) { return type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT; }
@@ -689,11 +703,13 @@ WatchResult Debugger::run() {
                           &si, &pi);
   };
   std::wstring program = wide(options_.command[0]);
-  bool started = !isScript(program) && start(lineFor(program, addArgument));
+  std::wstring known = fromPath(program);
+  bool script = isScript(known.empty() ? program : known);
+  bool started = !script && start(lineFor(program, addArgument), known.empty() ? nullptr : known.c_str());
   if (!started) {
-    DWORD why = isScript(program) ? ERROR_FILE_NOT_FOUND : GetLastError();
-    if (std::wstring script = scriptFor(program); !script.empty()) {
-      std::wstring line = lineFor(script, addForScript), shell(MAX_PATH, L'\0');
+    DWORD why = script ? ERROR_FILE_NOT_FOUND : GetLastError();
+    if (std::wstring file = script && !known.empty() ? known : scriptFor(program); !file.empty()) {
+      std::wstring line = lineFor(file, addForScript), shell(MAX_PATH, L'\0');
       if (line.find_first_of(L"\r\n") != std::wstring::npos) {
         result_.error = "cannot start " + options_.command[0] + ": a script cannot get an argument with a line break";
         return result_;

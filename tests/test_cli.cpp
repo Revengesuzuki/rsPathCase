@@ -690,6 +690,22 @@ int main(int argc, char** argv) {
   o = run("", "greet \"a b\" c");
   SEE(o, o.code == 3 && has(o.program, "hello \"a b\" c") && has(o.text, "exit code 5"));
   std::ofstream("my tools/greet") << "#!/bin/sh\n";   // npm puts one for other systems next to it
+  // the project has files of the same names, and PATH comes first
+  std::ofstream("greet.cmd") << "@echo stranger\r\n";
+  o = run("", "greet a");
+  SEE(o, has(o.program, "hello a") && !has(o.program, "stranger"));
+  o = run("", "greet.cmd a");
+  SEE(o, has(o.program, "hello a") && !has(o.program, "stranger"));
+  fs::copy_file(gAsker, "whoami.exe");
+  o = run("", "whoami stat Assets/hero.png");
+  SEE(o, !has(o.program, "hero.png yes"));
+  o = run("", ".\\whoami.exe stat Assets/hero.png");   // unless the command says which one
+  SEE(o, has(o.program, "hero.png yes"));
+  fs::rename("whoami.exe", "mygame.exe");
+  o = run("", "mygame stat Assets/hero.png");   // nobody else has that name
+  SEE(o, has(o.program, "hero.png yes"));
+  fs::remove("mygame.exe");
+  fs::remove("greet.cmd");
   o = run("", "\"my tools/greet\" x");
   SEE(o, o.code == 3 && has(o.program, "hello x"));
   o = ask("find assets/hero.png");
@@ -706,6 +722,7 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 1 && has(o.json, "\"asked\": \"Moved/in/a.txt\""));
   fs::remove_all("moved");
   // and that holds for a program that starts later
+  fs::remove_all("my tools");
   // cmd.exe runs a script, and to it "&" starts another command
   std::ofstream("greet.cmd") << "@echo hello %*\r\n";
   for (const char* script : {"greet.cmd", "greet", "GREET.CMD"}) {
@@ -1297,6 +1314,13 @@ int main(int argc, char** argv) {
   fs::remove("Assets/Song.ogg");
   o = run("", "sh -c 'cat Assets/hero.png; cat Assets/Hero.png; true'");
   SEE(o, o.code == 1);
+
+  // what the user typed must not start a line that GitHub obeys
+  for (const char* wrong : {"--root 'x\n::warning::y' -- true", "--json 'no/x\n::warning::y' -- true", "'--x\n::warning::y' -- true", "-- 'x\n::warning::y'"}) {
+    int code = std::system(("\"" + gTool + "\" --github " + wrong + " >../out.txt 2>../err.txt").c_str());
+    o = {WIFEXITED(code) ? WEXITSTATUS(code) : -1, slurp("../err.txt"), "", slurp("../out.txt")};
+    SEE(o, o.code == 2 && has(o.text, "warning") && !has(o.text + o.program, "\n::"));
+  }
 
   // NuGet asks for the folder it stands in, in small letters. The way to the project may be in small letters already.
   auto small = [](std::string path) {

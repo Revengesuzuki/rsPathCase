@@ -34,7 +34,17 @@ jobs:
           sha256sum -c ./*.sha256
           if [ "$RUNNER_OS" = Windows ]; then 7z x ./*.zip > /dev/null; else tar xzf ./*.tar.gz; fi
           mv rspathcase-*/ unpacked
-          ls -l unpacked
+          (cd unpacked && sha256sum ./*) | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          path: source
+      - name: The files in it are the program and three of ours
+        run: |
+          { echo "# rsPathCase"; grep -v "^<picture>" source/README.md; } | cat -s | diff - unpacked/README.md
+          diff source/LICENSE unpacked/LICENSE
+          diff source/NOTICE unpacked/NOTICE
+          test "$(ls unpacked | grep -vxE 'README.md|LICENSE|NOTICE|rspathcase(.exe)?' | wc -l)" = 0
       - name: Run it
         env:
           TAG: ${{ inputs.tag }}

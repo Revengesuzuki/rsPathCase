@@ -8,8 +8,8 @@ It is for people who write games, apps or tests on Windows or macOS that also ha
 own command after the `--`:
 
 ```sh
-curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.0.2/rspathcase-3.0.2-linux-x86_64.tar.gz | tar xz
-rspathcase-3.0.2-linux-x86_64/rspathcase -- npm test
+curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.0.3/rspathcase-3.0.3-linux-x86_64.tar.gz | tar xz
+rspathcase-3.0.3-linux-x86_64/rspathcase -- npm test
 ```
 
 For Windows there is a zip on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
@@ -89,7 +89,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v3.0.2
+- uses: Revengesuzuki/rsPathCase@v3.0.3
   with:
     run: python3 game.py
 ```
@@ -133,7 +133,8 @@ no other project file in between. `--keep-going` reports the opens among these.
 - 32-bit programs, and anything inside a container or chroot. The report says so and the exit code is 3.
 - Letters outside A to Z. `É.png` and `é.png` count as different files.
 - Searches with a pattern, such as `*.PNG` on Windows. A search for one name is checked.
-- On Windows, the name of the command you give to rsPathCase itself. The programs that it starts are checked.
+- On Windows, the name of the command you give to rsPathCase itself. The programs that it starts are checked. A bare name such as
+  `python` is looked for in `PATH` first and then in the current folder.
 - On Windows, the folder part of a path that leaves the current folder and comes straight back in.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there. It also does when `/proc` is missing or shows the
   processes of another namespace, as after `unshare -p` without `--mount-proc`.
@@ -184,7 +185,7 @@ it each of the 15 games met one missing file, reported as a mismatch, and got no
 anyway, all 274 that we renamed in ten of them are reported since 0.3.17. In one more program, which is not in the table, the tool found a
 real mistake: it asks for a picture whose name has capital letters on the disk.
 
-In seven games and libraries with a letter-case bug their owners had already fixed, version 3.0.2 found the bug before
+In seven games and libraries with a letter-case bug their owners had already fixed, version 3.0.3 found the bug before
 the fix and stayed quiet after it. `tests/healthy.sh` repeats the runs on healthy projects.
 
 ## License

@@ -12,8 +12,8 @@
 #include <windows.h>
 #endif
 
-static int fail(const std::string& why) {
-  std::fprintf(stderr, "rspathcase: %s\n", why.c_str());
+static int fail(const std::string& why, const std::string& more = "") {
+  std::fprintf(stderr, "rspathcase: %s\n%s", printable(why).c_str(), more.c_str());
   return kCannotRun;
 }
 
@@ -70,7 +70,7 @@ static int run(const std::vector<std::string>& args) {
   Options o = parseOptions(args);
   if (o.help) { std::fputs(kUsage, stdout); return 0; }
   if (o.version) { std::puts("rspathcase " RSPATHCASE_VERSION); return 0; }
-  if (!o.error.empty()) return fail(o.error + "\n\n" + kUsage);
+  if (!o.error.empty()) return fail(o.error, std::string("\n") + kUsage + "\n");
 
   std::error_code ec;
   auto [root, otherWay] = projectFolder(toNative(o.root));

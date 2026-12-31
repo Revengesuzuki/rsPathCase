@@ -21,7 +21,7 @@ Windows support works and moved into 0.1. The first three points of 0.2 are done
 0.3.17 lets `git log HEAD` work with `--keep-going` when a file is called `head`, sees more wrong names in games on Windows, and was measured on projects with
 names that could trip a build tool. 0.3.18 looks for real mistakes that came out as notes.
 0.3.19 tells Git, Mercurial and Subversion the truth with `--keep-going`. 0.3.20 no longer reports three harmless commands of theirs. 3.0.0 has the fixes of an audit that looked for harm to files of the user.
-3.0.1 has those of an audit of how the tool itself is started. 3.0.2 is quiet about `dotnet build` and compiles on Alpine.
+3.0.1 has those of an audit of how the tool itself is started. 3.0.2 is quiet about `dotnet build` and compiles on Alpine. 3.0.3 has the fixes of a last look for harm.
 
 ## The job
 
