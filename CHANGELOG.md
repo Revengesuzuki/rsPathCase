@@ -2,40 +2,38 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
-## 3.0.3, 31 December
+## 0.3.21, 31 December
 
-If you use the action, please update to this version.
+These fixes were out for a few hours as 3.0.0 to 3.0.3. If you use one of those, please change to this version. If you use the action, please update it.
+
+The action and what the tool writes:
 
 - The action builds the tool in the runner's folder for temporary files now, apart from your project.
-- Windows: `rspathcase -- python game.py` takes `python` from `PATH`. A `python.exe` in the current folder comes last, as in a Linux shell it would not count at
-  all. Write `.\python.exe` to get that one. A program that is only in the current folder still starts under its bare name.
-- Windows: the tool loads its libraries from the system folder only.
+- `--json` replaces nothing but an older report. `rspathcase --json ./game --level 2`, where the file was forgotten, wrote the report over the game.
 - Line breaks in options and in the inputs of the action no longer reach the log.
-- `tests/harmless.sh` checks that a run leaves the project, the home folder and the temporary files as they were.
 
-## 3.0.2, 31 December
+Linux:
 
-- Every `dotnet build` in a folder such as `/home/me/MyApp` was a mismatch on Linux. NuGet asks for the folder it stands in, in small letters, to learn how
-  the disk treats them. That is a note now. It stayed hidden when the way to the project had three or more capital letters.
-- The source did not compile on Alpine, because musl has no type `__ptrace_request`. The program from the release page ran there all along.
-
-## 3.0.1, 31 December
-
-Three mistakes on Linux, all in the way the tool is started:
-
+- Every `dotnet build` in a folder such as `/home/me/MyApp` was a mismatch. NuGet asks for the folder it stands in, in small letters, to learn how the disk
+  treats them. That is a note now. It stayed hidden when the way to the project had three or more capital letters.
 - `server & exec rspathcase -- ./test` never ended while the server ran, and `--time-limit` did not help. `bash -c 'rspathcase --json >(jq .) -- ./test'`
   hung in the same way. The tool waited for processes that the shell had started before it. It leaves those alone now.
 - When whoever starts the tool has blocked SIGALRM, `--time-limit` did nothing and processes in the background were not stopped.
 - Under `unshare -p` without `--mount-proc`, `/proc` shows the processes of another namespace. The tool found nothing and said "no mismatch" with exit
   code 0. Now it stops with code 2 and says why.
+- The source did not compile on Alpine, because musl has no type `__ptrace_request`. The program from the release page ran there all along.
 
-## 3.0.0, 31 December
+Windows:
 
-The number is this high so that 20 projects of the same author carry the same one. Only `--json` is stricter than in 0.3.
+- `rspathcase -- python game.py` takes `python` from `PATH`. A `python.exe` in the current folder comes last, as in a Linux shell it would not count at all.
+  Write `.\python.exe` to get that one. A program that is only in the current folder still starts under its bare name.
+- The tool loads its libraries from the system folder only.
 
-- `--json` replaces nothing but an older report. `rspathcase --json ./game --level 2`, where the file was forgotten, wrote the report over the game.
+Tests:
+
+- `tests/harmless.sh` checks that a run leaves the project, the home folder and the temporary files as they were.
 - `tests/healthy.sh` takes only a new folder or one of its own, because it deletes folders in there.
-- The workflow that tries a release also runs the commands of the README and uses the action on the tests of another project.
+- The workflow that tries a release also runs the commands of the README, looks into the files, and uses the action on the tests of another project.
 
 ## 0.3.20, 31 December
 

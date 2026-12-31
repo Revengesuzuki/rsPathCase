@@ -20,8 +20,27 @@ Windows support works and moved into 0.1. The first three points of 0.2 are done
 0.3.16 accepts more names that build tools and TeX try on purpose, and compared `--keep-going` on games.
 0.3.17 lets `git log HEAD` work with `--keep-going` when a file is called `head`, sees more wrong names in games on Windows, and was measured on projects with
 names that could trip a build tool. 0.3.18 looks for real mistakes that came out as notes.
-0.3.19 tells Git, Mercurial and Subversion the truth with `--keep-going`. 0.3.20 no longer reports three harmless commands of theirs. 3.0.0 has the fixes of an audit that looked for harm to files of the user.
-3.0.1 has those of an audit of how the tool itself is started. 3.0.2 is quiet about `dotnet build` and compiles on Alpine. 3.0.3 has the fixes of a last look for harm.
+0.3.19 tells Git, Mercurial and Subversion the truth with `--keep-going`. 0.3.20 no longer reports three harmless commands of theirs. 0.3.21 has the fixes of
+four audits: harm to files of the user, how the tool itself is started, what the longer lists of projects showed, and a last look for harm.
+
+## Version numbers
+
+1.0.0, 2.0.0 and 3.0.0 come in this order, and each brings one large thing that people who use the tool will notice. Fixes, audits and documents get small numbers.
+
+## 1.0.0: names in files that the run never opened
+
+The first limit in the README is that a run says nothing about files it did not touch. If the test never enters level two, a wrong name in there stays. So 1.0.0
+gets a second way to look, without running anything: it reads the text files of the project, takes the strings that look like paths, and reports those that name a
+file of the project in other letters. It only reads. A run stays the stronger proof, because it also sees names that a program puts together.
+
+Nothing of this is written yet. Before that:
+
+- Look at the tools that check paths in source code, and say here what this one does that they do not.
+- Write down, before the first run, which projects count and how many false alarms are allowed. The healthy projects of `tests/healthy.sh`, the seven known bugs and
+  the games with renamed files are there already.
+- Decide how it counts a name that two folders could mean, and names in comments.
+
+It is out when the tests pass on both systems, an audit of the new code finds nothing, and `tests/harmless.sh` covers it. What 2.0.0 and 3.0.0 bring is open.
 
 ## The job
 
