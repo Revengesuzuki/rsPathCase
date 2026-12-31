@@ -856,6 +856,38 @@ empty one. Only such files were renamed.
 livesim2_async did not start with our change, and ik has no such files. PyShooter has pictures of the same name in several folders. All of its 39 were
 mismatches.
 
+## What the audits for 3.0.0 found
+
+The first one looked for harm to the user's files and computer. It found four things. The first three have a test that failed before the change, and the
+first two went into 0.3.20.
+
+- `--keep-going` wrote the real name into memory that belonged to a file of the user. "Decisions" has the numbers.
+- On Windows an argument with `&` started a second command when the program was a script.
+- `rspathcase --json ./game --level 2`, with the file forgotten, wrote the report over the game. Now `--json` replaces an empty file or an older report only.
+- `tests/healthy.sh` deleted a folder `flask` in the folder that it was given, whoever had made it. It wants a new folder now, or one of its own.
+
+What came out clean, on Ubuntu 24.04 with Linux 6.8 in an emulated machine:
+
+- Names of 4095 letters, broken UTF-8, line breaks, terminal codes and `::error::` in names: no crash, valid JSON, and none of it reached the terminal.
+- No project folder, a file instead of one, a deleted current folder, a full disk under `--json`, no command, a command that is a folder: exit code 2 and a reason.
+- A program that maps its list of names, killed with the tool at 25 random moments: the list and its time stamp stayed the same.
+- 48,000 random runs of 60 requests each through the judging and the reports, built with AddressSanitizer and UndefinedBehaviorSanitizer: nothing.
+
+The second one compared runs with and without the tool, and read the parts of the source that the first had left out. It found no mistake in the program. One
+sentence of the changelog had no test, the one about an argument with a line break, and has one now.
+
+- 22 everyday commands on Linux, such as tar, rsync, zip, sed, find, sockets, pipes, job control and `git mv`: the same output and the same files.
+- 118 random runs of one git command, half of them with `--keep-going`: none went differently.
+- The list `first` of `tests/healthy.sh` on GitHub's Windows machine: 13 projects, 247,194 requests inside them, 0 mismatches. flask is missing, because pip
+  could not install it there. On Linux click, jinja and zlib: 16,077 requests, 0 mismatches.
+
+The third one looked at the ends of a run. Nothing came out: the tool inside itself, four runs at once, a folder of 60,000 files, SIGTERM and SIGHUP for the tool,
+a program that ignores SIGTERM, one that goes on in the background, a full disk, `--root /` and the tool run by root. No process was left behind.
+
+Not tried for 3.0.0: the long lists of healthy projects, the games and the seven known bugs, a kernel before 5.19, Windows other than GitHub's windows-2025.
+
+Two checks of `test_cli` fail in the emulated machine, because it is about twenty times slower than a real one. They pass on GitHub's.
+
 ## What the audit for 0.3.20 found
 
 Three commands that 0.3.19 still reported, although nothing goes wrong on Linux. Each has a test that failed before the change.

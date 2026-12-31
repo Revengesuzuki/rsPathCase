@@ -2,6 +2,14 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 3.0.0, 31 December
+
+The number is this high so that 20 projects of the same author carry the same one. Only `--json` is stricter than in 0.3.
+
+- `--json` replaces nothing but an older report. `rspathcase --json ./game --level 2`, where the file was forgotten, wrote the report over the game.
+- `tests/healthy.sh` takes only a new folder or one of its own, because it deletes folders in there.
+- The workflow that tries a release also runs the commands of the README and uses the action on the tests of another project.
+
 ## 0.3.20, 31 December
 
 Three commands that are fine on Linux were mismatches. They are notes now:
