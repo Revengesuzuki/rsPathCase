@@ -29,6 +29,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <process.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -726,6 +727,8 @@ int main(int argc, char** argv) {
   std::ofstream("greet.cmd") << "@\"" << gAsker << "\" %*\r\n";   // and the program behind it gets what was typed
   o = run("", "greet.cmd stat \"a&b\" stat \"c \\\"d\\\" e\\\\\" stat f%g,h=i;j");
   SEE(o, has(o.program, "stat a&b no") && has(o.program, "stat c \"d\" e\\ no") && has(o.program, "stat f%g,h=i;j no"));
+  const char* broken[] = {"rspathcase", "--", "greet.cmd", "\"a\nb\"", nullptr};   // no shell can hand this over
+  CHECK(_spawnv(_P_WAIT, gTool.c_str(), broken) == 2);
   fs::remove("greet.cmd");
   o = run("", "nothere.cmd");
   SEE(o, o.code == 2 && has(o.text, "cannot start nothere.cmd"));
