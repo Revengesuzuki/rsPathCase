@@ -11,6 +11,8 @@ New: `rspathcase --read --patch FILE` writes the corrections as a patch for `git
 - Notes stay out, and so does a name that fits files with different spellings. The report and `--json` say what is not in the patch.
 - The action has a new input `patch`.
 - `--read` no longer reads the reports and patches that the tool wrote into the project earlier. They repeat the wrong names.
+- With `--patch` the report warns when `core.autocrlf` or an `eol` attribute will make git change line ends too. Names in files with a `working-tree-encoding` attribute stay out of the patch.
+- `--read` understands `@assets/Hero.png`, `avares://Tool/Assets/Hero.png` and `-r base.txt`. Names between commas in the running text of a `.txt` file are notes now.
 
 In 83 projects with renamed files and folders 14,350 of 14,355 wrong lines were corrected, and nothing else changed. The findings of `--read` are the same as in 1.0.0, and watching a program works as before.
 

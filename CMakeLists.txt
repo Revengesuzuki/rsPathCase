@@ -18,7 +18,7 @@ else()
   message(FATAL_ERROR "rsPathCase runs on 64-bit x86 Linux and Windows only.")
 endif()
 
-add_library(core STATIC src/disk.cpp src/recorder.cpp src/report.cpp src/options.cpp src/outside.cpp src/read.cpp ${WATCHER})
+add_library(core STATIC src/disk.cpp src/recorder.cpp src/report.cpp src/options.cpp src/outside.cpp src/read.cpp src/git_rules.cpp ${WATCHER})
 target_include_directories(core PUBLIC src)
 if(NOT WIN32)
   find_package(Threads REQUIRED)

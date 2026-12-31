@@ -90,8 +90,8 @@ a name that fits two files with different spellings, such as `tree.png` next to 
 exists already and is not an older patch of the tool, it stops and leaves the file alone.
 
 `git apply` works without a repository too. It writes the files anew, so your git settings count: with `core.autocrlf` or an `eol` attribute git may
-also turn the line ends of these files into the kind you asked for, and a file that only you could read gets the usual rights. A text file with a
-`working-tree-encoding` attribute makes git refuse the whole patch. Skip such files with `--ignore`.
+also turn the line ends of these files into the kind you asked for, and the report warns you when that will happen. A file that only you could read gets the usual rights. Git would
+refuse the whole patch because of a text file with a `working-tree-encoding` attribute, so names in such files stay out and the report names the files.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
@@ -184,7 +184,7 @@ no other project file in between. `--keep-going` reports the opens among these.
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/limits-light.webp"><img align="right" width="110" src="docs/images/art/limits-dark.webp" alt=""></picture>
 
 - Files your run did not touch. If the test never enters level two, level two is unchecked. `--read` sees the names that are written out there.
-- With `--read`: names without an ending, such as `door` or `"Images/Hero"`, names that the program puts together, aliases of build tools such as `@assets/`, and text files over 8 MB.
+- With `--read`: names without an ending, such as `door` or `"Images/Hero"`, names that the program puts together, the folder behind an alias of a build tool such as `@assets/`, and text files over 8 MB.
   When any file of the project has exactly the written name, it counts as right, even if another one was meant.
 - Names inside packed archives such as `.zip`, `.pak`, `.pck` or `.love`.
 - Work given to a program that was running before, such as a Gradle daemon. When we see it come to the project, the run ends
