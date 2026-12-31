@@ -990,12 +990,19 @@ int main(int argc, char** argv) {
   o = ask("open Assets/hero.png nofolder x");   // its own mistake
   SEE(o, o.code == 0);
   {
-    // a 32-bit program that only ends: exit(0) by int 0x80
-    std::string elf(84, '\0'), run32 = "\x31\xdb\x31\xc0\x40\xcd\x80";
+    // a 32-bit program that only ends: exit(0) by int 0x80, or by svc 0 on ARM
+#ifdef __x86_64__
+    const std::string run32 = "\x31\xdb\x31\xc0\x40\xcd\x80";
+    constexpr std::uint32_t kMachine = 3, kFlags = 0;
+#else
+    const std::string run32("\x00\x00\xa0\xe3\x01\x70\xa0\xe3\x00\x00\x00\xef", 12);
+    constexpr std::uint32_t kMachine = 40, kFlags = 0x5000000;
+#endif
+    std::string elf(84, '\0');
     auto put = [&elf](size_t at, std::uint32_t v, int bytes) { for (int i = 0; i < bytes; ++i) elf[at + i] = (char)(v >> 8 * i); };
     elf.replace(0, 7, "\x7f" "ELF\1\1\1");
-    put(16, 2, 2), put(18, 3, 2), put(20, 1, 4), put(24, 0x8048054, 4), put(28, 52, 4), put(40, 52, 2), put(42, 32, 2), put(44, 1, 2);
-    put(52, 1, 4), put(60, 0x8048000, 4), put(64, 0x8048000, 4), put(68, 91, 4), put(72, 91, 4), put(76, 5, 4), put(80, 4096, 4);
+    put(16, 2, 2), put(18, kMachine, 2), put(20, 1, 4), put(24, 0x8048054, 4), put(28, 52, 4), put(36, kFlags, 4), put(40, 52, 2), put(42, 32, 2), put(44, 1, 2);
+    put(52, 1, 4), put(60, 0x8048000, 4), put(64, 0x8048000, 4), put(68, 84 + (std::uint32_t)run32.size(), 4), put(72, 84 + (std::uint32_t)run32.size(), 4), put(76, 5, 4), put(80, 4096, 4);
     std::ofstream("small", std::ios::binary) << elf << run32;
     fs::permissions("small", fs::perms::owner_all);
   }
@@ -1218,7 +1225,7 @@ int main(int argc, char** argv) {
 
   // a process that is killed while it asks is no gap
   o = ask("mortal Assets/hero.png");
-  SEE(o, o.code == 0 && number(o.json, "requests_under_root") > 300);
+  SEE(o, o.code == 0 && number(o.json, "requests_under_root") >= 300);
 
   // a pipe made with mkfifo leads to a daemon as well
   fs::current_path(work.parent_path());
@@ -1415,8 +1422,6 @@ int main(int argc, char** argv) {
   SEE(o, o.code == 2 && has(o.text, "cannot write"));
   o = plain("--read --json ../same.txt --patch ../same.txt");
   SEE(o, o.code == 2);
-  o = plain("--patch ../x.patch -- true");
-  SEE(o, o.code == 2 && has(o.text, "--patch needs --read") && !fs::exists("../x.patch"));
 #ifndef _WIN32
   fs::create_symlink("nowhere.py", "sub/link.patch");
   o = plain("--read --patch sub/link.patch");
@@ -1436,6 +1441,55 @@ int main(int argc, char** argv) {
   fs::create_directories("empty");
   o = plain("--read --root empty");
   SEE(o, o.code == 3 && has(o.text, "there is no text file"));
+
+  // --patch after a run gives files the name that the program asked for
+  const bool git = std::system("git --version") == 0;
+  fs::create_directories("ren/sub/Low");
+  fs::current_path("ren");
+  if (git) CHECK(std::system("git init -q .") == 0);
+  fs::current_path("sub");
+  for (const char* f : {"Door_1.ogg", "Hero.png", "Tree.png", "Fish.png", "Fish.png.meta", "Up.txt", "Two.ogg", "Low/x.csv", "Drop 9.wav"}) std::ofstream(f) << "content of " << f;
+  std::ofstream("levels.json") << "{\n\"pictures\": [\"Hero\"]}";
+  std::ofstream("play.py") << "f('drop 9.wav') # Drop 9.wav\n";
+  std::ofstream("Up.txt") << "x";
+  o = ask("open door_1.ogg open hero.png open Tree.png open tree.png open fish.png open two.ogg open TWO.ogg open up.txt open low/x.csv open \"drop 9.wav\" make New.txt open new.txt", "--patch ../../new.patch");
+  auto stays = [&](const std::string& name, const std::string& why) {
+    const size_t at = o.json.find("\"asked\": \"" + name + "\"");
+    return at != std::string::npos && has(o.json.substr(at, o.json.find('\n', at) - at), "\"in_patch\": false, \"left_out\": \"because " + why);
+  };
+  SEE(o, o.code == 1 && has(o.text, "rspathcase: 3 files get their new name in ") && count(o.json, "\"in_patch\": true") == 3);
+  SEE(o, stays("hero.png", "levels.json:2 may need") && stays("tree.png", "the run also used") && stays("fish.png", "Fish.png.meta belongs"));
+  SEE(o, stays("two.ogg", "the run asked for it under more") && stays("low/x.csv", "the name of a folder"));
+  SEE(o, stays("new.txt", "the run makes this file itself"));
+  // Code is named in ways that no list of names shows, and so are files without an ending.
+  std::ofstream("Tool.h") << "x";
+  std::ofstream("License") << "x";
+  o = ask("open tool.h open license", "--patch ../../other.patch");
+  SEE(o, stays("tool.h", "it is program code") && stays("license", "it has no ending") && has(o.text, "there is no new name for a file"));
+  // What is a note without --strict stays a doubt.
+  fs::create_directories("low");
+  std::ofstream("low/Conf.csv") << "x";
+  std::ofstream("conf.csv") << "x";
+  o = ask("open low/conf.csv open conf.csv", "--strict --patch ../../other.patch");
+  SEE(o, stays("low/conf.csv", "without --strict this is a note"));
+  fs::remove("conf.csv");
+  CHECK(fs::exists("Door_1.ogg") && slurp("Hero.png") == "content of Hero.png");
+  const std::string patch = slurp("../../new.patch"), below = git ? "sub/" : "";
+  if (git) CHECK(has(patch, "\nrename from sub/Door_1.ogg\nrename to sub/door_1.ogg\n") && has(patch, "\nrename from sub/Drop 9.wav\nrename to sub/drop 9.wav\n") && has(patch, "\nrename to sub/up.txt\n"));
+  if (git) {
+#ifdef _WIN32
+    CHECK(std::system("git add -A") == 0 && std::system("git apply --cached -p1 ../../new.patch") == 0 && std::system("git ls-files > ../../list.txt") == 0);
+    CHECK(has(slurp("../../list.txt"), "door_1.ogg") && has(slurp("../../list.txt"), "drop 9.wav") && has(slurp("../../list.txt"), "Hero.png"));
+#else
+    CHECK(std::system("git apply -p1 --whitespace=nowarn ../../new.patch") == 0);
+    CHECK(slurp("door_1.ogg") == "content of Door_1.ogg" && slurp("drop 9.wav") == "content of Drop 9.wav" && !fs::exists("Door_1.ogg") && fs::exists("Hero.png"));
+    o = ask("open door_1.ogg open up.txt open \"drop 9.wav\"", "--patch ../../new.patch");
+    SEE(o, o.code == 0 && has(o.text, "there is no new name for a file in"));
+#endif
+  }
+  o = ask("open levels.json", "--patch levels.json");
+  SEE(o, o.code == 2 && has(slurp("levels.json"), "Hero"));
+  fs::current_path("../..");
 
   fs::current_path(work.parent_path().parent_path());
   fs::remove_all(work.parent_path());

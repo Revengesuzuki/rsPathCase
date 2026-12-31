@@ -65,6 +65,13 @@ code=0; in_project "$tool" --read --patch notes.txt > /dev/null 2>&1 || code=$?
 test "$code" = 2; same "--patch on a file of the project"
 code=0; in_project "$tool" --read --patch ../out/names.patch > /dev/null 2>&1 || code=$?
 test "$code" = 1; grep -q '^+load("Assets/hero.png")' out/names.patch; same "--patch"
+echo x > "the project/Drop_1.ogg"; all > out/before
+code=0; in_project "$tool" --patch notes.txt -- python game.py > /dev/null 2>&1 || code=$?
+test "$code" = 2; same "--patch on a file of the project, with a command"
+code=0; in_project "$tool" --patch ../out/names.patch -- python -c "
+try: open('drop_%d.ogg' % 1)
+except OSError: pass" > /dev/null 2>&1 || code=$?
+test "$code" = 1; grep -q '^rename to .*drop_1.ogg' out/names.patch; same "--patch after a run"
 
 left() {
   if [ -n "$windows" ]; then

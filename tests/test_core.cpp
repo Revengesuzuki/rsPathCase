@@ -1103,7 +1103,19 @@ static void reading() {
   fs::remove_all(gRoot / "read");
 }
 
+static void setVariable(const char* name, const std::string& value) {
+#ifdef _WIN32
+  _putenv_s(name, value.c_str());
+#else
+  setenv(name, value.c_str(), 1);
+#endif
+}
+
 static void patches() {
+  // The settings of whoever runs the tests stay out.
+  setVariable("GIT_CONFIG_NOSYSTEM", "1");
+  setVariable("GIT_CONFIG_GLOBAL", toUtf8(gRoot / "none"));
+  setVariable("XDG_CONFIG_HOME", toUtf8(gRoot / "none"));
   const std::string root = toUtf8(gRoot) + "/patch";
   for (auto f : {"assets/hero.png", "one/tree.png", "two/TREE.png", "same/door.png", "more/door.png", "lib/player.lua"}) write(std::string("patch/") + f, "");
   auto patch = [&](const std::string& file, const std::string& text) {
@@ -1172,6 +1184,7 @@ static void patches() {
   // what we wrote ourselves is not read
   CHECK(patch("old.patch", kPatchStart + " \n-'Hero.png'\n").files == 6 && patch("old.json", asJson(r, false)).files == 6 && patch("other.json", "{\n  \"version\": \"1\", \"x\": \"Hero.png\"}").findings.size() == 1);
   // git settings that make "git apply" do more, or refuse. We read them, git is not started.
+  write("patch/.git/HEAD", "x");
   write("patch/.git/config", "[core]\n\tautocrlf = true ; x\n");
   r = patch("a.py", "'Hero.png'\n");
   CHECK(r.gitNotes.size() == 1 && has(asText(r, false, "p"), "core.autocrlf or eol gives Windows line ends to 1 file") && has(asJson(r, false, true), "core.autocrlf or eol"));
@@ -1187,7 +1200,77 @@ static void patches() {
   CHECK(!patch("sub/a.rc", wide).patch.empty());
   write("patch/sub/.gitattributes", "*.rc working-tree-encoding=UTF-16\n");
   CHECK(patch("sub/a.rc", wide).patch.empty());
+  // Each of these was wrong before we compared the rules with git itself.
+  auto notes = [&](const std::string& settings, const std::string& attributes, const std::string& text = "'Hero.png'\n") {
+    write("patch/.git/config", settings);
+    write("patch/.gitattributes", attributes);
+    std::string all;
+    for (auto& n : patch("sub/deep/a.py", text).gitNotes) all += n.substr(0, n.find(" when")) + ";";
+    return all;
+  };
+  fs::remove(gRoot / "patch/sub/.gitattributes");
+  const std::string encoding = "not in the patch because of working-tree-encoding, git might refuse all of it: sub/deep/a.py;", windows = "core.autocrlf or eol gives Windows line ends to 1 file;";
+  for (auto pattern : {"*.[Pp]y", "sub/**/a.py", "**/a.py", "\"\\141.py\"", "sub/deep/?.py", "/sub/*/a.py"}) CHECK(notes("", std::string(pattern) + " working-tree-encoding=UTF-16\n") == encoding);
+  for (auto pattern : {"sub/*.py", "sub/**.py", "!a.py", "a.py/", "[a.py", "*.[!p]y", "x/**/a.py"}) CHECK(notes("", std::string(pattern) + " working-tree-encoding=UTF-16\n").empty());
+  CHECK(notes("", "*.py working-tree-encoding=UTF8\n").empty() && notes("", "[attr]wide working-tree-encoding=UTF-16\n*.py wide\n") == encoding);
+  CHECK(notes("[core]\nignorecase\n", "A.PY working-tree-encoding=UTF-16\n") == encoding && notes("", "A.PY working-tree-encoding=UTF-16\n").empty());
+  const std::string up = "[filter \"up\"]\n\tclean = tr a-z \\\n A-Z\n";
+  CHECK(has(notes(up, "*.py filter=up\n"), "because of a filter") && notes("", "*.py filter=up\n").empty() && notes(up, "*.py filter=down\n").empty());
+  CHECK(has(notes("", "*.py ident\n", "'Hero.png' $Id: 1 $\n"), "because of the attribute ident") && notes("[core]\neol=lf\n", "*.py ident\n").empty());
+  CHECK(notes("[core]\n autocrlf = \"in\"put # x\n eol = crlf\n", "* text\n").empty() && notes("[core]\neol=CRLF\n", "* crlf\n") == windows && notes("[core]\neol=lf\n", "* text=auto\n").empty());
+  CHECK(notes("[include]\npath = ../extra\n", "").empty());
+  write("patch/extra", "[core]\r\n\tautocrlf\r\n");
+  CHECK(notes("[include]\npath = ../extra\n", "") == windows && notes("[core]\nautocrlf\n[core \"x\"]\nautocrlf = false\n", "") == windows);
+  fs::remove(gRoot / "patch/extra");
+  // the only line with a Windows end is far away from the correction, so git takes it for a line of its own
+  CHECK(notes("", "* text eol=lf\n", "'Hero.png'\n2\n3\n4\n5\r\n") == "core.autocrlf or eol gives Unix line ends to 1 file;" && notes("", "* text eol=lf\n", "'Hero.png'\n2\n3\n4\r\n").empty());
+  // a worktree, where .git is a file, and an empty folder of that name, which git passes by
+  fs::remove(gRoot / "patch/.gitattributes");
+  fs::remove(gRoot / "patch/.git/HEAD");
+  CHECK(notes("[core]\nautocrlf\n", "").empty());
+  fs::remove_all(gRoot / "patch/.git");
+  write("patch/.git", "gitdir: ../store/worktrees/patch\n");
+  write("store/worktrees/patch/HEAD", "x");
+  write("store/worktrees/patch/commondir", "../..\n");
+  write("store/config", "[core]\nautocrlf = yes\n");
+  write("patch/.gitattributes", "");
+  CHECK(patch("a.py", "'Hero.png'\n").gitNotes.size() == 1);
+  fs::remove_all(gRoot / "store");
   fs::remove_all(gRoot / "patch");
+}
+
+// Which texts keep a file from getting a new name.
+static void namedFiles() {
+  for (auto f : {"assets/Hero.png", "assets/Drop_1.ogg", "assets/Drop_2.ogg", "other/Tree.png", "assets/Tree.png", "Door.tar.gz"}) write(std::string("named/") + f, "");
+  auto keeps = [&](const std::string& file, const std::string& text, const std::string& path, const std::string& wanted) {
+    write("named/" + file, text);
+    auto r = namedInTexts(toUtf8(gRoot) + "/named", {{path, wanted}});
+    fs::remove(gRoot / "named" / file);
+    return r.places.count(path) ? r.places[path].line : 0;
+  };
+  auto hero = [&](const std::string& file, const std::string& text) { return keeps(file, text, "assets/Hero.png", "assets/hero.png"); };
+  CHECK(hero("a.py", "\n'assets/Hero.png'") == 2 && hero("a.py", "'Hero.png'") && hero("a.py", "'Hero'") && hero("a.cs", "\"..\\\\Hero.png\"") && hero("tests/a.py", "'Hero.png'"));
+  CHECK(hero("a.py", "f('Hero.png'.lower())") && hero("a.json", "{\"Hero\": 1}") && hero("a.csv", "1,Hero,2") && hero("a.md", "[x](assets/Hero.png)"));
+  CHECK(!hero("a.py", "'hero.png'") && !hero("a.py", "'Heroes'") && !hero("a.py", "# 'Hero.png'") && !hero("a.md", "The Hero.png is nice.") && !hero("a.py", "class Hero: pass") && !hero("a.py", "'He'"));
+  auto drop = [&](const std::string& text) { return keeps("a.py", text, "assets/Drop_1.ogg", "assets/drop_1.ogg"); };
+  CHECK(drop("f'assets/Drop_{n}.ogg'") && drop("'Drop_%d.ogg'") && drop("'Drop_' + n") && drop("'Drop' + '_'"));
+  CHECK(!drop("f'assets/drop_{n}.ogg'") && !drop("'Dr'") && !drop("'Dro'") && !drop("'Drop_2.ogg'") && !drop("f'{n}.ogg'"));
+  // a name with its folder means the file there
+  auto tree = [&](const std::string& text) { return keeps("a.py", text, "assets/Tree.png", "assets/tree.png"); };
+  CHECK(tree("'Tree.png'") && tree("'assets/Tree.png'") && tree("'none/Tree.png'") && !tree("'other/Tree.png'") && !tree("'../other/Tree.png'"));
+  CHECK(keeps("a.py", "'Door'", "Door.tar.gz", "door.tar.gz") && keeps("a.py", "'Door.tar'", "Door.tar.gz", "door.tar.gz"));
+  // names without quotes, in kinds of files that we know nothing about
+  CHECK(hero("one.level", "10 20 Hero.png") && hero("one.level", "x\nassets/Hero.png;1") == 2 && hero(".gitattributes", "Hero.png -text") && hero("a.sh", "cp assets/Hero.png x"));
+  CHECK(!hero("one.level", "MyHero.png Hero.png.bak Hero.pngs") && !hero("one.level", "hero.png") && !hero("a.sh", "# assets/Hero.png") && !hero("a.rst", "See Hero.png there."));
+  CHECK(!keeps("one.level", "1 other/Tree.png", "assets/Tree.png", "assets/tree.png"));
+#ifndef _WIN32
+  fs::create_symlink("assets/Hero.png", gRoot / "named/icon.png");
+  CHECK(namedInTexts(toUtf8(gRoot) + "/named", {{"assets/Hero.png", "assets/hero.png"}}).places.count("assets/Hero.png"));
+  fs::remove(gRoot / "named/icon.png");
+#endif
+  // the text is in UTF-16, and what we wrote ourselves does not count
+  CHECK(hero("a.rc", std::string("\xff\xfe'\0H\0e\0r\0o\0'\0", 14)) && !hero("old.patch", kPatchStart + "\n'Hero.png'"));
+  fs::remove_all(gRoot / "named");
 }
 
 int main(int argc, char** argv) {
@@ -1207,6 +1290,7 @@ int main(int argc, char** argv) {
   namesInLines();
   reading();
   patches();
+  namedFiles();
   otherWay();
   commandLines();
   spelling();
