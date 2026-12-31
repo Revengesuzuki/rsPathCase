@@ -2,6 +2,18 @@
 
 Dates are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 2.0.0, 31 December
+
+New: `rspathcase --read --patch FILE` writes the corrections as a patch for `git apply`. Until now somebody had to go through every line of the report by hand.
+
+- The tool changes no file of the project. It writes one new file and replaces nothing but an older patch of its own.
+- Only the case of letters changes. Line ends, UTF-16 and everything else on the line stay.
+- Notes stay out, and so does a name that fits files with different spellings. The report and `--json` say what is not in the patch.
+- The action has a new input `patch`.
+- `--read` no longer reads the reports and patches that the tool wrote into the project earlier. They repeat the wrong names.
+
+In 83 projects with renamed files and folders 14,350 of 14,355 wrong lines were corrected, and nothing else changed. The findings of `--read` are the same as in 1.0.0, and watching a program works as before.
+
 ## 1.0.0, 31 December
 
 New: `rspathcase --read` looks for wrong names without running anything. A run only sees the files it opens, so a wrong name in level two stays hidden until somebody
