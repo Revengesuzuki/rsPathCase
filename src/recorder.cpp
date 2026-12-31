@@ -262,8 +262,9 @@ void Recorder::tookAway(int process, Process& p) {
   std::error_code ec;
   if (path.empty() || std::filesystem::exists(std::filesystem::symlink_status(forSystem(path), ec))) return;
   std::string real = disk_.shorten(path);
-  for (auto& [asked, e] : entries_)
-    if (e.f.real == real && e.twins.erase(process)) e.makers.insert(process);
+  for (auto [it, end] = twins_.equal_range(real); it != end; ++it)
+    if (it->second->twins.erase(process)) it->second->makers.insert(process);
+  p.recased.insert(real);   // "hg backout" asks once more for what it deleted
 }
 
 // With --keep-going a program gets the real file for a wrong name. These keep the names themselves. "git checkout" would stop, because
@@ -317,7 +318,7 @@ std::string Recorder::judge(Request& r) {
   while (!made_.empty() && requests_ - made_.front().second > kProbeWindow) made_.pop_front();
   if (covered && r.creates && s.kind != Spelling::CaseOnly) {
     made_.push_back({disk_.shorten(r.path), requests_});
-    if (!good) wasFree(r.process, made_.back().first);
+    if (!good || p.keepsNames) wasFree(r.process, made_.back().first);   // another process of theirs may have been faster
   }
 
   if (good) {
@@ -381,7 +382,8 @@ std::string Recorder::judge(Request& r) {
   }
   ++e.f.times;
   e.checks += r.checkOnly;
-  e.opens += !r.checkOnly && !second;
+  // "hg qpush" makes "dir/sub" while there is only "Dir", sees that it cannot, makes "dir" and tries again.
+  e.opens += !r.checkOnly && !second && !(r.creates && p.keepsNames);
   e.processes.insert(r.process);
   std::string harmless;
   bool probe = false;   // it asks how the disk treats letters, so with --keep-going it still has to hear the truth
@@ -416,7 +418,7 @@ std::string Recorder::judge(Request& r) {
                             !(r.given && r.given(way))))) {
     probe = true;
     harmless = "a check with odd letters, to see how the disk treats them";
-  } else if (changedItself(p, asked, s.real, r.checkOnly)) {
+  } else if (!second && changedItself(p, asked, s.real, r.checkOnly)) {
     probe = true;
     harmless = "the program itself changed the letters of this name";
   } else if (r.loads && !isAssembly(forSystem(s.real))) { harmless = kLoaded; ++e.loads; }
@@ -427,7 +429,7 @@ std::string Recorder::judge(Request& r) {
   }
   if (second) {   // both files are there now, so nothing later explains it
     e.f.second = true;
-    e.twins.insert(r.process);
+    if (e.twins.insert(r.process).second) twins_.emplace(e.f.real, &e);
     return "";
   }
   std::error_code ec;
@@ -459,6 +461,8 @@ std::vector<Finding> Recorder::findings() {
       f.note = e.why;
     } else if (e.loads && e.loads + e.checks == f.times) {
       f.note = kLoaded;
+    } else if (!e.onlyChecks && !e.opens && e.makers == e.processes) {
+      f.note = "the program made the folder first, and then this";
     } else if (e.onlyChecks) {
       auto everyone = [&](auto knows) {
         return std::all_of(e.processes.begin(), e.processes.end(), [&](int id) {

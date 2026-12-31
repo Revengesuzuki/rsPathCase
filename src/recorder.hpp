@@ -99,7 +99,7 @@ class Recorder {
     std::deque<Miss> recent;
     std::unordered_set<std::string> used;      // files under the root it reached
     std::unordered_set<std::string> folders;   // those that they are in, and those that it made new files in
-    std::unordered_set<std::string> recased;   // the old names of what it gave other letters itself
+    std::unordered_set<std::string> recased;   // the old names of what it gave other letters itself, or deleted
     std::unordered_map<std::string, bool> told;   // names it checked, and whether it heard that they are missing
     std::string last;                          // the right name it asked for last, and at which request
     std::uint64_t lastAt = 0;
@@ -122,6 +122,7 @@ class Recorder {
   std::vector<std::string> ignore_;
   bool strict_;
   std::map<std::string, Entry> entries_;
+  std::multimap<std::string, Entry*> twins_;   // by the old name
   std::unordered_map<int, Process> processes_;
   std::deque<std::pair<std::string, std::uint64_t>> made_;   // files the run made lately, and at which request
   std::uint64_t requests_ = 0, inRoot_ = 0, ignored_ = 0;
