@@ -1423,8 +1423,7 @@ Windows, because the program has the file already.
   The Linux one is linked statically, the Windows one has Microsoft's runtime inside.
 - The action still builds from source. A ready file would save under a minute, but a project that pins the action to a
   commit has no tag to take the file from.
-- GitHub's machines ran our tests when we started them by hand. Actions is switched off in the repository since 31 December 2026, so 0.3.19 and 0.3.20 have
-  not run there.
+- GitHub's machines run our tests when we start them by hand. 0.3.19 and 0.3.20 have not run there yet.
 
 ## Limits found so far
 
