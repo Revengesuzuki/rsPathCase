@@ -702,16 +702,21 @@ int main(int argc, char** argv) {
   }
   o = run("", "greet.cmd \"{\\\"name\\\": 1}\"");
   SEE(o, o.code != 2 && has(o.program, "name") && has(o.program, "1}"));
-  o = run("", "greet.cmd \"x\\\"^&cd.^>pwned.txt^&\\\"y\"");   // no way of writing this is safe
-  SEE(o, o.code == 2 && !fs::exists("pwned.txt") && !has(o.program, "hello"));
+  o = run("", "greet.cmd \"x\\\"^&cd.^>pwned.txt^&\\\"y\"");
+  SEE(o, o.code != 2 && !fs::exists("pwned.txt") && has(o.program, "&cd.>pwned.txt&"));
   fs::remove("pwned.txt");
   SetEnvironmentVariableA("RSPC_NAME", "%OS%");
   o = run("", "greet.cmd %RSPC_NAME%");
-  SEE(o, o.code == 2 && !has(o.program, "hello"));
+  SEE(o, o.code != 2 && has(o.program, "%OS%"));
   SetEnvironmentVariableA("RSPC_NAME", nullptr);
   o = run("", "\"" + gAsker + "\" stat \"a&b\"");   // no script, so nothing to be careful with
   SEE(o, has(o.program, "stat a&b no"));
+  std::ofstream("greet.cmd") << "@\"" << gAsker << "\" %*\r\n";   // and the program behind it gets what was typed
+  o = run("", "greet.cmd stat \"a&b\" stat \"c \\\"d\\\" e\\\\\" stat f%g,h=i;j");
+  SEE(o, has(o.program, "stat a&b no") && has(o.program, "stat c \"d\" e\\ no") && has(o.program, "stat f%g,h=i;j no"));
   fs::remove("greet.cmd");
+  o = run("", "nothere.cmd");
+  SEE(o, o.code == 2 && has(o.text, "cannot start nothere.cmd"));
 
   std::ofstream("later.cmd") << "@\"" << gAsker << "\" stat Assets/New.dat stat Assets/New.dat\r\n@\"" << gAsker
                              << "\" make Assets/new.dat\r\n@\"" << gAsker << "\" stat Assets/hero.png stat Assets/New.dat\r\n";
