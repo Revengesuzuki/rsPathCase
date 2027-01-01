@@ -228,9 +228,22 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
     for (std::string_view option : {"-r ", "-c ", "--requirement ", "--constraint ", "--requirement=", "--constraint="})
       if (code.starts_with(option)) add(code.substr(option.size(), std::min(code.find(" #"), code.size()) - option.size()), 0);
 
+  // qw(Hero Tree) of Perl and %w[Hero Tree] of Ruby, also over several lines
+  if (careful && oneOf(e, {"pl", "pm", "rb", "cr", "ex", "exs"})) {
+    size_t from = line.size(), to = line.size();
+    for (std::string_view mark : {"qw", "%w", "%W", "%i", "~w"})
+      if (size_t at = line.find(mark); at != std::string::npos && at + 2 < line.size()) from = std::min(from, line.find_first_not_of(' ', at + 2));
+    if (from < line.size()) ++from;
+    else if (line.find_first_of("\"'`=({[,;") == std::string::npos) from = 0;
+    for (size_t i = from; i < line.size(); i = to + 1) {
+      to = std::min(line.find_first_of(" \t)]}>|/", i), line.size());
+      add(std::string_view(line).substr(i, to - i), i);
+    }
+  }
+
   Bare kind = bareNames(file);
   if (careful && kind == No &&
-      (oneOf(e, {"in", "am", "ac", "pro", "pri", "spec", "install", "bb", "ninja", "nsh"}) || oneOf(foldCase(lastPart(file)), {"dockerfile", "containerfile", "justfile", "pkgbuild"})))
+      (oneOf(e, {"in", "am", "ac", "pro", "pri", "spec", "install", "bb", "ninja", "nsh"}) || oneOf(foldCase(lastPart(file)), {"dockerfile", "containerfile", "justfile", "pkgbuild", "manifest", "install", ".dockerignore", ".npmignore"})))
     kind = Words;
   if (kind != No) {
     // A .txt file is a list of names or running text. Running text has a stretch of four words and more that is no name.
