@@ -167,7 +167,7 @@ GitRules::GitRules(const std::string& root) {
       common_ = common.empty() ? own : resolved(common, own);
       break;
     }
-    const size_t slash = at.find_last_of("/\\");
+    const size_t slash = at.rfind('/');   // a name on Linux may have a "\" in it
     if (slash == std::string::npos) break;
     at.resize(slash);
   }

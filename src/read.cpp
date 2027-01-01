@@ -228,7 +228,11 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
     for (std::string_view option : {"-r ", "-c ", "--requirement ", "--constraint ", "--requirement=", "--constraint="})
       if (code.starts_with(option)) add(code.substr(option.size(), std::min(code.find(" #"), code.size()) - option.size()), 0);
 
-  if (Bare kind = bareNames(file); kind != No) {
+  Bare kind = bareNames(file);
+  if (careful && kind == No &&
+      (oneOf(e, {"in", "am", "ac", "pro", "pri", "spec", "install", "bb", "ninja", "nsh"}) || oneOf(foldCase(lastPart(file)), {"dockerfile", "containerfile", "justfile", "pkgbuild"})))
+    kind = Words;
+  if (kind != No) {
     // A .txt file is a list of names or running text. Running text has a stretch of four words and more that is no name.
     bool prose = false;
     if (e == "txt")
@@ -251,6 +255,13 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
       if (item.substr(0, 2) == "- ") add(item.substr(2), i);
       i = to + 1;
     }
+    if (careful)   // "Hero_@(1|2).png"
+      for (size_t i = 0; i < line.size();) {
+        const size_t to = std::min(line.find_first_of(" \t\"'", i), line.size());
+        const std::string_view token = std::string_view(line).substr(i, to - i);
+        if (token.find_first_of("([{") != std::string_view::npos) add(token, i);
+        i = to + 1;
+      }
     if (prose) for (size_t i = before; i < found.size(); ++i) if (!found[i].why) found[i].why = "only in the text of a document";
   }
   return found;
@@ -697,6 +708,58 @@ static std::string withHoles(const std::string& s, bool windows) {
   return out;
 }
 
+// The signs that withHoles() leaves alone because they may also be letters of a name: "%(n)s" of Python, "%zu" of C, "%1" of Qt, "%2$s" of Java,
+// "@n" of Razor, "@N@" of CMake, "!n!" of cmd.exe, and "[0-9]+", ".*" and "^" of a search pattern. Everything else stays as it is.
+static std::string widerHoles(const std::string& s) {
+  auto behind = [&](size_t i) {   // what closes the bracket at i
+    const char open = s[i], close = open == '(' ? ')' : open == '[' ? ']' : '}';
+    size_t deep = 0;
+    for (; i < s.size(); ++i)
+      if (s[i] == open) ++deep;
+      else if (s[i] == close && !--deep) return i + 1;
+    return s.size();
+  };
+  auto digit = [&](size_t i) { return i < s.size() && std::isdigit((unsigned char)s[i]); };
+  auto alpha = [&](size_t i) { return i < s.size() && std::isalpha((unsigned char)s[i]); };
+  auto one = [&](size_t i, std::string_view of) { return i < s.size() && of.find(s[i]) != std::string_view::npos; };
+  auto word = [&](size_t i) {
+    while (i < s.size() && (letterOrDigit(s[i]) || s[i] == '_')) ++i;
+    return i;
+  };
+  std::string out;
+  for (size_t i = 0; i < s.size();) {
+    size_t to = i;
+    if (s[i] == '^') { ++i; continue; }
+    if (s[i] == '%') {
+      to = i + 1;
+      const bool named = one(to, "({");
+      if (named) to = behind(to);
+      const size_t numbers = to;
+      while (digit(to)) ++to;
+      if (named || to == numbers || one(to, "$")) {   // not "%1" alone
+        while (digit(to) || one(to, "$-+ .#*'")) ++to;
+        while (one(to, "hlLqjztI") && (alpha(to + 1) || digit(to + 1))) { ++to; while (digit(to)) ++to; }
+        if (alpha(to)) ++to;
+        else if (!named) to = numbers;
+      }
+    } else if (s[i] == '@' && (one(i + 1, "({[") || alpha(i + 1))) {
+      to = alpha(i + 1) ? word(i + 1) : behind(i + 1);
+      if (one(to, "@")) ++to;
+    } else if (s[i] == '!' && word(i + 1) > i + 1 && one(word(i + 1), "!")) {
+      to = word(i + 1) + 1;
+    } else if (one(i, "([{")) {
+      to = behind(i);
+    } else if (s[i] == '.' && one(i + 1, "*+?{")) {
+      to = i + 1;
+    }
+    if (to == i) { out += s[i++]; continue; }
+    while (one(to, "*+?{")) to = s[to] == '{' ? behind(to) : to + 1;   // how often
+    out += '*';
+    i = to;
+  }
+  return out;
+}
+
 // A name in a text can also be only the start of the name of a file, or its end.
 struct Piece {
   std::string name, last;
@@ -742,22 +805,31 @@ static std::vector<Piece> piecesOf(const std::string& text, bool glued) {
   std::vector<Piece> all;
   std::string path = text;
   std::replace(path.begin(), path.end(), '\\', '/');
-  addPiece(all, path, glued);
+  auto add = [&](const std::string& name, bool beside) {
+    addPiece(all, name, beside);
+    if (const std::string wider = widerHoles(name); wider != name) addPiece(all, wider, beside);
+  };
+  add(path, glued);
   if (size_t at = text.find('\\'); at != std::string::npos) {   // "Drop_\d+\.ogg" is a search pattern, "Drop_\(n)" is Swift
     std::string pattern;
+    const bool anyLetter = text.find("\\.") != std::string::npos;   // then a "." without it stands for any letter
     for (size_t i = 0; i < text.size(); ++i) {
-      if (text[i] != '\\' || ++i == text.size()) { if (i < text.size()) pattern += text[i]; continue; }
+      if (text[i] != '\\' || ++i == text.size()) {
+        if (i < text.size()) pattern += anyLetter && text[i] == '.' ? '*' : text[i];
+        if (pattern.ends_with("*") && i + 1 < text.size() && (text[i + 1] == '+' || text[i + 1] == '*')) ++i;   // ".+"
+        continue;
+      }
       if (std::string_view("dwsDWS").find(text[i]) == std::string_view::npos) pattern += text[i];
       else { pattern += '*'; if (i + 1 < text.size() && (text[i + 1] == '+' || text[i + 1] == '*')) ++i; }
     }
-    addPiece(all, pattern, glued);
+    add(pattern, glued);
   }
   // "play Drop_%d.ogg now"
   if (path.find(' ') != std::string::npos)
     for (size_t i = 0; i < path.size();) {
       const size_t to = std::min(path.find(' ', i), path.size());
       const std::string token = path.substr(i, to - i);
-      if (token.find_first_of("/*?{%$[") != std::string::npos) addPiece(all, token, false);
+      if (token.find_first_of("/*?{%$[@!") != std::string::npos) add(token, false);
       i = to + 1;
     }
   return all;
@@ -1110,8 +1182,21 @@ NamedFiles namedInTexts(const std::string& root, const std::map<std::string, std
       std::set<std::string> written;
       for (auto& n : namesIn(line, path, block, true))
         if (!n.why || !std::string_view(n.why).starts_with("only in ")) written.insert(n.text);
-      if (tex)   // \includegraphics{Hero}
-        for (size_t at = 0; (at = line.find('{', at)) != std::string::npos; ++at) written.insert(line.substr(at + 1, std::min({line.find_first_of(",}", at) - at - 1, line.size(), kLongest})));
+      if (tex) {
+        for (size_t at = 0; (at = line.find_first_of("{,", at)) != std::string::npos; ++at)   // \includegraphics{Hero}, \bibliography{one,Hero}
+          written.insert(std::string(trimmed(std::string_view(line).substr(at + 1, std::min(line.find_first_of(",}", at + 1) - at - 1, kLongest)))));
+        for (size_t at = 0; (at = line.find("\\input ", at)) != std::string::npos; ++at) written.insert(line.substr(at + 7, std::min(line.find_first_of(" %\\", at + 7) - at - 7, kLongest)));
+      }
+      // s.match(/^Hero_\d+\.png$/), and the same in quotes
+      for (size_t from = line.find('/'); from != std::string::npos && from < line.size();) {
+        size_t end = from + 1;
+        while (end < line.size() && line[end] != '/') end += line[end] == '\\' ? 2 : 1;
+        if (end < line.size() && end - from > 2 && end - from <= kLongest) {
+          const std::string between = line.substr(from + 1, end - from - 1);
+          if (between.find_first_of("\\*+?[^$") != std::string::npos) written.insert(between);
+        }
+        from = end;
+      }
       const auto glued = gluedIn(line);
       for (auto& w : written)
         for (auto& piece : piecesOf(w, glued.count(w) > 0))
