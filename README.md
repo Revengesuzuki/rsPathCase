@@ -180,9 +180,6 @@ From 2.0.0 on, add `patch: names.patch` and the corrections are in that file aft
 
 With `run` alone `patch` renames files.
 
-[rsPathCase-example](https://github.com/Revengesuzuki/rsPathCase-example) is a small game with two wrong names. Its workflow uses both ways, and its runs show what the
-report looks like.
-
 ## Exit codes
 
 | Code | Meaning |
