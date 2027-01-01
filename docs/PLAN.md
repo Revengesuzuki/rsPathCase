@@ -97,9 +97,9 @@ The first idea was to look into finished packages such as `.love`, `.jar` and `.
 31 December 2026: four `.love`, four `.jar`, a Godot game with its `.pck`, and a Python wheel. We unpacked them, took the strings out of the Java classes, and let `--read` look at all of it.
 It read about 36,500 texts with 5,556 names of files in them and found no mismatch. The strings in a package are those of the source, so `--read` on the project says the same and says it earlier.
 
-## 3.1: only fixes, and the end
+## 3.1 and 3.2: only fixes, and the end
 
-Out since 1 January 2027. The whole source was read once more, and what was wrong is fixed. `docs/NOTES.md` has the list. No new features come after this.
+Both out since 1 January 2027. For 3.1.0 the whole source was read once more. 3.2.0 has what a second look found afterwards. `docs/NOTES.md` has the lists. No new features come after this.
 
 What was on the list and stays as it is, so these are limits:
 
