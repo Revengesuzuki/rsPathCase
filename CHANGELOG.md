@@ -2,6 +2,21 @@
 
 Dates without a year are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 3.1.0, 1 January 2027
+
+Only fixes. One of them is about your files: `--json` could replace a file that is not ours.
+
+- `--json FILE` took any file for an older report that starts with `"version"` in the same layout, such as a `tasks.json` of VS Code, and wrote over it. Now the next line has to be ours too.
+- When `--patch` was refused, an older report named with `--json` had already been emptied. Now both are checked first. The same file for both is refused before anything is created.
+- The patch that renames files missed some ways to name a file, and then renamed it although a text may need the old name: `%(n)s`, `%zu`, `%hhu`, `%*d`, `%2$s`, Qt's `%1` in the middle of a name, `@n`, `@N@`, `!n!`,
+  search patterns such as `Drop_[0-9]+\.ogg` and `Drop_.*\.ogg`, also as `/.../` in JavaScript, `@(1|2)` of bash, the second name in `\bibliography{one,two}`, `\input name`, and patterns without quotes in
+  `MANIFEST.in`, `Dockerfile` and a few more. Such files stay out now.
+- `--read --json` with the report in the project counted that empty file as a text. In a folder without texts the exit code was 0 instead of 3.
+- The `git apply` command in the report works when the name of the patch has signs such as `$`, `(` or `'` in it, or starts with `-`.
+- A project under a folder with `\` in its name, which Linux allows, was treated as if it lay in no git repository.
+
+`--read` gives the same result as 3.0.0 on 15 packages from PyPI and npm. No new features are planned after this. What the tool does not do is in the README under "What it cannot see".
+
 ## 3.0.0, 1 January 2027
 
 New: `rspathcase --patch FILE -- command` writes a patch that gives files the names under which the run asked for them. That helps where no text holds the wrong name, because the program puts it together
