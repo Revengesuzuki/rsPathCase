@@ -1131,7 +1131,7 @@ every string of one letter, before this rule as well. We changed three things an
 
 - `--json` knew an older report by its first line alone, `{` and then `"version": `. Other programs start their settings like that, with the same two blanks: `tasks.json` of VS Code does. Whoever gave such a file by mistake lost it.
 - `--json old.json --patch game.py` was refused because of `game.py`, but `old.json` was empty by then.
-- We wrote a name in 61 ways that languages and tools have for putting one together, and let 3.0.0 rename the file. In 25 of them the text may need the old name and the file was renamed all the same. The changelog has them.
+- We wrote a name in 145 ways that languages and tools have for putting one together, and let 3.0.0 rename the file. In 33 of them the text may need the old name and the file was renamed all the same. The changelog has them.
   The new reading comes on top of the old one and takes nothing away, so it can only keep more files out.
 - The rest is in the changelog.
 
@@ -1147,7 +1147,7 @@ Afterwards:
 | Kivy | 73 of 120 | 68 of 120 |
 
 No file got a wrong name. For the last five we gave pictures, sounds and data files another first letter, and a small script asked for all of them under the old name. The games of 3.0.0 were not measured again, so its numbers may be a little too high for 3.1.0.
-1,000 folders with random texts ran under AddressSanitizer and UBSan, each with `--read` and with a run. Nothing was found, and git took every patch of `--read`.
+2,000 folders with random texts ran under AddressSanitizer and UBSan, each with `--read` and with a run. Nothing was found, and git took every patch of `--read`.
 
 ## What the audit of the patch that renames files found, 3.0.0
 
