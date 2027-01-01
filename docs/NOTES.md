@@ -1125,6 +1125,30 @@ every string of one letter, before this rule as well. We changed three things an
 - Random programs again with the final code: none of 2,488 found a gap. 600 folders with junk in their texts gave no error under address and undefined-behaviour checks.
 - Not tried with this rule: Godot, programs that are no games, Windows and ARM. There our own tests run.
 
+## What the last audit found, 3.1.0
+
+1 January 2027, on an x86 machine with Linux 6.18. We read all of the source once, and tried what looked doubtful with the program of 3.0.0. Each fault has a test that failed before the change.
+
+- `--json` knew an older report by its first line alone, `{` and then `"version": `. Other programs start their settings like that, with the same two blanks: `tasks.json` of VS Code does. Whoever gave such a file by mistake lost it.
+- `--json old.json --patch game.py` was refused because of `game.py`, but `old.json` was empty by then.
+- We wrote a name in 145 ways that languages and tools have for putting one together, and let 3.0.0 rename the file. In 33 of them the text may need the old name and the file was renamed all the same. The changelog has them.
+  The new reading comes on top of the old one and takes nothing away, so it can only keep more files out.
+- The rest is in the changelog.
+
+Afterwards:
+
+| | 3.0.0 | 3.1.0 |
+|---|--:|--:|
+| `--read` on 15 packages from PyPI and npm, 14,700 texts | | the same report and patch |
+| Files of pygame-ce in the renaming patch | 74 of 114 | 74 of 114 |
+| arcade | 100 of 120 | 100 of 120 |
+| Django | 28 of 59 | 28 of 59 |
+| Bokeh | 3 of 7 | 2 of 7 |
+| Kivy | 73 of 120 | 68 of 120 |
+
+No file got a wrong name. For the last five we gave pictures, sounds and data files another first letter, and a small script asked for all of them under the old name. The games of 3.0.0 were not measured again, so its numbers may be a little too high for 3.1.0.
+2,000 folders with random texts ran under AddressSanitizer and UBSan, each with `--read` and with a run. Nothing was found, and git took every patch of `--read`.
+
 ## What the audit of the patch that renames files found, 3.0.0
 
 31 December 2026. The question was always the same: can the patch take a name away from somebody who still needs it, or make git refuse everything? Each of these had a test that failed first.

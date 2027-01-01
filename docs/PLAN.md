@@ -97,15 +97,17 @@ The first idea was to look into finished packages such as `.love`, `.jar` and `.
 31 December 2026: four `.love`, four `.jar`, a Godot game with its `.pck`, and a Python wheel. We unpacked them, took the strings out of the Java classes, and let `--read` look at all of it.
 It read about 36,500 texts with 5,556 names of files in them and found no mismatch. The strings in a package are those of the source, so `--read` on the project says the same and says it earlier.
 
-## 3.1: what is left
+## 3.1: only fixes, and the end
 
-- More files in the patch. A word such as `'Golem'` keeps `Golem.png` out, whatever it stands for. In one group of new games only 82 of 100 reported files got into the patch, and we want 90.
-- Another round of the audit of the renaming patch, until one finds nothing.
-- A name of which a text has only one or two letters without a sign that something is added, and names in archives and in files over 8 MB that are no text.
-- The lists of healthy projects on ARM, and a Raspberry Pi itself. `docs/NOTES.md` says what was tried on ARM.
-- The renaming patch on real games on Windows, and with more games made with Godot.
-- `pdm`, one of the measured programs, ran into its time limit. Again with more time.
-- The seven known bugs with `--read`.
+Out since 1 January 2027. The whole source was read once more, and what was wrong is fixed. `docs/NOTES.md` has the list. No new features come after this.
+
+What was on the list and stays as it is, so these are limits:
+
+- A word such as `'Golem'` keeps `Golem.png` out of the patch, whatever it stands for. In one group of new games 82 of 100 reported files got into the patch.
+- Names in archives, and in files over 8 MB, are not looked at. A text that has only one or two letters of a name, without a sign that something is added, does not count.
+- The lists of healthy projects did not run on ARM, and nobody tried a Raspberry Pi itself.
+- The renaming patch was not tried on real games on Windows. Our tests and `tests/harmless.sh` run there.
+- `pdm`, one of the measured programs, ran into its time limit. The seven known bugs were not tried with `--read`.
 
 ## The job
 

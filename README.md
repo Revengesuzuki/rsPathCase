@@ -8,8 +8,8 @@ It is for people who write games, apps or tests on Windows or macOS that also ha
 own command after the `--`:
 
 ```sh
-curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.0.0/rspathcase-3.0.0-linux-x86_64.tar.gz | tar xz
-rspathcase-3.0.0-linux-x86_64/rspathcase -- npm test
+curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.1.0/rspathcase-3.1.0-linux-x86_64.tar.gz | tar xz
+rspathcase-3.1.0-linux-x86_64/rspathcase -- npm test
 ```
 
 For Linux on ARM and for Windows there are files on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
@@ -111,7 +111,8 @@ $ git apply -p1 --whitespace=nowarn names.patch
 
 A file stays as it is when anything speaks for its old name, and the report says what: the run asked for it under two names, a text or a link of the project names it as it is on the disk, or another file
 such as `Drop_1.ogg.import` belongs to it. A part of the name is enough, such as `"Drop_" + n`, `Drop_{n}.ogg` or `Drop_*`. Folders, program code and files without an ending are never renamed, and neither
-is a file when Git LFS or `.gitignore` treats the new name in another way. The run says nothing about parts of the program that it did not reach, so start the program again afterwards.
+is a file when Git LFS or `.gitignore` treats the new name in another way. A plain word such as `"Golem"` can keep `Golem.png` out, whatever it stands for. In one group of games
+that left 18 of 100 files as they were, and you would have to rename those yourself. The run says nothing about parts of the program that it did not reach, so start the program again afterwards.
 
 On Windows `git apply` refuses to change only the case of a name. There the report prints `git apply --cached -p1 names.patch`, which needs a repository. It corrects the names in what you commit. The
 files on your own disk keep their letters, and Windows opens them either way.
@@ -150,7 +151,7 @@ write down the wrong ones. `--keep-going` works on Linux only; Windows does not 
 It also finds a link whose target is spelled wrong, and names the link in the report.
 
 By default only files under the current folder count. `--root DIR` picks another folder, `--ignore "old/*"` skips paths,
-`--json FILE` writes the report for other programs and replaces nothing but an older report, and `--help` lists everything.
+`--json FILE` writes the report for other programs and replaces nothing but an older report or an empty file, and `--help` lists everything.
 
 ## In GitHub Actions
 
@@ -158,7 +159,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v3.0.0
+- uses: Revengesuzuki/rsPathCase@v3.1.0
   with:
     run: python3 game.py
 ```
@@ -170,7 +171,7 @@ machine needs a compiler; `ubuntu-24.04` and `windows-2025` have one.
 With `read: true` it also looks through your files, and the mark stands at the line with the wrong name. That needs no `run`:
 
 ```yaml
-- uses: Revengesuzuki/rsPathCase@v3.0.0
+- uses: Revengesuzuki/rsPathCase@v3.1.0
   with:
     read: true
 ```
@@ -211,6 +212,8 @@ no other project file in between. `--keep-going` reports the opens among these.
 - Files your run did not touch. If the test never enters level two, level two is unchecked. `--read` sees the names that are written out there.
 - With `--read`: names without an ending, such as `door` or `"Images/Hero"`, names that the program puts together, the folder behind an alias of a build tool such as `@assets/`, and text files over 8 MB.
   When any file of the project has exactly the written name, it counts as right, even if another one was meant.
+- With `--patch` after a run: a text that names a file inside an archive or in a text file over 8 MB. The report says when there was such a large file. Of the settings of git it does not follow
+  `[includeIf]`, `config.worktree`, `GIT_DIR` and `GIT_CONFIG_COUNT`, so a warning about line ends can be missing.
 - Names inside packed archives such as `.zip`, `.pak`, `.pck` or `.love`.
 - Work given to a program that was running before, such as a Gradle daemon. When we see it come to the project, the run ends
   with code 3 and names it, so stop it and run again. If it was sitting in the project all along, the report only mentions
@@ -225,7 +228,7 @@ no other project file in between. `--keep-going` reports the opens among these.
 - On Linux, a disk that ignores letter case. The tool stops with code 2 there. It also does when `/proc` is missing or shows the
   processes of another namespace, as after `unshare -p` without `--mount-proc`.
 
-There is no macOS version. We have not tried it on a Steam Deck, on a Raspberry Pi itself, on Windows for ARM, on Linux systems other than Ubuntu 24.04 and
+There is no macOS version. The renaming patch was tried on real games only on Linux; on Windows our tests cover it. We have not tried it on a Steam Deck, on a Raspberry Pi itself, on Windows for ARM, on Linux systems other than Ubuntu 24.04 and
 Alpine 3.25, or on any Windows but GitHub's `windows-2025` machine.
 
 ## What it changes for your program
