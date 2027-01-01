@@ -2,6 +2,17 @@
 
 Dates without a year are from 2026. [docs/NOTES.md](docs/NOTES.md) has the measurements behind each entry.
 
+## 3.2.0, 1 January 2027
+
+The last planned version. Only fixes, all in `--read`. They came out of one more audit after 3.1.0.
+
+- Files in `latest/` and `contest/`, or called `testimonials.html`, counted as tests, so wrong names in there were only notes and did not go into the patch.
+- A line with `draw_flower(` or `follower(` was taken for one that makes small letters, because `lower(` is in there. Wrong names on such lines were only notes too.
+- The opposite was missing: a name on a line with `.toLowerCase()`, `.lowercase()` or `.ToLowerInvariant()` is a note now.
+- Three ways to write a name were not read: `<img src=Hero.png>` without quotes, `[text]: Hero.png` in Markdown, and `image: Hero.png # a comment` in YAML and similar files.
+
+If you use `--read` in a workflow, it may now fail for a wrong name that it did not count before. In 31 packages from PyPI and npm the report is the same as with 3.0.0.
+
 ## 3.1.0, 1 January 2027
 
 Only fixes. One of them is about your files: `--json` could replace a file that is not ours.

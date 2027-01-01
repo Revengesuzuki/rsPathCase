@@ -1286,6 +1286,25 @@ static void namedFiles() {
   // search patterns, and a command in one string
   CHECK(drop("'Drop_*.ogg'") && drop("'Drop_?.ogg'") && drop("'Drop_[0-9].ogg'") && drop("r'Drop_\\d+\\.ogg'") && drop("r'Drop_(.*)'") && drop("'Drop_<n>'") && drop("\"Drop_\\(i).ogg\""));
   CHECK(!drop("'*.ogg'") && !drop("'*_1.ogg'") && !drop("'D{a}'") && drop("'play Drop_%d.ogg now'") && !drop("'Drop it'"));
+  // one line of --read: 2 is a mismatch, 1 a note
+  auto line = [&](const std::string& file, const std::string& text) {
+    fs::create_directories((gRoot / "line" / file).parent_path());
+    write("line/img/hero.png", "x");
+    write("line/" + file, text);
+    const ReadResult r = readProject(toUtf8(gRoot) + "/line", {}, true);
+    fs::remove_all(gRoot / "line");
+    const int kind = r.findings.size() != 1 ? 0 : r.findings[0].note() ? 1 : 2;
+    return kind == 2 && !has(r.patch, "img/hero.png") ? 3 : kind;
+  };
+  // "latest" is no test, and "flower(" makes no small letters
+  for (const char* file : {"latest/a.html", "contest/a.py", "Contests/a.py", "testimonials.html", "a/testament.py"}) CHECK(line(file, "load('img/Hero.png')") == 2);
+  for (const char* file : {"test/a.py", "Tests/a.py", "UnitTests/a.cs", "test_a.py", "a_test.go", "testing/a.py", "x/spec/a.rb", "a.test.js", "tests.py"}) CHECK(line(file, "load('img/Hero.png')") == 1);
+  for (const char* text : {"draw_flower('img/Hero.png')", "follower('img/Hero.png')", "supper('img/Hero.png')"}) CHECK(line("a.py", text) == 2);
+  for (const char* text : {"'img/Hero.png'.lower()", "lower('img/Hero.png')", "x.toLower('img/Hero.png')", "makeLower('img/Hero.png')", "strtoupper('img/Hero.png')", "'img/Hero.png'.toLowerCase()", "'img/Hero.png'.ToUpperInvariant()", "'img/Hero.png'.to_lowercase()"}) CHECK(line("a.py", text) == 1);
+  // without quotes
+  CHECK(line("a.html", "<img src=img/Hero.png>") == 2 && line("a.html", "<a class=x href=img/Hero.png id=y>") == 2 && line("a.html", "<!-- <img src=img/Hero.png> -->") == 1);
+  CHECK(line("a.md", "[x]: img/Hero.png") == 2 && line("a.md", "[x]: <img/Hero.png> 'title'") == 2 && line("a.md", "see [x] img/Hero.png") == 0);
+  CHECK(line("a.yml", "x: img/Hero.png # y") == 2 && line("a.toml", "x = 'img/Hero.png' # y") == 2 && line("a.yml", "# img/Hero.png") != 2);
   // what other languages put into a name
   for (auto text : {"'Drop_%(n)s.ogg' % d", "'Drop_%(n)02d.ogg' % d", "'Drop_%zu.ogg'", "'Drop_%hhu.ogg'", "'Drop_%I64d.ogg'", "'Drop_%*d.ogg'", "'Drop_%1$d.ogg'", "'Drop_%2$02d.ogg'", "'Drop_%1_x%2.ogg'", "'Drop_@N@.ogg'", "'Drop_@n.ogg'",
                     "'Drop_@(n).ogg'", "'Drop_@{[$n]}.ogg'", "'Drop_!n!.ogg'", "'Drop_[0-9]+.ogg'", "r'Drop_[0-9]+\\.ogg'", "r'^Drop_.*\\.ogg$'", "r'Drop_.+\\.ogg'", "r'Drop_.\\.ogg'", "r'Drop_[^.]+'", "r'Drop_[0-9]{2,3}\\.ogg'", "'/^Drop_\\d+\\.ogg$/i'"}) {

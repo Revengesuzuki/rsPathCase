@@ -115,18 +115,31 @@ static std::vector<std::pair<size_t, size_t>> commentParts(const std::string& li
   return parts;
 }
 
+// Does the line call something that makes all letters small or large, or that does not look at them? "draw_flower(" is none of these.
+static bool anyCase(const std::string& line) {
+  const std::string folded = foldCase(line);
+  for (std::string_view x : {"casefold(", "ignorecase", "stricmp", "strcasecmp", "nocase", "lowercase(", "uppercase(", "lowercased(", "uppercased(", "lowerinvariant(", "upperinvariant("})
+    if (folded.find(x) != std::string::npos) return true;
+  for (std::string_view x : {"lower(", "upper("})
+    for (size_t at = 0; (at = folded.find(x, at)) != std::string::npos; ++at) {
+      const std::string_view before = std::string_view(folded).substr(0, at);
+      if (!at || !std::isalpha((unsigned char)line[at - 1]) || (std::isupper((unsigned char)line[at]) && std::islower((unsigned char)line[at - 1])) ||
+          before.ends_with("to") || before.ends_with("str") || before.ends_with("is"))
+        return true;
+    }
+  return false;
+}
+
 std::vector<Name> namesIn(const std::string& line, const std::string& file, bool& inBlock, bool careful) {
   const auto parts = commentParts(line, commentsOf(file), inBlock, careful);
   const std::string e = endingOf(file);
   const bool document = oneOf(e, {"md", "markdown", "mdx", "mkd", "rst", "adoc"});
-  static const char* const kAnyCase[] = {"lower(", "upper(", "casefold(", "ignorecase", "stricmp", "strcasecmp", "nocase"};
-  const std::string folded = foldCase(line);
-  const bool anyCase = std::any_of(std::begin(kAnyCase), std::end(kAnyCase), [&](const char* x) { return folded.find(x) != std::string::npos; });
+  const bool turned = anyCase(line);
   auto why = [&](size_t i, bool link) -> const char* {
     auto next = std::partition_point(parts.begin(), parts.end(), [&](auto& p) { return p.second <= i; });
     if (next != parts.end() && next->first <= i) return "only in a comment";
     if (document && !link && !(i > 1 && line[i - 2] == '=')) return "only in the text of a document";   // src="Hero.png" is a link
-    return anyCase ? "the line turns letters or compares without them" : nullptr;
+    return turned ? "the line turns letters or compares without them" : nullptr;
   };
   const std::string_view code = trimmed(line);
   const bool include = !code.empty() && code[0] == '#' && trimmed(code.substr(1)).substr(0, 7) == "include";
@@ -222,6 +235,19 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
       else s = s.substr(0, s.find(' '));   // a title may follow
       add(s, i, true);
     }
+  // [text]: Hero.png and <img src=Hero.png>
+  if (document && code.starts_with("["))
+    if (const size_t colon = line.find("]: "); colon != std::string::npos) {
+      std::string_view s = trimmed(std::string_view(line).substr(colon + 3));
+      s = s.starts_with("<") ? s.substr(1, s.find('>') - 1) : s.substr(0, s.find(' '));
+      add(s, colon + 3, true);
+    }
+  if (oneOf(e, {"html", "htm", "vue", "svelte", "md", "markdown"}))
+    for (std::string_view mark : {" src=", " href="})
+      for (size_t i = 0; (i = line.find(mark, i)) != std::string::npos; ++i) {
+        const size_t from = i + mark.size(), to = std::min(line.find_first_of(" \t>", from), line.size());
+        if (from < line.size() && line[from] != '"' && line[from] != '\'') add(std::string_view(line).substr(from, to - from), from, true);
+      }
 
   // "-r base.txt" in a list for pip
   if (oneOf(e, {"txt", "in"}))
@@ -261,6 +287,8 @@ std::vector<Name> namesIn(const std::string& line, const std::string& file, bool
       size_t to = i;
       while (to < line.size() && kEnds.find(line[to]) == std::string_view::npos && !(kind == Words && line[to] == ' ')) ++to;
       std::string_view field = std::string_view(line).substr(i, to - i);
+      if (kind == Fields && oneOf(e, {"yml", "yaml", "toml", "properties", "conf"}))   // "image: Hero.png # a picture"
+        if (size_t mark = field.find(" #"); mark != std::string_view::npos) field = field.substr(0, mark);
       add(field, i);
       // "image: Hero.png" and "- Hero.png"
       if (size_t colon = field.find(": "); colon != std::string_view::npos) add(field.substr(colon + 2), i);
@@ -427,9 +455,22 @@ static bool textOf(std::ifstream& f, std::string& text, std::string& bytes) {
 
 // Tests make their own files, and write names wrong on purpose. Those that open a wrong one fail when they run.
 static bool inTests(const std::string& path) {
-  const std::string p = "/" + foldCase(path);
-  return p.find("/test") != std::string::npos || p.find("/spec/") != std::string::npos || p.find("test/") != std::string::npos ||
-         p.find("tests/") != std::string::npos || p.find(".test.") != std::string::npos || p.find("_test.") != std::string::npos || p.find(".spec.") != std::string::npos;
+  // "latest/" and "testimonials.html" only have the letters.
+  auto any = [](std::string_view s, std::initializer_list<std::string_view> words, bool begins) {
+    return std::any_of(words.begin(), words.end(), [&](auto w) { return begins ? s.starts_with(w) : s.ends_with(w); });
+  };
+  const std::string p = foldCase(path);
+  for (size_t i = 0; i < p.size();) {
+    const size_t to = std::min(p.find('/', i), p.size());
+    const std::string_view part = std::string_view(p).substr(i, to - i);
+    if (part.starts_with("test") && !any(part, {"testament", "testif", "testimon", "testosteron"}, true)) return true;
+    if (to < p.size()) {
+      const std::string_view one = part.ends_with("s") ? part.substr(0, part.size() - 1) : part;
+      if (part == "spec" || (one.ends_with("test") && !any(one, {"latest", "contest", "protest", "greatest", "fastest", "shortest", "lightest", "brightest", "smartest", "softest", "hottest", "cutest"}, false))) return true;
+    }
+    i = to + 1;
+  }
+  return p.find(".test.") != std::string::npos || p.find("_test.") != std::string::npos || p.find(".spec.") != std::string::npos;
 }
 
 // "lib/box" for lib/box.lua and lib/box/init.lua

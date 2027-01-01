@@ -1125,6 +1125,15 @@ every string of one letter, before this rule as well. We changed three things an
 - Random programs again with the final code: none of 2,488 found a gap. 600 folders with junk in their texts gave no error under address and undefined-behaviour checks.
 - Not tried with this rule: Godot, programs that are no games, Windows and ARM. There our own tests run.
 
+## What the audit after 3.1.0 found, 3.2.0
+
+1 January 2027, on an x86 machine with Linux 6.18. This time we wrote 84 single lines and looked at what `--read` says about each. Ten answers were wrong, for the reasons in the changelog. The tests for them failed before the change.
+
+- `--read` on 31 packages from PyPI and npm gives the same findings as 3.0.0. So these mistakes are rare, and the fixes bring no false alarm there.
+- In eight of the packages we gave up to 400 files another first letter. `git apply` took every patch, nothing but the case of letters changed, and a second `--read` found nothing left.
+- Our reading of `.gitignore` and `.gitattributes` was compared with git in 1,000 random repositories, 20,000 names. There was no difference, apart from folders that git ignores as a whole. Those are the same for the old name and the new one.
+- 800 more folders with random texts ran under AddressSanitizer and UBSan without a finding.
+
 ## What the last audit found, 3.1.0
 
 1 January 2027, on an x86 machine with Linux 6.18. We read all of the source once, and tried what looked doubtful with the program of 3.0.0. Each fault has a test that failed before the change.
