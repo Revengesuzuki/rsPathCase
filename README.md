@@ -8,8 +8,8 @@ It is for people who write games, apps or tests on Windows or macOS that also ha
 own command after the `--`:
 
 ```sh
-curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.1.0/rspathcase-3.1.0-linux-x86_64.tar.gz | tar xz
-rspathcase-3.1.0-linux-x86_64/rspathcase -- npm test
+curl -sL https://github.com/Revengesuzuki/rsPathCase/releases/download/v3.2.0/rspathcase-3.2.0-linux-x86_64.tar.gz | tar xz
+rspathcase-3.2.0-linux-x86_64/rspathcase -- npm test
 ```
 
 For Linux on ARM and for Windows there are files on the [release page](https://github.com/Revengesuzuki/rsPathCase/releases). This is what a run looks like:
@@ -159,7 +159,7 @@ By default only files under the current folder count. `--root DIR` picks another
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: Revengesuzuki/rsPathCase@v3.1.0
+- uses: Revengesuzuki/rsPathCase@v3.2.0
   with:
     run: python3 game.py
 ```
@@ -171,7 +171,7 @@ machine needs a compiler; `ubuntu-24.04` and `windows-2025` have one.
 With `read: true` it also looks through your files, and the mark stands at the line with the wrong name. That needs no `run`:
 
 ```yaml
-- uses: Revengesuzuki/rsPathCase@v3.1.0
+- uses: Revengesuzuki/rsPathCase@v3.2.0
   with:
     read: true
 ```
