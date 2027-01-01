@@ -1298,6 +1298,7 @@ static void namedFiles() {
   CHECK(stays("a.js", "s.match(/^Drop_\\d+\\.ogg$/)", "Drop_1.ogg", "drop_1.ogg") && !stays("a.js", "s.match(/^drop_\\d+\\.ogg$/)", "Drop_1.ogg", "drop_1.ogg") && !stays("a.js", "a = b / Drop_1 / c", "Drop_12.ogg", "drop_12.ogg"));
   // lists without quotes
   CHECK(stays("MANIFEST.in", "recursive-include snd Drop_*.ogg", "Drop_1.ogg", "drop_1.ogg") && stays("Dockerfile", "COPY snd/Drop_?.ogg /x/", "Drop_1.ogg", "drop_1.ogg") && stays("a.sh", "cp Drop_@(1|2).ogg x", "Drop_1.ogg", "drop_1.ogg"));
+  CHECK(stays(".npmignore", "!snd/Drop_*.ogg", "Drop_1.ogg", "drop_1.ogg") && hero("a.pl", "@x = qw(Tree Hero);") && hero("a.rb", "%w[Hero Tree].each") && hero("a.rb", "x = %w[\n  Tree\n  Hero\n]") == 3 && !hero("a.rb", "%w[hero Tree]; say(Hero)"));
   CHECK(hero("a.tex", "\\bibliography{one,Hero}") && hero("a.tex", "\\bibliography{one, Hero, two}") && hero("a.tex", "\\input Hero") && !hero("a.tex", "\\bibliography{one,hero}"));
   // a number or a new word starts without a sign between them
   auto level = [&](const std::string& text) { return stays("a.py", text, "Level1.png", "level1.png"); };
