@@ -1286,6 +1286,19 @@ static void namedFiles() {
   // search patterns, and a command in one string
   CHECK(drop("'Drop_*.ogg'") && drop("'Drop_?.ogg'") && drop("'Drop_[0-9].ogg'") && drop("r'Drop_\\d+\\.ogg'") && drop("r'Drop_(.*)'") && drop("'Drop_<n>'") && drop("\"Drop_\\(i).ogg\""));
   CHECK(!drop("'*.ogg'") && !drop("'*_1.ogg'") && !drop("'D{a}'") && drop("'play Drop_%d.ogg now'") && !drop("'Drop it'"));
+  // what other languages put into a name
+  for (auto text : {"'Drop_%(n)s.ogg' % d", "'Drop_%(n)02d.ogg' % d", "'Drop_%zu.ogg'", "'Drop_%hhu.ogg'", "'Drop_%I64d.ogg'", "'Drop_%*d.ogg'", "'Drop_%1$d.ogg'", "'Drop_%2$02d.ogg'", "'Drop_%1_x%2.ogg'", "'Drop_@N@.ogg'", "'Drop_@n.ogg'",
+                    "'Drop_@(n).ogg'", "'Drop_@{[$n]}.ogg'", "'Drop_!n!.ogg'", "'Drop_[0-9]+.ogg'", "r'Drop_[0-9]+\\.ogg'", "r'^Drop_.*\\.ogg$'", "r'Drop_.+\\.ogg'", "r'Drop_.\\.ogg'", "r'Drop_[^.]+'", "r'Drop_[0-9]{2,3}\\.ogg'", "'/^Drop_\\d+\\.ogg$/i'"}) {
+    std::string small = text;
+    small[small.find("Drop")] = 'd';
+    const bool second = has(text, "%2.ogg");   // for Drop_1_x2.ogg
+    auto there = [&](const std::string& t) { return second ? stays("a.py", t, "Drop_1_x2.ogg", "drop_1_x2.ogg") : drop(t); };
+    if (!there(text) || there(small)) { CHECK(false); std::printf("%s\n", text); }
+  }
+  CHECK(stays("a.js", "s.match(/^Drop_\\d+\\.ogg$/)", "Drop_1.ogg", "drop_1.ogg") && !stays("a.js", "s.match(/^drop_\\d+\\.ogg$/)", "Drop_1.ogg", "drop_1.ogg") && !stays("a.js", "a = b / Drop_1 / c", "Drop_12.ogg", "drop_12.ogg"));
+  // lists without quotes
+  CHECK(stays("MANIFEST.in", "recursive-include snd Drop_*.ogg", "Drop_1.ogg", "drop_1.ogg") && stays("Dockerfile", "COPY snd/Drop_?.ogg /x/", "Drop_1.ogg", "drop_1.ogg") && stays("a.sh", "cp Drop_@(1|2).ogg x", "Drop_1.ogg", "drop_1.ogg"));
+  CHECK(hero("a.tex", "\\bibliography{one,Hero}") && hero("a.tex", "\\bibliography{one, Hero, two}") && hero("a.tex", "\\input Hero") && !hero("a.tex", "\\bibliography{one,hero}"));
   // a number or a new word starts without a sign between them
   auto level = [&](const std::string& text) { return stays("a.py", text, "Level1.png", "level1.png"); };
   CHECK(level("'Level' + str(n)") && level("f'L{x}1.png'") && stays("a.py", "f'W{piece}.png'", "WP.png", "wP.png") && stays("a.py", "f'lvl{x}P{n}.png'", "lvl1P2.png", "lvl1p2.png") && !level("'Leve'") && !level("'Levels'") && !level("'level' + n"));

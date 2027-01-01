@@ -435,7 +435,7 @@ int main(int argc, char** argv) {
   o = ask("open x", "--nope");
   SEE(o, o.code == 2 && has(o.text, "unknown option --nope") && has(o.text, "usage"));
   // a file of the user is no report, and an older report is
-  for (const char* text : {"#!/bin/sh\n", "{\n  \"name\": \"game\"\n}\n", "{"}) {
+  for (const char* text : {"#!/bin/sh\n", "{\n  \"name\": \"game\"\n}\n", "{", "{\n  \"version\": \"2.0.0\",\n  \"tasks\": []\n}\n", "{\n  \"version\": 2\n}\n", "{\n  \"version\": \""}) {
     std::ofstream("game", std::ios::binary) << text;
     o = ask("open Assets/hero.png", "--json game");
     SEE(o, o.code == 2 && slurp("game") == text && !has(o.program, "yes") && has(o.text, "game is there already"));
@@ -1421,8 +1421,18 @@ int main(int argc, char** argv) {
   o = plain("--read --patch none/x.patch");
   SEE(o, o.code == 2 && has(o.text, "cannot write"));
   o = plain("--read --json ../same.txt --patch ../same.txt");
-  SEE(o, o.code == 2);
+  SEE(o, o.code == 2 && has(o.text, "two different files") && !fs::exists("../same.txt"));
+  // an older report stays when the command is refused
+  o = plain("--read --json ../old.json");
+  const std::string old = slurp("../old.json");
+  o = plain("--read --json ../old.json --patch sub/game.py");
+  SEE(o, o.code == 2 && has(old, "\"mode\": \"read\"") && slurp("../old.json") == old);
 #ifndef _WIN32
+  for (auto [name, shown] : {std::pair{"'o$(x) 1.patch'", "'o$(x) 1.patch'"}, {"./-o.patch", " ./-o.patch"}, {"=-o.patch", " ./-o.patch"}, {"\"it's.patch\"", "'it'\\''s.patch'"}}) {
+    o = plain(std::string("--read --patch") + (*name == '=' ? "" : " ") + name);
+    SEE(o, o.code == 1 && has(o.text, std::string("--whitespace=nowarn ") + (*shown == ' ' ? shown + 1 : shown) + "\n"));
+  }
+  for (const char* f : {"o$(x) 1.patch", "-o.patch", "it's.patch"}) fs::remove(f);
   fs::create_symlink("nowhere.py", "sub/link.patch");
   o = plain("--read --patch sub/link.patch");
   SEE(o, o.code == 2 && !fs::exists("sub/nowhere.py"));
@@ -1441,6 +1451,10 @@ int main(int argc, char** argv) {
   fs::create_directories("empty");
   o = plain("--read --root empty");
   SEE(o, o.code == 3 && has(o.text, "there is no text file"));
+  for (int i = 0; i < 2; ++i) {   // our own report is none
+    o = plain("--read --root empty --json empty/report.json");
+    SEE(o, o.code == 3 && has(o.text, "there is no text file"));
+  }
 
   // --patch after a run gives files the name that the program asked for
   const bool git = std::system("git --version") == 0;
